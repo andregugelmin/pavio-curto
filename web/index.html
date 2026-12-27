@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Horda — zumbis em Blood</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0d0a; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  #erro { position: fixed; inset: 0; display: none; place-items: center; color: #f3d9d9;
+    font: 16px/1.5 system-ui, sans-serif; padding: 2rem; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+<div id="erro"></div>
+<script type="module">
+// A simulação é o módulo zumbis.wasm, escrito em Blood. Este arquivo só desenha, lê o teclado
+// e o mouse, e aumenta o buffer de zumbis quando a horda cresce.
+const tela = document.getElementById('tela');
+const ctx = tela.getContext('2d');
+
+// posições do cabeçalho, as mesmas de sim.blood
+const H = { px: 0, py: 1, hp: 2, kills: 3, time: 5, nz: 7, nb: 8, np: 9, nr: 10, ng: 11, nx: 12,
+  shake: 18, over: 19, aim: 20 };
+
+let e, wp, wl, w, L;
+let zp, zcap, zv, gp, ncell, ZS;
+const keys = new Set();
+const mouse = { x: 800, y: 450, fire: false, nade: false };
+let view = { s: 1, ox: 0, oy: 0, dpr: 1 };
+let best = 0;
+
+const decal = document.createElement('canvas');
+let dctx;
+
+function views() {
+  // a memória pode crescer e trocar de buffer, então as vistas são refeitas quando isso acontece
+  if (!w || w.buffer !== e.memory.buffer) {
+    w = new Float32Array(e.memory.buffer, wp, wl);
+    zv = new Float32Array(e.memory.buffer, zp, zcap * ZS);
+  }
+}
+
+function allocZombies(cap) {
+  const nzp = e.blood_alloc(cap * ZS * 4, 16) >>> 0;
+  const ngp = e.blood_alloc((ncell + cap) * 4, 16) >>> 0;
+  if (!nzp || !ngp) throw new Error('faltou memória para a horda');
+  if (zp) {
+    new Float32Array(e.memory.buffer, nzp, zcap * ZS).set(new Float32Array(e.memory.buffer, zp, zcap * ZS));
+    e.blood_free(zp, zcap * ZS * 4);
+    e.blood_free(gp, (ncell + zcap) * 4);
+  }
+  zp = nzp; gp = ngp; zcap = cap; w = null;
+  views();
+}
+
+function restart() {
+  e.zb_init(wp, wl, (Math.random() * 1e6) | 0);
+  views();
+  L = { b0: w[34], bs: w[35], p0: w[36], ps: w[37], r0: w[38], rs: w[39],
+    g0: w[40], gs: w[41], x0: w[42], xs: w[43], W: w[44], H: w[45] };
+  decal.width = L.W; decal.height = L.H;
+  dctx = decal.getContext('2d');
+  resize();
+}
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  tela.width = innerWidth * dpr; tela.height = innerHeight * dpr;
+  if (!L) return;
+  const s = Math.min(tela.width / L.W, tela.height / L.H);
+  view = { s, ox: (tela.width - L.W * s) / 2, oy: (tela.height - L.H * s) / 2, dpr };
+}
+
+function toWorld(ev) {
+  mouse.x = (ev.clientX * view.dpr - view.ox) / view.s;
+  mouse.y = (ev.clientY * view.dpr - view.oy) / view.s;
+}
+
+addEventListener('resize', resize);
+addEventListener('keydown', ev => {
+  keys.add(ev.code);
+  if (ev.code === 'KeyR' && w && w[H.over]) restart();
+  if (ev.code === 'Space') ev.preventDefault();
+});
+addEventListener('keyup', ev => keys.delete(ev.code));
+addEventListener('blur', () => { keys.clear(); mouse.fire = false; mouse.nade = false; });
+tela.addEventListener('mousemove', toWorld);
+tela.addEventListener('mousedown', ev => { toWorld(ev); if (ev.button === 0) mouse.fire = true; if (ev.button === 2) mouse.nade = true; });
+addEventListener('mouseup', ev => { if (ev.button === 0) mouse.fire = false; if (ev.button === 2) mouse.nade = false; });
+tela.addEventListener('contextmenu', ev => ev.preventDefault());
+
+function step(dt) {
+  // dobra o espaço dos zumbis antes que ele acabe: a horda não tem teto
+  if (zcap - w[H.nz] < 1024) allocZombies(zcap * 2);
+  const ax = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  const ay = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+  const nade = mouse.nade || keys.has('Space') ? 1 : 0;
+  e.zb_tick(wp, wl, zp, zcap * ZS, gp, ncell + zcap, ax, ay, mouse.x, mouse.y, mouse.fire ? 1 : 0, nade, dt);
+  views();
+}
+
+function stampDecals() {
+  // sangue que parou vira mancha; explosão nova deixa o chão queimado
+  dctx.fillStyle = 'rgba(120, 8, 8, 0.55)';
+  for (let i = 0, n = w[H.np]; i < n; i++) {
+    const o = L.p0 + i * L.ps;
+    if (w[o + 6] === 0 && w[o + 4] < 0.05) dctx.fillRect(w[o] - 2, w[o + 1] - 2, 4, 4);
+  }
+  for (let i = 0, n = w[H.nx]; i < n; i++) {
+    const o = L.x0 + i * L.xs;
+    if (w[o + 2] < 0.025) {
+      const r = w[o + 3] * 0.8;
+      const g = dctx.createRadialGradient(w[o], w[o + 1], 0, w[o], w[o + 1], r);
+      g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      dctx.fillStyle = g; dctx.fillRect(w[o] - r, w[o + 1] - r, r * 2, r * 2);
+      dctx.fillStyle = 'rgba(120, 8, 8, 0.55)';
+    }
+  }
+}
+
+// um desenho pronto por tipo de zumbi: carimbar imagem é bem mais rápido que traçar milhares de círculos
+function sprite(r, fill, stroke) {
+  const c = document.createElement('canvas');
+  c.width = c.height = (r + 2) * 4;
+  const x = c.getContext('2d');
+  x.scale(2, 2);
+  x.beginPath(); x.arc(r + 2, r + 2, r, 0, 6.2832);
+  x.fillStyle = fill; x.fill();
+  x.strokeStyle = stroke; x.lineWidth = 1.5; x.stroke();
+  return { img: c, half: r + 2, size: (r + 2) * 2 };
+}
+const sprites = [sprite(8, '#6f9a4a', '#33491f'), sprite(6, '#c9c25a', '#5e5a1e'), sprite(13, '#4c6b46', '#1f2d1c')];
+
+function draw(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#0b0d0a';
+  ctx.fillRect(0, 0, tela.width, tela.height);
+  const sh = w[H.shake];
+  ctx.setTransform(view.s, 0, 0, view.s, view.ox + (Math.random() - 0.5) * sh * view.s, view.oy + (Math.random() - 0.5) * sh * view.s);
+
+  // os zumbis nascem fora da arena; o recorte esconde quem ainda não entrou
+  ctx.save();
+  ctx.beginPath(); ctx.rect(0, 0, L.W, L.H); ctx.clip();
+  ctx.fillStyle = '#22271c';
+  ctx.fillRect(0, 0, L.W, L.H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x <= L.W; x += 100) { ctx.moveTo(x, 0); ctx.lineTo(x, L.H); }
+  for (let y = 0; y <= L.H; y += 100) { ctx.moveTo(0, y); ctx.lineTo(L.W, y); }
+  ctx.stroke();
+  ctx.drawImage(decal, 0, 0);
+
+  // barris: piscam quando o pavio está aceso
+  for (let i = 0, n = w[H.nr]; i < n; i++) {
+    const o = L.r0 + i * L.rs;
+    const lit = w[o + 2] > 0;
+    ctx.fillStyle = lit && (t * 30 | 0) % 2 ? '#fff2a8' : '#c0392b';
+    ctx.beginPath(); ctx.arc(w[o], w[o + 1], 11, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = '#5b130c'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = '#f1c40f'; ctx.fillRect(w[o] - 7, w[o + 1] - 2, 14, 4);
+  }
+
+  // zumbis
+  for (let i = 0, n = w[H.nz]; i < n; i++) {
+    const o = i * ZS, s = sprites[zv[o + 5]];
+    ctx.drawImage(s.img, zv[o] - s.half, zv[o + 1] - s.half, s.size, s.size);
+  }
+
+  // mísseis: corpo claro e ponta vermelha
+  for (let i = 0, n = w[H.nb]; i < n; i++) {
+    const o = L.b0 + i * L.bs;
+    const v = Math.hypot(w[o + 2], w[o + 3]) || 1, ux = w[o + 2] / v, uy = w[o + 3] / v;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#d9dde3'; ctx.lineWidth = 5; ctx.beginPath();
+    ctx.moveTo(w[o] - ux * 12, w[o + 1] - uy * 12); ctx.lineTo(w[o], w[o + 1]); ctx.stroke();
+    ctx.strokeStyle = '#e5484d'; ctx.beginPath();
+    ctx.moveTo(w[o], w[o + 1]); ctx.lineTo(w[o] + ux * 3, w[o + 1] + uy * 3); ctx.stroke();
+    ctx.lineCap = 'butt';
+  }
+
+  // granadas
+  ctx.fillStyle = '#1d1d1d';
+  for (let i = 0, n = w[H.ng]; i < n; i++) {
+    const o = L.g0 + i * L.gs;
+    ctx.beginPath(); ctx.arc(w[o], w[o + 1], 5, 0, 6.2832); ctx.fill();
+  }
+
+  // jogador
+  if (!w[H.over]) {
+    const px = w[H.px], py = w[H.py], a = w[H.aim];
+    ctx.strokeStyle = '#d9dde3'; ctx.lineWidth = 6; ctx.beginPath();
+    ctx.moveTo(px, py); ctx.lineTo(px + Math.cos(a) * 18, py + Math.sin(a) * 18); ctx.stroke();
+    ctx.fillStyle = '#3d8bfd'; ctx.beginPath(); ctx.arc(px, py, 9, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = '#0d2b57'; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  // partículas: sangue e fumaça normais, fogo e faísca somando luz
+  for (let i = 0, n = w[H.np]; i < n; i++) {
+    const o = L.p0 + i * L.ps, k = w[o + 6];
+    if (k === 0) { ctx.fillStyle = '#b01515'; ctx.fillRect(w[o] - 1.5, w[o + 1] - 1.5, 3, 3); }
+    else if (k === 2) {
+      const f = w[o + 4] / w[o + 5];
+      ctx.fillStyle = `rgba(70,70,70,${0.35 * f})`;
+      const r = 6 + (1 - f) * 22;
+      ctx.beginPath(); ctx.arc(w[o], w[o + 1], r, 0, 6.2832); ctx.fill();
+    }
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0, n = w[H.np]; i < n; i++) {
+    const o = L.p0 + i * L.ps, k = w[o + 6];
+    if (k === 1) {
+      const f = w[o + 4] / w[o + 5];
+      ctx.fillStyle = `rgba(255,${(90 + 150 * f) | 0},${(40 * f) | 0},${0.75 * f})`;
+      const r = 3 + f * 7;
+      ctx.beginPath(); ctx.arc(w[o], w[o + 1], r, 0, 6.2832); ctx.fill();
+    } else if (k === 3) { ctx.fillStyle = '#fff3c4'; ctx.fillRect(w[o] - 1, w[o + 1] - 1, 2, 2); }
+  }
+  // clarão e onda de choque
+  for (let i = 0, n = w[H.nx]; i < n; i++) {
+    const o = L.x0 + i * L.xs, f = w[o + 2] / 0.4, r = w[o + 3];
+    ctx.fillStyle = `rgba(255,220,150,${0.5 * (1 - f) ** 3})`;
+    ctx.beginPath(); ctx.arc(w[o], w[o + 1], r * (0.5 + f * 0.5), 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = `rgba(255,255,255,${0.6 * (1 - f)})`; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(w[o], w[o + 1], r * (0.3 + f * 0.9), 0, 6.2832); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+
+  hud();
+}
+
+function clock(s) {
+  return `${(s / 60) | 0}:${String((s % 60) | 0).padStart(2, '0')}`;
+}
+
+function hud() {
+  ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
+  ctx.font = '600 20px system-ui, sans-serif'; ctx.textBaseline = 'top';
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(16, 16, 224, 22);
+  ctx.fillStyle = w[H.hp] > 35 ? '#5fd068' : '#e5484d'; ctx.fillRect(18, 18, 220 * w[H.hp] / 100, 18);
+  ctx.fillStyle = '#eef0e8';
+  ctx.textAlign = 'left';
+  ctx.fillText(`Tempo ${clock(w[H.time])}`, 16, 46);
+  ctx.textAlign = 'right';
+  ctx.fillText(`${w[H.kills]} abates`, L.W - 16, 16);
+  ctx.fillText(`${w[H.nz]} zumbis`, L.W - 16, 42);
+  ctx.textAlign = 'center';
+  ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = 'rgba(238,240,232,0.6)';
+  ctx.fillText('WASD move · botão esquerdo dispara mísseis · botão direito ou espaço lança granada · atire nos barris', L.W / 2, L.H - 26);
+  if (w[H.over]) {
+    best = Math.max(best, w[H.kills]);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, L.W, L.H);
+    ctx.fillStyle = '#eef0e8'; ctx.font = '700 64px system-ui, sans-serif';
+    ctx.fillText('Você virou comida', L.W / 2, L.H / 2 - 90);
+    ctx.font = '600 24px system-ui, sans-serif';
+    ctx.fillText(`${w[H.kills]} abates · recorde ${best}`, L.W / 2, L.H / 2);
+    ctx.fillText('Aperte R para tentar de novo', L.W / 2, L.H / 2 + 44);
+  }
+}
+
+let last = 0;
+function frame(ms) {
+  const t = ms / 1000;
+  const dt = Math.min(t - last, 0.05); last = t;
+  step(dt);
+  stampDecals();
+  draw(t);
+  requestAnimationFrame(frame);
+}
+
+try {
+  const res = await fetch('zumbis.wasm');
+  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+  e = instance.exports;
+  e.__wasm_call_ctors();
+  wl = e.zb_world_len(); ZS = e.zb_zombie_stride(); ncell = e.zb_ncell();
+  wp = e.blood_alloc(wl * 4, 16) >>> 0;
+  if (!wp) throw new Error('não foi possível alocar a memória do jogo');
+  allocZombies(4096);
+  restart();
+  // para depurar pelo console: jogo.avancar(600) simula 10 segundos de uma vez
+  const avancar = n => { for (let i = 0; i < n; i++) { step(1 / 60); stampDecals(); } draw(performance.now() / 1000); };
+  window.jogo = { mundo: () => w, zumbis: () => zv, capacidade: () => zcap, avancar, mouse, H };
+  requestAnimationFrame(ms => { last = ms / 1000; requestAnimationFrame(frame); });
+} catch (err) {
+  const box = document.getElementById('erro');
+  box.style.display = 'grid';
+  box.textContent = 'O jogo não carregou: ' + err.message + '. Abra a página por um servidor local, não pelo arquivo direto.';
+}
+</script>
+</body>
+</html>

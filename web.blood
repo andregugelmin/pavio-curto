@@ -1,0 +1,26 @@
+namespace zumbis
+
+// O que o navegador enxerga. O host aloca os três buffers e os passa a cada chamada.
+// `z` tem ZS números por zumbi e `g` tem NCELL posições mais uma por zumbi que cabe em `z`.
+
+@export("zb_world_len")
+pub fn zb_world_len() -> u32 { WORLD_LEN.to_u32() }
+
+@export("zb_zombie_stride")
+pub fn zb_zombie_stride() -> u32 { ZS.to_u32() }
+
+@export("zb_ncell")
+pub fn zb_ncell() -> u32 { NCELL.to_u32() }
+
+@export("zb_init")
+pub fn zb_init(mut w: [f32], seed: u32) {
+    if w.len() < WORLD_LEN { return }
+    init(mut w, seed)
+}
+
+@export("zb_tick")
+pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, fire: u32, nade: u32, dt: f32) {
+    if w.len() < WORLD_LEN { return }
+    let input = Input { ax, ay, mx, my, fire: fire != 0, nade: nade != 0 }
+    tick(mut w, mut z, mut g, input, dt)
+}

@@ -1,0 +1,593 @@
+namespace zumbis
+
+// A simulação vive em três buffers que o host (o navegador) aloca:
+// `w` guarda o mundo em f32, `z` guarda os zumbis e `g` a grade espacial em i32.
+// `z` não tem tamanho fixo: o host aumenta o buffer quando a horda cresce,
+// então não existe teto de zumbis. O cabeçalho de `w` diz onde cada seção começa.
+
+pub const WORLD_W: f32 = 1600.0
+pub const WORLD_H: f32 = 900.0
+
+pub const H_PX: u64 = 0
+pub const H_PY: u64 = 1
+pub const H_HP: u64 = 2
+pub const H_KILLS: u64 = 3
+pub const H_SPAWNED: u64 = 4
+pub const H_TIME: u64 = 5
+pub const H_RNG: u64 = 6
+pub const H_NZ: u64 = 7
+pub const H_NB: u64 = 8
+pub const H_NP: u64 = 9
+pub const H_NR: u64 = 10
+pub const H_NG: u64 = 11
+pub const H_NX: u64 = 12
+pub const H_FIRE_CD: u64 = 13
+pub const H_NADE_CD: u64 = 14
+pub const H_SPAWN_ACC: u64 = 15
+pub const H_SPAWN_ON: u64 = 16
+pub const H_BARREL_T: u64 = 17
+pub const H_SHAKE: u64 = 18
+pub const H_OVER: u64 = 19
+pub const H_AIM: u64 = 20
+pub const H_LAYOUT: u64 = 32
+
+// zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade
+pub const ZS: u64 = 7
+// míssil: x, y, vx, vy, vida
+pub const MAX_B: u64 = 300
+pub const BS: u64 = 5
+pub const B0: u64 = 64
+// partícula: x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca)
+pub const MAX_P: u64 = 6000
+pub const PS: u64 = 7
+pub const P0: u64 = 1564
+// barril: x, y, pavio (0 = apagado), reserva
+pub const MAX_R: u64 = 48
+pub const RS: u64 = 4
+pub const R0: u64 = 43564
+// granada: x, y, vx, vy, pavio
+pub const MAX_G: u64 = 16
+pub const GS: u64 = 5
+pub const G0: u64 = 43756
+// clarão de explosão: x, y, idade, raio
+pub const MAX_X: u64 = 64
+pub const XS: u64 = 4
+pub const X0: u64 = 43836
+pub const WORLD_LEN: u64 = 44092
+
+pub const CELL: f32 = 25.0
+pub const GW: u64 = 64
+pub const GH: u64 = 36
+pub const NCELL: u64 = 2304
+
+const PLAYER_SPEED: f32 = 190.0
+const ZOMBIE_RADIUS: f32 = 8.0
+const MISSILE_SPEED: f32 = 620.0
+const MISSILE_RADIUS: f32 = 75.0
+const MISSILE_DAMAGE: f32 = 260.0
+const BARREL_RADIUS: f32 = 130.0
+const BARREL_DAMAGE: f32 = 320.0
+const NADE_RADIUS: f32 = 150.0
+const NADE_DAMAGE: f32 = 380.0
+
+@derive(Copy)
+pub struct Input {
+    pub ax: f32
+    pub ay: f32
+    pub mx: f32
+    pub my: f32
+    pub fire: bool
+    pub nade: bool
+}
+
+@overflow(wrap)
+priv fn hash(n: u32) -> u32 {
+    let x: u32 = n * 747796405 + 2891336453
+    x = ((x >> ((x >> 28) + 4)) ^ x) * 277803737
+    (x >> 22) ^ x
+}
+
+/// Número pseudoaleatório em [0, 1). O contador fica no cabeçalho do mundo.
+pub fn rnd(mut w: [f32]) -> f32 {
+    let c: f32 = w[H_RNG] + 1.0
+    w[H_RNG] = if c > 16000000.0 { 0.0 } else { c }
+    (hash(c.to_u32()) >> 8).to_f32() / 16777216.0
+}
+
+/// Reserva o próximo espaço livre de uma seção e devolve onde ele começa.
+priv fn alloc_slot(mut w: [f32], count: u64, base: u64, stride: u64, cap: u64) -> Option<u64> {
+    let n = w[count].to_u64()
+    if n >= cap { return .None }
+    w[count] = (n + 1).to_f32()
+    .Some(base + n * stride)
+}
+
+/// Remove o item `i` de uma seção, trazendo o último para o lugar dele.
+priv fn swap_remove(mut w: [f32], count: u64, base: u64, stride: u64, i: u64) {
+    let last = w[count].to_u64() - 1
+    let src = base + last * stride
+    let dst = base + i * stride
+    for k in 0..stride {
+        let v = w[src + k]
+        w[dst + k] = v
+    }
+    w[count] = last.to_f32()
+}
+
+pub fn init(mut w: [f32], seed: u32) {
+    for i in 0..WORLD_LEN { w[i] = 0.0 }
+    w[H_PX] = WORLD_W * 0.5
+    w[H_PY] = WORLD_H * 0.5
+    w[H_HP] = 100.0
+    w[H_RNG] = (seed % 1000000).to_f32()
+    w[H_SPAWN_ON] = 1.0
+    w[H_LAYOUT] = ZS.to_f32()
+    w[H_LAYOUT + 1] = NCELL.to_f32()
+    w[H_LAYOUT + 2] = B0.to_f32()
+    w[H_LAYOUT + 3] = BS.to_f32()
+    w[H_LAYOUT + 4] = P0.to_f32()
+    w[H_LAYOUT + 5] = PS.to_f32()
+    w[H_LAYOUT + 6] = R0.to_f32()
+    w[H_LAYOUT + 7] = RS.to_f32()
+    w[H_LAYOUT + 8] = G0.to_f32()
+    w[H_LAYOUT + 9] = GS.to_f32()
+    w[H_LAYOUT + 10] = X0.to_f32()
+    w[H_LAYOUT + 11] = XS.to_f32()
+    w[H_LAYOUT + 12] = WORLD_W
+    w[H_LAYOUT + 13] = WORLD_H
+    for _ in 0..6 { spawn_barrel(mut w) }
+}
+
+/// Acrescenta um zumbi. Se `z` estiver cheio o zumbi é descartado; o host aumenta `z` antes disso.
+pub fn add_zombie(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) {
+    let n = w[H_NZ].to_u64()
+    if (n + 1) * ZS > z.len() { return }
+    w[H_NZ] = (n + 1).to_f32()
+    let r = rnd(mut w)
+    let o = n * ZS
+    z[o] = x
+    z[o + 1] = y
+    z[o + 2] = 0.0
+    z[o + 3] = 0.0
+    z[o + 5] = kind
+    if kind == 1.0 {
+        z[o + 4] = 40.0
+        z[o + 6] = 42.0 + r * 16.0
+    } else if kind == 2.0 {
+        z[o + 4] = 300.0
+        z[o + 6] = 11.0 + r * 5.0
+    } else {
+        z[o + 4] = 70.0
+        z[o + 6] = 15.0 + r * 13.0
+    }
+}
+
+pub fn add_barrel(mut w: [f32], x: f32, y: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NR, R0, RS, MAX_R) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = 0.0
+    w[o + 3] = 0.0
+}
+
+priv fn add_missile(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NB, B0, BS, MAX_B) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = 1.6
+}
+
+priv fn add_grenade(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NG, G0, GS, MAX_G) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = 0.55
+}
+
+priv fn add_particle(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32, life: f32, kind: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NP, P0, PS, MAX_P) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = life
+    w[o + 5] = life
+    w[o + 6] = kind
+}
+
+/// Espalha `n` partículas em todas as direções a partir de um ponto.
+priv fn burst(mut w: [f32], x: f32, y: f32, n: u64, speed: f32, life: f32, kind: f32, bvx: f32, bvy: f32) {
+    for _ in 0..n {
+        let a = rnd(mut w) * std.f32.TAU
+        let s = (0.15 + rnd(mut w) * 0.85) * speed
+        let l = (0.4 + rnd(mut w) * 0.6) * life
+        add_particle(mut w, x, y, std.f32.cos(a) * s + bvx, std.f32.sin(a) * s + bvy, l, kind)
+    }
+}
+
+priv fn spawn_barrel(mut w: [f32]) {
+    let x = 80.0 + rnd(mut w) * (WORLD_W - 160.0)
+    let y = 80.0 + rnd(mut w) * (WORLD_H - 160.0)
+    let dx = x - w[H_PX]
+    let dy = y - w[H_PY]
+    if dx * dx + dy * dy > 150.0 * 150.0 { add_barrel(mut w, x, y) }
+}
+
+priv fn spawn_zombie(mut w: [f32], mut z: [f32]) {
+    let side = rnd(mut w) * 4.0
+    let t = rnd(mut w)
+    let k = rnd(mut w)
+    let x: f32 = -30.0
+    let y: f32 = t * WORLD_H
+    if side < 1.0 {
+        x = t * WORLD_W
+        y = -30.0
+    } else if side < 2.0 {
+        x = t * WORLD_W
+        y = WORLD_H + 30.0
+    } else if side < 3.0 {
+        x = WORLD_W + 30.0
+    }
+    let kind: f32 = if k < 0.12 { 1.0 } else if k < 0.19 && w[H_TIME] >= 30.0 { 2.0 } else { 0.0 }
+    add_zombie(mut w, mut z, x, y, kind)
+    w[H_SPAWNED] += 1.0
+}
+
+/// Quantos zumbis nascem por segundo depois de `t` segundos de jogo.
+pub fn spawn_rate(t: f32) -> f32 {
+    8.0 + 0.3 * t
+}
+
+/// A horda nasce o tempo todo, cada vez mais rápido. Barris novos aparecem de tempos em tempos.
+priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
+    if w[H_SPAWN_ON] == 0.0 { return }
+    w[H_SPAWN_ACC] += spawn_rate(w[H_TIME]) * dt
+    while w[H_SPAWN_ACC] >= 1.0 {
+        w[H_SPAWN_ACC] -= 1.0
+        spawn_zombie(mut w, mut z)
+    }
+    w[H_BARREL_T] -= dt
+    if w[H_BARREL_T] <= 0.0 {
+        w[H_BARREL_T] = 3.5
+        spawn_barrel(mut w)
+    }
+}
+
+priv fn step_player(mut w: [f32], input: Input, dt: f32) {
+    let len = std.f32.sqrt(input.ax * input.ax + input.ay * input.ay)
+    if len > 0.01 {
+        let s = PLAYER_SPEED * dt / std.f32.max(len, 1.0)
+        w[H_PX] = std.f32.clamp(w[H_PX] + input.ax * s, 12.0, WORLD_W - 12.0)
+        w[H_PY] = std.f32.clamp(w[H_PY] + input.ay * s, 12.0, WORLD_H - 12.0)
+    }
+    w[H_HP] = std.f32.min(100.0, w[H_HP] + 2.0 * dt)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let dx = input.mx - px
+    let dy = input.my - py
+    let aim = std.f32.atan2(dy, dx)
+    w[H_AIM] = aim
+    w[H_FIRE_CD] = std.f32.max(w[H_FIRE_CD] - dt, -1.0)
+    w[H_NADE_CD] = std.f32.max(w[H_NADE_CD] - dt, -1.0)
+    if input.fire && w[H_FIRE_CD] <= 0.0 {
+        w[H_FIRE_CD] = 0.2
+        let a = aim + (rnd(mut w) - 0.5) * 0.06
+        let c = std.f32.cos(a)
+        let s = std.f32.sin(a)
+        add_missile(mut w, px + c * 16.0, py + s * 16.0, c * MISSILE_SPEED, s * MISSILE_SPEED)
+        burst(mut w, px + c * 16.0, py + s * 16.0, 4, 60.0, 0.5, 2.0, c * -40.0, s * -40.0)
+    }
+    if input.nade && w[H_NADE_CD] <= 0.0 {
+        w[H_NADE_CD] = 0.8
+        add_grenade(mut w, px, py, dx / 0.55, dy / 0.55)
+    }
+}
+
+priv fn cell_axis(v: f32, n: u64) -> u64 {
+    std.f32.clamp(v / CELL, 0.0, n.to_f32() - 1.0).to_u64()
+}
+
+/// Lista ligada de zumbis por célula: `g[célula]` é o primeiro e `g[NCELL + i]` o seguinte.
+priv fn build_grid(w: [f32], z: [f32], mut g: [i32]) {
+    for c in 0..NCELL { g[c] = -1 }
+    let nz = w[H_NZ].to_u64()
+    for i in 0..nz {
+        let o = i * ZS
+        let c = cell_axis(z[o + 1], GH) * GW + cell_axis(z[o], GW)
+        g[NCELL + i] = g[c]
+        g[c] = i.to_i32()
+    }
+}
+
+priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let over = w[H_OVER] != 0.0
+    let decay = 1.0 - std.f32.min(1.0, 5.0 * dt)
+    let nz = w[H_NZ].to_u64()
+    let hurt: f32 = 0.0
+    for i in 0..nz {
+        let o = i * ZS
+        let x = z[o]
+        let y = z[o + 1]
+        let dx = px - x
+        let dy = py - y
+        let d = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+        let speed = z[o + 6]
+        let nx = x + (dx / d * speed + z[o + 2]) * dt
+        let ny = y + (dy / d * speed + z[o + 3]) * dt
+        if d < 15.0 && !over { hurt += 10.0 * dt }
+        // afasta dos vizinhos para a horda não virar um ponto só
+        let cx = cell_axis(x, GW)
+        let cy = cell_axis(y, GH)
+        let x0 = if cx > 0 { cx - 1 } else { 0 }
+        let y0 = if cy > 0 { cy - 1 } else { 0 }
+        let x1 = std.num.min(cx + 1, GW - 1)
+        let y1 = std.num.min(cy + 1, GH - 1)
+        let push_x: f32 = 0.0
+        let push_y: f32 = 0.0
+        for yy in y0..=y1 {
+            for xx in x0..=x1 {
+                let j = g[yy * GW + xx]
+                while j >= 0 {
+                    let ju = j.to_u64()
+                    if ju != i {
+                        let q = ju * ZS
+                        let ex = x - z[q]
+                        let ey = y - z[q + 1]
+                        let e2 = ex * ex + ey * ey
+                        let min_d = ZOMBIE_RADIUS * 2.0
+                        if e2 < min_d * min_d && e2 > 0.0001 {
+                            let e = std.f32.sqrt(e2)
+                            let f = (min_d - e) * 0.35 / e
+                            push_x += ex * f
+                            push_y += ey * f
+                        }
+                    }
+                    j = g[NCELL + ju]
+                }
+            }
+        }
+        z[o] = std.f32.clamp(nx + push_x, -40.0, WORLD_W + 40.0)
+        z[o + 1] = std.f32.clamp(ny + push_y, -40.0, WORLD_H + 40.0)
+        z[o + 2] *= decay
+        z[o + 3] *= decay
+    }
+    if hurt > 0.0 { damage_player(mut w, std.f32.min(hurt, 30.0 * dt)) }
+}
+
+priv fn damage_player(mut w: [f32], amount: f32) {
+    if w[H_OVER] != 0.0 { return }
+    w[H_HP] -= amount
+    if w[H_HP] <= 0.0 {
+        w[H_HP] = 0.0
+        w[H_OVER] = 1.0
+        let px = w[H_PX]
+        let py = w[H_PY]
+        burst(mut w, px, py, 80, 260.0, 1.2, 0.0, 0.0, 0.0)
+    }
+}
+
+/// Mísseis voam em linha reta e explodem ao tocar um zumbi ou barril, ou quando o combustível acaba.
+priv fn step_missiles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NB].to_u64() {
+        let o = B0 + i * BS
+        let vx = w[o + 2]
+        let vy = w[o + 3]
+        let x = w[o] + vx * dt
+        let y = w[o + 1] + vy * dt
+        w[o] = x
+        w[o + 1] = y
+        w[o + 4] -= dt
+        let gone = x < -20.0 || y < -20.0 || x > WORLD_W + 20.0 || y > WORLD_H + 20.0
+        let boom = w[o + 4] <= 0.0
+        if !gone && !boom { boom = missile_hits_barrel(mut w, x, y) }
+        if !gone && !boom { boom = missile_hits_zombie(w, z, g, x, y) }
+        if gone || boom {
+            swap_remove(mut w, H_NB, B0, BS, i)
+            if boom { explode(mut w, mut z, x, y, MISSILE_RADIUS, MISSILE_DAMAGE, 0.0) }
+        } else {
+            add_particle(mut w, x, y, vx * -0.08, vy * -0.08, 0.16, 1.0)
+            i += 1
+        }
+    }
+}
+
+priv fn missile_hits_barrel(mut w: [f32], x: f32, y: f32) -> bool {
+    let nr = w[H_NR].to_u64()
+    for i in 0..nr {
+        let o = R0 + i * RS
+        let dx = w[o] - x
+        let dy = w[o + 1] - y
+        if dx * dx + dy * dy < 14.0 * 14.0 {
+            if w[o + 2] == 0.0 { w[o + 2] = 0.01 }
+            return true
+        }
+    }
+    false
+}
+
+priv fn missile_hits_zombie(w: [f32], z: [f32], g: [i32], x: f32, y: f32) -> bool {
+    let cx = cell_axis(x, GW)
+    let cy = cell_axis(y, GH)
+    let x0 = if cx > 0 { cx - 1 } else { 0 }
+    let y0 = if cy > 0 { cy - 1 } else { 0 }
+    let x1 = std.num.min(cx + 1, GW - 1)
+    let y1 = std.num.min(cy + 1, GH - 1)
+    let nz = w[H_NZ].to_u64()
+    for yy in y0..=y1 {
+        for xx in x0..=x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                if ju < nz && z[q + 4] > 0.0 {
+                    let dx = z[q] - x
+                    let dy = z[q + 1] - y
+                    let r = if z[q + 5] == 2.0 { 16.0 } else { 11.0 }
+                    if dx * dx + dy * dy < r * r { return true }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    false
+}
+
+/// Uma explosão fere e arremessa zumbis e acende os barris próximos.
+/// `player_damage` é o dano máximo ao jogador; os mísseis e granadas dele passam zero.
+pub fn explode(mut w: [f32], mut z: [f32], x: f32, y: f32, radius: f32, damage: f32, player_damage: f32) {
+    let r2 = radius * radius
+    let nz = w[H_NZ].to_u64()
+    for i in 0..nz {
+        let o = i * ZS
+        let dx = z[o] - x
+        let dy = z[o + 1] - y
+        let d2 = dx * dx + dy * dy
+        if d2 < r2 {
+            let d = std.f32.sqrt(d2) + 0.001
+            let f = 1.0 - d / radius
+            z[o + 4] -= damage * (0.25 + 0.75 * f)
+            z[o + 2] += dx / d * 1100.0 * f
+            z[o + 3] += dy / d * 1100.0 * f
+        }
+    }
+    let nr = w[H_NR].to_u64()
+    for i in 0..nr {
+        let o = R0 + i * RS
+        let dx = w[o] - x
+        let dy = w[o + 1] - y
+        if dx * dx + dy * dy < r2 * 1.3 && w[o + 2] == 0.0 {
+            w[o + 2] = 0.07 + rnd(mut w) * 0.2
+        }
+    }
+    let pdx = w[H_PX] - x
+    let pdy = w[H_PY] - y
+    let pd = std.f32.sqrt(pdx * pdx + pdy * pdy)
+    if pd < radius && player_damage > 0.0 { damage_player(mut w, player_damage * (1.0 - pd / radius)) }
+    burst(mut w, x, y, (radius * 0.35).to_u64(), radius * 2.6, 0.55, 1.0, 0.0, 0.0)
+    burst(mut w, x, y, (radius * 0.1).to_u64(), radius * 0.9, 1.3, 2.0, 0.0, 0.0)
+    burst(mut w, x, y, (radius * 0.15).to_u64(), radius * 4.5, 0.4, 3.0, 0.0, 0.0)
+    if alloc_slot(mut w, H_NX, X0, XS, MAX_X) is .Some(o) {
+        w[o] = x
+        w[o + 1] = y
+        w[o + 2] = 0.0
+        w[o + 3] = radius
+    }
+    w[H_SHAKE] = std.f32.min(w[H_SHAKE] + radius * 0.06, 22.0)
+}
+
+priv fn step_barrels(mut w: [f32], mut z: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NR].to_u64() {
+        let o = R0 + i * RS
+        let fuse = w[o + 2]
+        if fuse > 0.0 && fuse - dt <= 0.0 {
+            let x = w[o]
+            let y = w[o + 1]
+            swap_remove(mut w, H_NR, R0, RS, i)
+            explode(mut w, mut z, x, y, BARREL_RADIUS, BARREL_DAMAGE, 30.0)
+        } else {
+            if fuse > 0.0 { w[o + 2] = fuse - dt }
+            i += 1
+        }
+    }
+}
+
+priv fn step_grenades(mut w: [f32], mut z: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NG].to_u64() {
+        let o = G0 + i * GS
+        w[o] += w[o + 2] * dt
+        w[o + 1] += w[o + 3] * dt
+        w[o + 4] -= dt
+        if w[o + 4] <= 0.0 {
+            let x = w[o]
+            let y = w[o + 1]
+            swap_remove(mut w, H_NG, G0, GS, i)
+            explode(mut w, mut z, x, y, NADE_RADIUS, NADE_DAMAGE, 0.0)
+        } else {
+            i += 1
+        }
+    }
+}
+
+/// Tira os zumbis mortos do mundo, deixando sangue e contando o abate.
+priv fn reap(mut w: [f32], mut z: [f32]) {
+    let i: u64 = 0
+    while i < w[H_NZ].to_u64() {
+        let o = i * ZS
+        if z[o + 4] <= 0.0 {
+            let x = z[o]
+            let y = z[o + 1]
+            let kx = z[o + 2] * 0.35
+            let ky = z[o + 3] * 0.35
+            let n: u64 = if z[o + 5] == 2.0 { 22 } else { 9 }
+            let last = w[H_NZ].to_u64() - 1
+            for k in 0..ZS {
+                let v = z[last * ZS + k]
+                z[o + k] = v
+            }
+            w[H_NZ] = last.to_f32()
+            burst(mut w, x, y, n, 130.0, 0.7, 0.0, kx, ky)
+            w[H_KILLS] += 1.0
+        } else {
+            i += 1
+        }
+    }
+}
+
+priv fn step_particles(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NP].to_u64() {
+        let o = P0 + i * PS
+        w[o + 4] -= dt
+        if w[o + 4] <= 0.0 {
+            swap_remove(mut w, H_NP, P0, PS, i)
+        } else {
+            let drag = if w[o + 6] == 2.0 { 2.0 } else { 5.0 }
+            let k = 1.0 - std.f32.min(1.0, drag * dt)
+            w[o] += w[o + 2] * dt
+            w[o + 1] += w[o + 3] * dt
+            w[o + 2] *= k
+            w[o + 3] *= k
+            i += 1
+        }
+    }
+}
+
+priv fn step_blasts(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NX].to_u64() {
+        let o = X0 + i * XS
+        w[o + 2] += dt
+        if w[o + 2] > 0.4 {
+            swap_remove(mut w, H_NX, X0, XS, i)
+        } else {
+            i += 1
+        }
+    }
+}
+
+/// Avança o mundo em `dt` segundos. `g` precisa ter uma posição por zumbi que cabe em `z`.
+pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input, dt_in: f32) {
+    if g.len() < NCELL + z.len() / ZS { return }
+    let dt = std.f32.clamp(dt_in, 0.0, 0.05)
+    w[H_TIME] += dt
+    w[H_SHAKE] = std.f32.max(0.0, w[H_SHAKE] - dt * 30.0)
+    if w[H_OVER] == 0.0 { step_player(mut w, input, dt) }
+    step_spawn(mut w, mut z, dt)
+    build_grid(w, z, mut g)
+    step_zombies(mut w, mut z, g, dt)
+    step_missiles(mut w, mut z, g, dt)
+    step_barrels(mut w, mut z, dt)
+    step_grenades(mut w, mut z, dt)
+    reap(mut w, mut z)
+    step_particles(mut w, dt)
+    step_blasts(mut w, dt)
+}

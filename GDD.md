@@ -1,0 +1,321 @@
+# Pavio Curto — documento de design
+
+Versão 0.1, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
+
+## 1. Visão
+
+Um jogo de sobrevivência contra hordas, para navegador, em partidas de 15 minutos. Você não mata zumbis um a um: você **prepara a horda e a detona**. Um míssil no lugar certo mata mil.
+
+**Frase do jogo:** a horda é o combustível.
+
+**Em que ele difere dos jogos do gênero:** neles a horda é só alvo e a habilidade está em montar a combinação de armas. Aqui a horda reage entre si, e a habilidade está também no momento a momento: juntar, preparar, segurar o dedo e detonar.
+
+**Plataforma da primeira versão:** navegador de computador, teclado e mouse. Celular e controle ficam fora.
+
+## 2. Pilares
+
+1. **Reação em cadeia.** Toda arma ou aplica um estado ou detona. Nenhuma existe só para dar dano.
+2. **Ganância.** Quanto maior a cadeia, maior a recompensa, e maior o risco de esperar por ela.
+3. **Leitura de relance.** Com dez mil zumbis na tela, dá para ver na hora o que está preparado e o que não está.
+4. **Todo conjunto de armas tem resposta.** Nenhum inimigo trava uma partida por causa das armas que você pegou.
+
+## 3. Loop
+
+**A cada 10 segundos:** a horda se aproxima → você a junta (andando e com a isca) → aplica um estado → decide se detona agora ou espera juntar mais → detona → recolhe o XP.
+
+**A cada minuto:** sobe de nível duas ou três vezes, escolhendo 1 de 3 melhorias. Um tipo novo de inimigo ou um elite muda o que funciona.
+
+**A cada partida:** ganha sucata, libera armas, personagens e níveis de ameaça.
+
+### O que impede detonar sempre na hora
+
+- **Multiplicador de cadeia** (seção 5): cadeias pequenas rendem pouco.
+- **Preparo custa tempo:** o preparador tem recarga, então a área preparada é limitada.
+
+### O que impede esperar para sempre
+
+- **Fúria:** um zumbi vivo há mais de 40 segundos fica 60% mais rápido e muda de cor.
+- **Faxineiros** desfazem o preparo (seção 8).
+- **Dano de contato** cresce com o tempo de partida.
+
+## 4. Controles
+
+| Entrada | Ação |
+|---|---|
+| WASD ou setas | mover |
+| Mouse | mirar |
+| Botão esquerdo (segurar) | **detonador**: a arma mirada que causa explosão, fogo ou choque |
+| Botão direito | **preparador**: arremessa no cursor algo que aplica um estado |
+| Espaço | **isca**: atrai os zumbis de uma área por 4 s, recarga de 8 s |
+| Esc | pausa |
+
+Segurar o botão em vez de atirar sozinho é de propósito: não atirar é uma decisão quando a horda está encharcada.
+
+As demais armas são **automáticas** e não pedem atenção.
+
+## 5. Estados, reações e cadeias
+
+### Estados
+
+Cada zumbi tem no máximo um estado por vez. Um estado novo reage com o anterior ou o substitui.
+
+| Estado | Cor | Dura | Efeito sozinho |
+|---|---|---|---|
+| Óleo | preto brilhante | 12 s | nenhum |
+| Fogo | laranja | 4 s | 15 de dano por segundo; passa por contato com 30% de chance por segundo |
+| Gelo | ciano | 3 s | parado |
+| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento |
+
+### Reações
+
+| Combinação | Nome | Resultado |
+|---|---|---|
+| Óleo + fogo ou explosão | Deflagração | o zumbi explode (raio 45, dano 120) e passa a reação aos encharcados no raio |
+| Óleo + choque | Curto-circuito | o choque percorre todos os encharcados encostados e os atordoa por 2 s |
+| Óleo + gelo | Piche | fica 50% mais lento por 8 s e continua valendo como encharcado |
+| Fogo + gelo | Vapor | anula os dois e cria uma nuvem; zumbis dentro dela perdem o alvo por 3 s |
+| Fogo + choque | Plasma | pulso que incendeia os vizinhos no raio 40 |
+| Gelo + choque | Supercondutor | o choque causa dano triplo e estilhaça |
+| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 35 (dano 80) |
+
+### Regras da cadeia
+
+- **Só propaga pelo que foi preparado.** A deflagração consome o óleo. Zumbi sem óleo não passa a reação adiante. O tamanho da cadeia é o tamanho do seu preparo.
+- **Propaga em onda.** Cada salto leva de 0,06 a 0,12 s. Isso dá a sensação de pavio queimando e distribui o custo de processamento por vários quadros.
+- **Contagem.** Uma cadeia é o conjunto de abates ligados à mesma origem. Ela termina quando passa 0,6 s sem novo abate.
+
+### Multiplicador de XP
+
+| Abates na cadeia | Multiplicador |
+|---|---|
+| menos de 10 | 1× |
+| 10 | 1,5× |
+| 25 | 2× |
+| 60 | 3× |
+| 150 | 4× |
+| 400 ou mais | 5× |
+
+O contador aparece grande na tela enquanto a cadeia corre, e o som sobe de tom a cada faixa.
+
+### Perigo para o jogador
+
+- Suas explosões não ferem você, para o jogo fluir.
+- **Fogo no chão e zumbi em chamas ferem** (o dobro do contato normal).
+- **Óleo no chão deixa você 30% mais lento.**
+- Explosão de Inflado e de barril fere.
+
+## 6. Armas e passivas
+
+Você carrega **1 detonador, 1 preparador, 3 automáticas e 4 passivas**. Cada item tem 5 níveis.
+
+### Detonadores (botão esquerdo)
+
+| Arma | Como funciona | Aplica |
+|---|---|---|
+| Lança-mísseis | explode no contato, raio 75 | explosão |
+| Lança-chamas | cone curto e contínuo | fogo |
+| Rifle Tesla | raio em linha que atravessa 6 zumbis | choque |
+| Morteiro | cai onde está o cursor depois de 0,8 s, raio 140 | explosão |
+
+### Preparadores (botão direito)
+
+| Arma | Como funciona | Aplica |
+|---|---|---|
+| Galão de óleo | poça de raio 90 que encharca quem passa, dura 10 s | óleo |
+| Granada criogênica | congela no raio 80 | gelo |
+| Barril | planta um barril explosivo no cursor | explosão sob demanda |
+| Carga de demolição | gruda no chão; explode grande (raio 200) ao receber fogo ou explosão | explosão |
+
+### Automáticas
+
+| Arma | Como funciona | Aplica |
+|---|---|---|
+| Minas | planta uma atrás de você a cada 2 s | explosão |
+| Drone | solta bomba no maior aglomerado a cada 4 s | explosão |
+| Bobina | dá choque no zumbi mais próximo, com saltos | choque |
+| Rastro de óleo | você deixa uma trilha de óleo ao andar | óleo |
+| Pulso criogênico | congela em volta de você a cada 6 s | gelo |
+| Coquetéis | arremessa fogo em aglomerados ao acaso | fogo |
+
+### Passivas
+
+| Passiva | Efeito por nível |
+|---|---|
+| Pólvora | +10% de raio das explosões |
+| Pavio rápido | −8% de recarga |
+| Sangue frio | +15% de duração dos estados |
+| Capacitor | +1 salto de choque |
+| Mistura instável | 4% de chance de um zumbi sem óleo também deflagrar |
+| Estilhaços | mortos por explosão lançam 2 fragmentos |
+| Ganância | as faixas do multiplicador ficam 10% menores |
+| Ímã | +20% de alcance de coleta |
+| Botas | +6% de velocidade |
+| Colete | +15 de vida |
+
+### Evoluções
+
+Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
+
+| Arma | Passiva | Evolução |
+|---|---|---|
+| Lança-mísseis | Pólvora | Fragmentação: cada explosão solta 4 menores |
+| Lança-chamas | Sangue frio | Napalm: o fogo fica no chão |
+| Rifle Tesla | Capacitor | Tempestade: raios caem ao redor do alvo |
+| Morteiro | Estilhaços | Bombardeio: três disparos por vez |
+| Galão de óleo | Mistura instável | Oleoduto: a poça se espalha sozinha |
+| Granada criogênica | Sangue frio | Nevasca: área que congela continuamente |
+| Minas | Pavio rápido | Campo minado: minas atraem zumbis |
+| Drone | Pólvora | Esquadrilha: três drones |
+
+### Subir de nível
+
+- Aparecem 3 opções entre itens novos e níveis dos que você tem. Uma rerrolagem por partida (mais com melhoria permanente).
+- **Garantia do pilar 4:** enquanto você não tiver nada que aplique estado, uma das 3 opções sempre aplica.
+- Com tudo no máximo, as opções viram cura ou sucata.
+- Meta de ritmo: nível 2 em 10 s, nível 10 aos 2 min, nível 20 aos 6 min, nível 40 aos 14 min.
+
+## 7. Itens no chão
+
+| Item | Efeito |
+|---|---|
+| Fragmento de XP | três tamanhos; fragmentos próximos se fundem quando há muitos |
+| Kit médico | cura 25 |
+| Ímã | puxa todo o XP do mapa |
+| Tambor | encharca todos os zumbis na tela |
+| Baú | solto por elites e chefes: uma melhoria ou uma evolução |
+
+## 8. Inimigos
+
+| Inimigo | Entra aos | Comportamento | O que exige |
+|---|---|---|---|
+| Andarilho | 0:00 | anda reto até você | nada; é o combustível |
+| Corredor | 0:00 | rápido, em zigue-zague, pouca vida | não basta fugir |
+| Inflado | 2:00 | explode ao morrer (raio 60) | ótimo dentro da horda, perigoso perto de você |
+| Cuspidor | 3:00 | para a 300 de distância e atira devagar | ir até ele |
+| Gordo | 4:00 | lento, muita vida, deixa gosma que atrasa você | cuidar da rota |
+| Uivador | 6:00 | acelera em 40% os zumbis à volta | alvo prioritário |
+| Blindado | 7:00 | recebe só 20% do dano de explosão; estados funcionam normalmente | usar estados, ou insistir |
+| Faxineiro | 8:00 | remove qualquer estado dos zumbis em volta | proteger o preparo |
+| Escavador | 9:00 | some sob o chão e surge perto de você | não ficar parado |
+| Ninho | 10:00 | parado; gera andarilhos até ser destruído | atravessar a horda |
+
+Mudanças em relação ao primeiro rascunho, para respeitar o pilar 4: o Blindado resiste em vez de ser imune, e o Faxineiro remove qualquer estado em vez de só óleo e fogo.
+
+### Elites
+
+Versão grande de um inimigo comum, com um modificador, a cada 90 s. Solta um baú.
+
+Modificadores: Veloz, Regenerador, Explosivo (deflagra ao morrer), Isolante (imune a estados), Escoltado (anda com 30 andarilhos em volta).
+
+### Chefes
+
+| Chefe | Quando | Mecânica |
+|---|---|---|
+| Açougueiro | 5:00 | investida em linha reta, avisada antes; atropela e mata os zumbis no caminho, então dá para usá-lo a seu favor |
+| Colmeia | 10:00 | lenta; solta ninhos; ao morrer se divide em 3 menores |
+| Colosso | 15:00 | três placas de armadura; cada uma só quebra com uma cadeia de 60 ou mais perto dele; ele traz a própria horda, que é a munição para isso |
+
+## 9. Estrutura da partida
+
+| Tempo | O que acontece |
+|---|---|
+| 0:00–2:00 | andarilhos e corredores; o jogador aprende a preparar e detonar |
+| 2:00–5:00 | inflados e cuspidores; primeiro elite |
+| 5:00 | Açougueiro |
+| 5:00–10:00 | gordos, uivadores, blindados, faxineiros, escavadores |
+| 10:00 | Colmeia; ninhos passam a aparecer |
+| 10:00–15:00 | tudo junto, taxa máxima de nascimento |
+| 15:00 | Colosso; vencê-lo é vencer a partida |
+| depois | modo sem fim opcional, até morrer |
+
+Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo, como já está no protótipo. Depois de uma cadeia que limpa a tela, a taxa dobra por 5 s para não haver tempo morto.
+
+Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado.
+
+## 10. Progressão entre partidas
+
+**Uma moeda só: sucata.** Vem de abates, de cadeias grandes e de vencer.
+
+- **Liberar conteúdo** é o principal: armas, passivas, personagens, a segunda arena.
+- **Melhorias permanentes** são pequenas, no máximo +15% cada: vida, raio, recarga, alcance de coleta, rerrolagens.
+- **Nível de ameaça:** vencer no nível N libera o N+1, até 10. Cada um soma uma regra: zumbis mais rápidos, faxineiros mais cedo, menos kits médicos, dois elites por vez. É o que sustenta jogar depois da primeira vitória.
+- **Conquistas** liberam itens específicos (por exemplo, uma cadeia de 400 libera a Carga de demolição).
+
+### Personagens
+
+| Personagem | Começa com | Traço |
+|---|---|---|
+| Sapador | Lança-mísseis e Galão de óleo | explosões 10% maiores |
+| Piromaníaca | Lança-chamas e Barril | fogo dura mais e o fogo no chão não a fere |
+| Eletricista (liberável) | Rifle Tesla e Granada criogênica | um salto extra de choque |
+| Geada (liberável) | Morteiro e Granada criogênica | congelados estilhaçam com raio maior |
+
+A primeira versão sai com os dois primeiros.
+
+### Arenas
+
+A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, sem paredes, com bombas de combustível que explodem, poças de óleo fixas e carros que servem de barril grande. Paredes ficam fora por ora, porque os zumbis andam em linha reta e desviar de obstáculos é um sistema à parte.
+
+## 11. Direção de arte e som
+
+**Proposta:** visual geométrico e limpo, todo desenhado por código, sem arquivos de imagem. Zumbis em verde apagado para que os estados e as explosões sejam as únicas cores fortes da tela. Cada estado tem cor própria e também uma marca (contorno, brilho, piscar), para não depender só de cor.
+
+**Som:** sintetizado no navegador, sem arquivos. O mais importante é o som da cadeia, que sobe de tom a cada faixa do multiplicador. Entra no marco 2, não no fim.
+
+**Sensação:** tremor de tela proporcional à cadeia, breve câmera lenta ao passar de 150, manchas e chão queimado permanentes.
+
+## 12. Telas
+
+- Menu: jogar, escolher personagem, oficina (gastar sucata), conquistas.
+- Jogo: vida, tempo, nível e barra de XP, contador de cadeia, recargas do preparador e da isca.
+- Subir de nível: pausa, 3 cartas, rerrolar.
+- Pausa: armas e passivas atuais, sair.
+- Resultado.
+
+## 13. Técnica
+
+- **Simulação em Blood**, compilada para WebAssembly, com os buffers alocados pela página, como no protótipo.
+- **Zumbi ganha campos:** estado, tempo de estado, idade (para a fúria) e origem da cadeia.
+- **Passo fixo de 60 por segundo** e semente única por partida, para a mesma entrada dar sempre o mesmo resultado. Isso permite repetir partidas e testar equilíbrio com um robô.
+- **Explosões pela grade espacial**, não percorrendo todos os zumbis, e uma fila de reações com atraso que limita quantas rodam por quadro.
+- **Fragmentos de XP** com teto e fusão.
+- **Desenho em WebGL** com instâncias, feito no marco 1 junto com a câmera.
+- **Tabelas de armas e inimigos** como dados, não como código espalhado.
+- **Progresso salvo no navegador**, com número de versão.
+- **Testes:** um por reação, um por inimigo, um de propriedade para os tetos, e o robô sem navegador medindo quanto tempo cada combinação sobrevive.
+
+## 14. Marcos
+
+| Marco | Entrega | Pronto quando |
+|---|---|---|
+| 0. Prova da ideia | no protótipo atual: galão de óleo, deflagração em onda, contador e multiplicador | encharcar a horda e soltar um míssil é divertido. Se não for, o conceito volta para a prancheta |
+| 1. Núcleo | câmera, mapa grande, WebGL, XP, subir de nível, os 3 tipos de arma, 4 inimigos | uma partida de 5 minutos prende |
+| 2. Reações | os 4 estados, as 7 reações, todas as armas, elites, baús, som básico | uma cadeia de 400 acontece por mérito do jogador |
+| 3. Partida completa | todos os inimigos, 3 chefes, evoluções, 15 minutos | dá para vencer, e não na primeira tentativa |
+| 4. Entre partidas | sucata, oficina, 2 personagens, ameaça, conquistas | há motivo para a décima partida |
+| 5. Acabamento | menus, equilíbrio, som completo, desempenho | alguém de fora joga sem explicação |
+
+## 15. Riscos
+
+| Risco | Como lidar |
+|---|---|
+| Preparar e detonar não ser divertido | marco 0 existe para descobrir isso cedo |
+| Cadeias fáceis demais ou difíceis demais | a regra de só propagar pelo preparado e as faixas do multiplicador são os dois botões de ajuste |
+| Blood é pré-alpha | a simulação é isolada da página; falhas do compilador são contornadas caso a caso |
+| Desempenho com dezenas de milhares de zumbis | grade espacial, fila de reações e WebGL já no marco 1 |
+| Escopo | a primeira versão tem 1 arena e 2 personagens; o resto é liberado depois |
+
+## 16. Decisões fechadas
+
+- **Nome e tema:** Pavio Curto, com zumbis.
+- **Arte:** geométrica, desenhada por código, sem arquivos de imagem.
+- **Som:** sintetizado no navegador, sem arquivos de áudio.
+- **Entrada:** só teclado e mouse na primeira versão. Controle e celular ficam fora.
+- **Placar entre jogadores:** fora. O recorde é local.
+- **Marco 0:** como ninguém joga para dar o veredito a cada passo, ele é medido por um robô: a estratégia de preparar e detonar precisa render claramente mais XP por minuto do que só atirar, sem morrer mais. Se render, o conceito segue.
+- **Idioma do jogo:** português.
+
+## 17. Registro de mudanças
+
+- 0.1 — primeira versão.
+- 0.2 — decisões em aberto fechadas; critério do marco 0 passa a ser medido por robô.

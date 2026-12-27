@@ -1,0 +1,125 @@
+namespace zumbis
+
+const TEST_CAP: u64 = 8192
+
+priv fn idle() -> Input {
+    Input { ax: 0.0, ay: 0.0, mx: 0.0, my: 0.0, fire: false, nade: false }
+}
+
+priv fn zombies() -> Vec<f32> { Vec.filled(TEST_CAP * ZS, 0.0) }
+
+priv fn grid() -> Vec<i32> { Vec.filled(NCELL + TEST_CAP, 0) }
+
+/// Um mundo vazio: sem barris e sem horda nascendo.
+priv fn empty_world() -> Vec<f32> {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    init(mut w, 7)
+    w[H_NR] = 0.0
+    w[H_SPAWN_ON] = 0.0
+    w
+}
+
+test "a explosao mata quem esta no raio e poupa quem esta fora" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_zombie(mut w, mut z, 300.0, 300.0, 0.0)
+    add_zombie(mut w, mut z, 330.0, 300.0, 0.0)
+    add_zombie(mut w, mut z, 900.0, 300.0, 0.0)
+    explode(mut w, mut z, 300.0, 300.0, 130.0, 320.0, 0.0)
+    tick(mut w, mut z, mut g, idle(), 0.016)
+    assert w[H_NZ] == 1.0
+    assert w[H_KILLS] == 2.0
+}
+
+test "barris explodem em cadeia" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_barrel(mut w, 200.0, 200.0)
+    add_barrel(mut w, 300.0, 200.0)
+    add_barrel(mut w, 400.0, 200.0)
+    add_zombie(mut w, mut z, 440.0, 200.0, 0.0)
+    explode(mut w, mut z, 120.0, 200.0, 130.0, 320.0, 0.0)
+    for _ in 0..90 { tick(mut w, mut z, mut g, idle(), 0.016) }
+    assert w[H_NR] == 0.0
+    assert w[H_NZ] == 0.0
+}
+
+test "um missil explode no primeiro zumbi e mata os vizinhos" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_zombie(mut w, mut z, px + 200.0, py, 0.0)
+    add_zombie(mut w, mut z, px + 220.0, py + 10.0, 0.0)
+    add_zombie(mut w, mut z, px + 225.0, py - 12.0, 0.0)
+    add_zombie(mut w, mut z, px - 400.0, py, 0.0)
+    let shot = Input { ax: 0.0, ay: 0.0, mx: px + 200.0, my: py, fire: true, nade: false }
+    tick(mut w, mut z, mut g, shot, 0.016)
+    for _ in 0..60 { tick(mut w, mut z, mut g, idle(), 0.016) }
+    assert w[H_KILLS] == 3.0
+    assert w[H_NZ] == 1.0
+    assert w[H_HP] == 100.0
+}
+
+test "a horda nasce cada vez mais rapido" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let z = zombies()
+    let g = grid()
+    init(mut w, 5)
+    for _ in 0..300 { tick(mut w, mut z, mut g, idle(), 0.033) }
+    let early = w[H_SPAWNED]
+    for _ in 0..1500 { tick(mut w, mut z, mut g, idle(), 0.033) }
+    let before = w[H_SPAWNED]
+    for _ in 0..300 { tick(mut w, mut z, mut g, idle(), 0.033) }
+    let late = w[H_SPAWNED] - before
+    assert late > early * 2.0
+    assert spawn_rate(120.0) > spawn_rate(10.0)
+}
+
+test "o jogador morre se ficar parado na horda" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let z = zombies()
+    let g = grid()
+    init(mut w, 3)
+    for _ in 0..4000 { tick(mut w, mut z, mut g, idle(), 0.033) }
+    assert w[H_OVER] == 1.0
+    assert w[H_HP] == 0.0
+}
+
+test "sem espaco em z o zumbi e descartado sem corromper nada" {
+    let w = empty_world()
+    let z: Vec<f32> = Vec.filled(2 * ZS, 0.0)
+    add_zombie(mut w, mut z, 10.0, 10.0, 0.0)
+    add_zombie(mut w, mut z, 20.0, 20.0, 0.0)
+    add_zombie(mut w, mut z, 30.0, 30.0, 0.0)
+    assert w[H_NZ] == 2.0
+}
+
+test "nenhuma secao fixa passa da capacidade" (seed: u64, mut random: std.Tape) {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let z = zombies()
+    let g = grid()
+    init(mut w, seed.to_u32())
+    // 120 passos cabem no limite de passos do interpretador de testes
+    for _ in 0..120 {
+        let input = Input {
+            ax: random.pick(3).to_f32() - 1.0
+            ay: random.pick(3).to_f32() - 1.0
+            mx: random.pick(1600).to_f32()
+            my: random.pick(900).to_f32()
+            fire: random.pick(2) == 1
+            nade: random.pick(2) == 1
+        }
+        tick(mut w, mut z, mut g, input, 0.033)
+        assert w[H_NB] <= MAX_B.to_f32()
+        assert w[H_NP] <= MAX_P.to_f32()
+        assert w[H_NR] <= MAX_R.to_f32()
+        assert w[H_NG] <= MAX_G.to_f32()
+        assert w[H_NX] <= MAX_X.to_f32()
+        assert w[H_HP] >= 0.0 && w[H_HP] <= 100.0
+        assert w[H_PX] >= 0.0 && w[H_PX] <= WORLD_W
+    }
+}

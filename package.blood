@@ -1,0 +1,5 @@
+﻿Package {
+    name: "zumbis"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["zb_*"] }
+}
