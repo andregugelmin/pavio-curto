@@ -11,7 +11,7 @@ pub const MAX_REACTIONS: u64 = 120
 pub const CHAIN_GAP: f32 = 0.6
 
 /// Uma explosão. `hurt` é o dano máximo ao jogador (as dele passam zero), `origin` liga os abates
-/// à cadeia de quem começou e `wild` deixa a Mistura instável acender zumbis secos.
+/// à cadeia de quem começou, `wild` deixa a Mistura instável acender zumbis secos e `event` é o EV_* dela.
 @derive(Copy)
 pub struct Blast {
     pub x: f32
@@ -21,6 +21,7 @@ pub struct Blast {
     pub hurt: f32
     pub origin: f32
     pub wild: bool
+    pub event: u64
 }
 
 /// Cada disparo do jogador é uma origem: tudo que ele matar, direta ou indiretamente, soma na mesma cadeia.
@@ -67,8 +68,8 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
         let dx = w[o] - b.x
         let dy = w[o + 1] - b.y
         if dx * dx + dy * dy < r2 * 1.3 && w[o + 2] == 0.0 {
-            w[o + 2] = 0.07 + rnd(mut w) * 0.2
-            w[o + 3] = b.origin
+            let fuse = 0.07 + rnd(mut w) * 0.2
+            light_barrel(mut w, o, fuse, b.origin)
         }
     }
     let pdx = w[H_PX] - b.x
@@ -84,6 +85,7 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
         w[o + 2] = 0.0
         w[o + 3] = b.radius
     }
+    emit(mut w, b.event, b.x, b.y, b.radius, 0.0)
     w[H_SHAKE] = std.f32.min(w[H_SHAKE] + b.radius * 0.06, 22.0)
 }
 
@@ -139,6 +141,7 @@ priv fn step_reactions(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                     hurt: if bloated { BLOATED_HURT } else { 0.0 }
                     origin: z[o + Z_ORIGIN]
                     wild
+                    event: if bloated { EV_BLOATED_BLAST } else { EV_POP }
                 }
                 explode(mut w, mut z, g, b)
             } else {
@@ -161,7 +164,7 @@ pub fn chain_multiplier(kills: f32) -> f32 {
 
 /// Soma um abate à cadeia da origem dele e devolve o XP que ele solta. O multiplicador vale para a
 /// cadeia inteira: quem faz a cadeia passar de faixa solta também a correção dos anteriores.
-priv fn count_kill(mut w: [f32], origin: f32) -> f32 {
+priv fn count_kill(mut w: [f32], origin: f32, x: f32, y: f32) -> f32 {
     w[H_KILLS] += 1.0
     let n = w[H_NCH].to_u64()
     let at: u64 = MAX_CH
@@ -180,19 +183,29 @@ priv fn count_kill(mut w: [f32], origin: f32) -> f32 {
     let after = before + 1.0
     w[o + 1] = after
     w[o + 2] = 0.0
+    w[o + 3] = x
+    w[o + 4] = y
     w[H_BEST] = std.f32.max(w[H_BEST], after)
-    after * chain_multiplier(after) - before * chain_multiplier(before)
+    let mult = chain_multiplier(after)
+    if mult > chain_multiplier(before) { emit(mut w, EV_CHAIN_UP, x, y, mult, after) }
+    after * mult - before * chain_multiplier(before)
 }
 
 /// Fecha as cadeias paradas há CHAIN_GAP segundos e publica a maior das que ainda correm.
-priv fn step_chains(mut w: [f32], dt: f32) {
+priv fn step_chains(mut w: [f32], z: [f32], dt: f32) {
     let i: u64 = 0
     let top: f32 = 0.0
     while i < w[H_NCH].to_u64() {
         let o = CH0 + i * CHS
         w[o + 2] += dt
         if w[o + 2] > CHAIN_GAP {
+            let kills = w[o + 1]
+            let x = w[o + 3]
+            let y = w[o + 4]
             swap_remove(mut w, H_NCH, CH0, CHS, i)
+            let mult = chain_multiplier(kills)
+            if mult > 1.0 { emit(mut w, EV_CHAIN_END, x, y, mult, kills) }
+            surge_if_cleared(mut w, z, kills)
         } else {
             top = std.f32.max(top, w[o + 1])
             i += 1
@@ -222,7 +235,7 @@ priv fn reap(mut w: [f32], mut z: [f32]) {
             }
             w[H_NZ] = last.to_f32()
             burst(mut w, x, y, 9, 130.0, 0.7, 0.0, kx, ky)
-            let xp = count_kill(mut w, origin)
+            let xp = count_kill(mut w, origin, x, y)
             drop_xp(mut w, x, y, xp)
             drop_item(mut w, x, y)
         } else {

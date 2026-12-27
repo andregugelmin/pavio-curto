@@ -110,6 +110,8 @@ export function readResult(raw) {
     character: raw.character,
     threat: whole('threat', 1, MAX_THREAT),
     won: raw.won,
+    // o jogador encerrou pela pausa; só muda o título da tela de resultado
+    quit: raw.quit === true,
     time: whole('time', 0),
     kills: whole('kills', 0),
     bestChain: whole('bestChain', 0),

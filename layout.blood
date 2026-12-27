@@ -90,6 +90,10 @@ pub const H_RNG_LAP: u64 = 69
 pub const H_ITEMS: u64 = 70
 // passos simulados
 pub const H_STEPS: u64 = 82
+// eventos publicados no último passo
+pub const H_NEV: u64 = 83
+// segundos restantes do surto de nascimento
+pub const H_SURGE_T: u64 = 84
 pub const H_LAYOUT: u64 = 96
 
 // zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade, estado,
@@ -143,9 +147,9 @@ pub const PUDS: u64 = 5
 pub const PUD0: u64 = X0 + MAX_X * XS
 pub const PUDDLE_CAN: f32 = 0.0
 pub const PUDDLE_TRAIL: f32 = 1.0
-// cadeia em curso: origem, abates, tempo sem abate
+// cadeia em curso: origem, abates, tempo sem abate, x e y do último abate
 pub const MAX_CH: u64 = 64
-pub const CHS: u64 = 3
+pub const CHS: u64 = 5
 pub const CH0: u64 = PUD0 + MAX_PUD * PUDS
 // fragmento de XP: x, y, valor, velocidade de atração (0 = parado)
 pub const MAX_ORB: u64 = 512
@@ -169,7 +173,16 @@ pub const BOMB0: u64 = MINE0 + MAX_MINE * MINES
 pub const MAX_SPIT: u64 = 128
 pub const SPITS: u64 = 5
 pub const SPIT0: u64 = BOMB0 + MAX_BOMB * BOMBS
-pub const WORLD_LEN: u64 = SPIT0 + MAX_SPIT * SPITS
+// evento do último passo: tipo (EV_*), x, y, valor, extra. Cada tipo tem vaga para EV_PER_TYPE,
+// então milhares de um tipo nunca tomam o lugar de outro
+pub const EVS: u64 = 5
+pub const EV0: u64 = SPIT0 + MAX_SPIT * SPITS
+pub const EV_PER_TYPE: u64 = 128
+// quantos eventos de cada tipo houve no passo, com ou sem vaga na lista
+pub const EVC0: u64 = EV0 + N_EVENTS * EV_PER_TYPE * EVS
+// configuração da partida (CFG_*). É a última seção: `begin` limpa tudo antes dela
+pub const CFG0: u64 = EVC0 + N_EVENTS
+pub const WORLD_LEN: u64 = CFG0 + CFG_LEN
 
 // grade espacial: células de 32 cobrindo o mapa todo
 pub const CELL: f32 = 32.0
@@ -206,10 +219,13 @@ priv fn write_layout(mut w: [f32]) {
     w[t + 23] = WORLD_H
     w[t + 24] = VIEW_W
     w[t + 25] = VIEW_H
-    w[t + 26] = FURY_AGE
+    w[t + 26] = w[CFG0 + CFG_FURY_AGE]
     w[t + 27] = BAIT_COOLDOWN
     w[t + 28] = BAIT_TIME
     w[t + 29] = BAIT_RADIUS
+    w[t + 30] = EV0.to_f32()
+    w[t + 31] = EVS.to_f32()
+    w[t + 32] = EVC0.to_f32()
 }
 
 @overflow(wrap)

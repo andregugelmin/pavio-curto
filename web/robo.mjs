@@ -146,9 +146,33 @@ export const strategies = {
       return { ...moving(s), mx: t?.x ?? s.px, my: t?.y ?? s.py, fire: !!t && !bait, bait };
     },
   },
+  // iniciante descuidado: decide devagar, atira no mais próximo, só recua do que já está perto, não desvia
+  // de poça, cuspe nem inflado, nunca prepara, não usa a isca, não busca kit e pega a carta do meio
+  e: {
+    name: 'e) descuidado: só atira e ignora kits', prefer: null, every: 24,
+    make: () => s => {
+      const t = s.near;
+      let ax = 0, ay = 0;
+      if (t?.d < 170) {
+        // foge do centro de quem está em volta
+        let n = 0, x = 0, y = 0;
+        for (let cy = 5; cy < 13; cy++) for (let cx = 12; cx < 20; cx++) {
+          const v = s.all[cy * BW + cx];
+          n += v; x += v * (s.x0 + (cx + 0.5) * B); y += v * (s.y0 + (cy + 0.5) * B);
+        }
+        if (n) { ax = s.px - x / n; ay = s.py - y / n; }
+      } else {
+        const o = s.orbs.sort((p, q) => Math.hypot(p.x - s.px, p.y - s.py) - Math.hypot(q.x - s.px, q.y - s.py))[0];
+        if (o) { ax = o.x - s.px; ay = o.y - s.py; }
+      }
+      const l = Math.hypot(ax, ay) || 1;
+      return { ax: ax / l, ay: ay / l, mx: t?.x ?? s.px, my: t?.y ?? s.py, fire: !!t };
+    },
+  },
 };
 
 export function pickCard(sim, prefer) {
+  if (!prefer) return 1;
   const cards = sim.cards();
   let best = 0, rank = Infinity;
   cards.forEach((c, i) => {

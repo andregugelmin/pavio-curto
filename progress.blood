@@ -34,7 +34,7 @@ pub fn drop_xp(mut w: [f32], x: f32, y: f32, value: f32) {
 
 const ORB_MERGE: f32 = 40.0
 
-pub fn pickup_radius(w: [f32]) -> f32 { PICKUP_RADIUS * (1.0 + stat(w, ITEM_MAGNET, 0)) }
+pub fn pickup_radius(w: [f32]) -> f32 { PICKUP_RADIUS * (1.0 + stat(w, ITEM_MAGNET, 0)) * cfg(w, CFG_PICKUP) }
 
 /// Fragmento no raio de coleta é puxado, cada vez mais rápido, até ser recolhido.
 priv fn step_orbs(mut w: [f32], dt: f32) {
@@ -62,6 +62,7 @@ priv fn step_orbs(mut w: [f32], dt: f32) {
             swap_remove(mut w, H_NORB, ORB0, ORBS, i)
             w[H_XP] += value
             w[H_XP_CUR] += value
+            emit(mut w, EV_XP, px, py, value, 0.0)
         } else {
             i += 1
         }
@@ -78,11 +79,14 @@ pub fn add_pickup(mut w: [f32], x: f32, y: f32, kind: f32) {
 /// Um morto às vezes solta kit ou ímã. O intervalo mínimo impede que mil abates virem uma chuva de kits.
 priv fn drop_item(mut w: [f32], x: f32, y: f32) {
     let r = rnd(mut w)
-    if r < KIT_CHANCE {
+    // a regra da partida muda a chance e o intervalo: numa cadeia grande é o intervalo que manda
+    let scale = cfg(w, CFG_KIT)
+    let chance = KIT_CHANCE * scale
+    if r < chance {
         if w[H_KIT_T] > 0.0 { return }
-        w[H_KIT_T] = KIT_GAP
+        w[H_KIT_T] = KIT_GAP / scale
         add_pickup(mut w, x, y, PICK_KIT)
-    } else if r < KIT_CHANCE + MAGNET_CHANCE {
+    } else if r < chance + MAGNET_CHANCE {
         if w[H_MAGNET_T] > 0.0 { return }
         w[H_MAGNET_T] = MAGNET_GAP
         add_pickup(mut w, x, y, PICK_MAGNET)
@@ -100,15 +104,19 @@ priv fn step_pickups(mut w: [f32], dt: f32) {
     let i: u64 = 0
     while i < w[H_NPICK].to_u64() {
         let o = PICK0 + i * PICKS
-        let dx = w[H_PX] - w[o]
-        let dy = w[H_PY] - w[o + 1]
+        let x = w[o]
+        let y = w[o + 1]
+        let dx = w[H_PX] - x
+        let dy = w[H_PY] - y
         let kind = w[o + 2]
         let near = dx * dx + dy * dy < 30.0 * 30.0
         if near && (kind == PICK_MAGNET || w[H_HP] < w[H_HP_MAX]) {
             swap_remove(mut w, H_NPICK, PICK0, PICKS, i)
             if kind == PICK_KIT {
                 heal(mut w, KIT_HEAL)
+                emit(mut w, EV_MEDKIT, x, y, KIT_HEAL, 0.0)
             } else {
+                emit(mut w, EV_MAGNET, x, y, 0.0, 0.0)
                 for k in 0..w[H_NORB].to_u64() {
                     let q = ORB0 + k * ORBS
                     w[q + 3] = std.f32.max(w[q + 3], 500.0)
@@ -128,6 +136,10 @@ priv fn step_level(mut w: [f32]) {
     w[H_LEVEL] += 1.0
     w[H_XP_NEED] = xp_to_next(w[H_LEVEL])
     w[H_CHOOSING] = 1.0
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let level = w[H_LEVEL]
+    emit(mut w, EV_LEVEL_UP, px, py, level, 0.0)
     for i in 0..3u64 { w[H_CARDS + i * 3] = CARD_HEAL_ID.to_f32() }
     draw_cards(mut w)
 }
@@ -148,11 +160,19 @@ pub fn has_state_item(w: [f32]) -> bool {
     false
 }
 
+/// Alguma carta possível aplica estado? A configuração da partida pode não liberar nenhuma.
+priv fn can_get_state_item(w: [f32]) -> bool {
+    for id in 0..N_ITEMS {
+        if card_weight(w, id, true) > 0.0 { return true }
+    }
+    false
+}
+
 /// Que carta este item daria agora: melhoria, item novo ou troca. `.None` quando não cabe.
 /// A troca só existe nas categorias de um espaço só, e herda o nível do que sai.
 pub fn card_for(w: [f32], id: u64) -> Option<f32> {
     let level = level_of(w, id)
-    if level >= MAX_LEVEL { return .None }
+    if level >= MAX_LEVEL || cfg(w, CFG_POOL + id) == 0.0 { return .None }
     if level > 0 { return .Some(CARD_UPGRADE) }
     let category = item_category(id)
     if slots_used(w, category) < category_slots(category) { return .Some(CARD_NEW) }
@@ -183,7 +203,7 @@ priv fn draw_cards(mut w: [f32]) {
     let old: [u64; 3] = [w[H_CARDS].to_u64(), w[H_CARDS + 3].to_u64(), w[H_CARDS + 6].to_u64()]
     let picked: [u64; 3] = [CARD_HEAL_ID, CARD_HEAL_ID, CARD_HEAL_ID]
     // a carta garantida cai em qualquer uma das três posições
-    let forced_at: u64 = if has_state_item(w) { 3 } else { (rnd(mut w) * 3.0).to_u64() }
+    let forced_at: u64 = if has_state_item(w) || !can_get_state_item(w) { 3 } else { (rnd(mut w) * 3.0).to_u64() }
     // sorteia a garantida primeiro, para ela não depender das outras
     for turn in 0..3u64 {
         let slot = if forced_at == 3 { turn } else { (turn + forced_at) % 3 }
@@ -240,7 +260,7 @@ pub fn give_item(mut w: [f32], id: u64) {
         w[H_ITEMS + id] += 1.0
     }
     if id == ITEM_VEST {
-        let max = PLAYER_HP + stat(w, ITEM_VEST, 0)
+        let max = full_hp(w)
         let gain = max - w[H_HP_MAX]
         w[H_HP_MAX] = max
         w[H_HP] += gain
@@ -253,6 +273,8 @@ pub fn choose(mut w: [f32], i: u64) {
     let id = w[H_CARDS + i * 3].to_u64()
     if id < N_ITEMS { give_item(mut w, id) } else { heal(mut w, CARD_HEAL_HP) }
     w[H_CHOOSING] = 0.0
+    // subiu dois níveis de uma vez: o segundo é publicado agora, e não no próximo passo
+    clear_events(mut w)
     step_level(mut w)
 }
 

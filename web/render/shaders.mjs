@@ -15,6 +15,8 @@ uniform vec2 uCam;     // centro da tela no mapa, já com o tremor
 uniform vec2 uScale;   // mapa -> clip
 uniform float uZoom;   // pixels por unidade do mapa
 uniform float uTime;
+uniform float uBack;    // segundos entre o instante desenhado e o último passo da simulação
+uniform float uCalm;    // 1: sem piscar
 vec2 corner() { return vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; }
 vec4 project(vec2 p) { return vec4((p - uCam) * uScale, 0.0, 1.0); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);
@@ -167,8 +169,8 @@ void main() {
   c += 0.028 * line(vP, uGrid, 1.0) + 0.03 * line(vP, uGrid * 5.0, 2.0);
   // R: sangue, G: queimado. As duas saturam, então 15 minutos de partida não pintam o mapa de vermelho vivo
   vec2 mark = texture(uDecal, vP / uWorld).rg;
-  c = mix(c, vec3(0.045, 0.043, 0.04), smoothstep(0.0, 1.0, mark.g) * 0.72);
-  c = mix(c, vec3(0.27, 0.05, 0.045), smoothstep(0.08, 0.75, mark.r) * 0.62);
+  c = mix(c, vec3(0.045, 0.043, 0.04), smoothstep(0.0, 1.0, mark.g) * 0.6);
+  c = mix(c, vec3(0.2, 0.06, 0.05), smoothstep(0.08, 1.0, mark.r) * 0.5);
   c = mix(c, uOutside, clamp(outside * uZoom + 0.5, 0.0, 1.0));
   c = mix(c, uBorder, clamp((3.0 - abs(outside)) * uZoom + 0.5, 0.0, 1.0));
   o = vec4(c, 1.0);
@@ -185,8 +187,8 @@ void main() {
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0, p = vec2(aX, aY);
   bool on; float r;
   float h = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-  if (uLayer == 0) { on = uKindMap[clamp(int(aC), 0, 15)] == 0 && aA < uWindow; r = 3.0 + 4.0 * h; vInk = vec2(0.6, 0.0); }
-  else { on = aA < uWindow; r = aB * 0.95; vInk = vec2(0.0, 0.5); }
+  if (uLayer == 0) { on = uKindMap[clamp(int(aC), 0, 15)] == 0 && aA < uWindow; r = 3.0 + 4.0 * h; vInk = vec2(0.3, 0.0); }
+  else { on = aA < uWindow; r = aB * 0.95; vInk = vec2(0.0, 0.16); }
   vUv = c; vSeed = h * 6.28;
   gl_Position = on ? vec4((p + c * r) / uWorld * 2.0 - 1.0, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -231,6 +233,9 @@ layout(location=0) in float aX; layout(location=1) in float aY;
 layout(location=2) in float aKind; layout(location=3) in float aState; layout(location=4) in float aStateT;
 layout(location=5) in float aAge; layout(location=6) in float aFuse; layout(location=7) in float aPhase;
 layout(location=8) in float aRadius; layout(location=9) in float aElite; layout(location=10) in float aBuried;
+// o mesmo zumbi no envio anterior, se ele ainda estiver na mesma posição do buffer
+layout(location=11) in float aWasX; layout(location=12) in float aWasY; layout(location=13) in float aWasPhase;
+uniform float uMix;        // 0: envio anterior, 1: último
 uniform vec2 uTarget; uniform float uFury; uniform int uPass;
 uniform vec4 uKind[16];    // forma, raio, gira, elite
 uniform vec3 uKindFill[16], uKindLight[16];
@@ -253,13 +258,15 @@ void main() {
   bool elite = k.w > 0.0 || aElite > 0.0;
   // quem tem estado, elite e chefe saem na segunda passada, por cima da horda comum
   bool top = (look != 0 && look != 5) || elite;
-  vec2 pos = vec2(aX, aY);
+  vec2 pos = vec2(aX, aY), was = vec2(aWasX, aWasY);
+  // outro zumbi veio para este lugar, ou este reapareceu longe: não há de onde interpolar
+  if (aPhase >= 0.0 && aWasPhase == aPhase && distance(was, pos) < 80.0) pos = mix(was, pos, uMix);
   float phase = aPhase >= 0.0 ? aPhase : fract(float(gl_InstanceID) * 0.61803);
   float r = aRadius > 0.0 ? aRadius : k.y * (aElite > 0.0 ? 1.8 : 1.0);
   float ext = look > 1 || elite ? ${TILE.toFixed(2)} : 1.45;
   vec2 lim = abs(pos - uCam) - r * ext * 1.3;
   if (top != (uPass == 1) || any(greaterThan(lim * uScale * vec2(1.0, -1.0), vec2(1.0)))) { gl_Position = NOWHERE; return; }
-  if (look == 6) r *= 1.12 + 0.1 * sin(uTime * 45.0 + phase * 6.28);
+  if (look == 6) r *= 1.12 + 0.1 * (1.0 - uCalm) * sin(uTime * 45.0 + phase * 6.28);
   vec2 c = corner() * ext;
   vMark = c;
   vec2 dir = uTarget - pos;
@@ -270,10 +277,10 @@ void main() {
   float aa = 1.0 / (r * uZoom);
   vec4 f = uFill[look], l = uLine[look];
   vFill = vec4(mix(uKindFill[kind], f.rgb, f.a), aa);
-  if (look == 4) vFill.rgb = mix(vFill.rgb, vec3(1.0), 0.75 * step(0.35, sin(uTime * 28.0 + phase * 6.28)));
+  if (look == 4) vFill.rgb = mix(vFill.rgb, vec3(1.0), 0.75 * (1.0 - uCalm) * step(0.35, sin(uTime * 28.0 + phase * 6.28)));
   vLine = vec4(look == 0 ? uKindFill[kind] * 0.36 : fury && state > 0 && look != 6 ? uFuryLine : l.rgb, max(l.a, 1.2 * aa));
   // o contorno pisca quando o estado está acabando
-  if (state > 0 && look != 6 && aStateT < 1.5) vLine.rgb *= 0.7 + 0.3 * sin(uTime * 14.0);
+  if (state > 0 && look != 6 && aStateT < 1.5) vLine.rgb *= 0.7 + 0.3 * (1.0 - uCalm) * sin(uTime * 14.0);
   vDetail = look == 0 ? uKindFill[kind] * 0.3 : uDetail[look];
   vLight = mix(uKindLight[kind], uDetail[look], f.a);
   vIds = vec4(k.x, float(look), elite ? 1.0 : 0.0, aBuried > 0.0 ? 0.35 : 1.0);
@@ -321,26 +328,30 @@ export const LAYER = { orbs: 0, picks: 1, mines: 2, barrels: 3, throws: 4, bombs
 export const THING_VS = `${HEAD}${CAMERA}
 layout(location=0) in float aX; layout(location=1) in float aY; layout(location=2) in float aVx; layout(location=3) in float aVy;
 layout(location=4) in float aA; layout(location=5) in float aB;
-uniform int uLayer;
+uniform int uLayer; uniform vec2 uTarget;
 out vec2 vP; flat out vec2 vAB; flat out float vSeed;
 void main() {
-  vec2 pos = vec2(aX, aY), c = corner(); float ext = 16.0, a = 0.0;
-  if (uLayer == 0) ext = 13.0;
+  vec2 pos = vec2(aX, aY), c = corner(); float ext = 16.0, a = 0.0, extra = 0.0;
+  if (uLayer == 4 || uLayer == 6 || uLayer == 7) pos -= vec2(aVx, aVy) * uBack;
+  if (uLayer == 0) {
+    ext = 13.0;
+    if (aVx > 0.0) pos -= normalize(uTarget - pos + 0.001) * aVx * uBack; // puxado pelo jogador
+  }
   else if (uLayer == 1) { pos.y += sin(uTime * 4.0 + aX) * 2.0; ext = 18.0; }
   else if (uLayer == 4) { a = uTime * 12.0; ext = 15.0; }
-  else if (uLayer == 5) ext = 26.0 + aA * 170.0;
+  else if (uLayer == 5) { extra = uBack; ext = 26.0 + (aA + extra) * 170.0; }
   else if (uLayer == 6) { a = atan(aVy, aVx); ext = 34.0; }
   else if (uLayer == 7) { a = atan(aVy, aVx); ext = 20.0; }
   else if (uLayer == 8) { a = atan(aVy, aVx); ext = 34.0; }
   else if (uLayer == 10) ext = aA + 6.0;
-  vP = c * ext + 0.0;
+  vP = c * ext;
   vec2 q = vec2(vP.x * cos(a) - vP.y * sin(a), vP.x * sin(a) + vP.y * cos(a));
-  vAB = vec2(aA, aB); vSeed = aX * 0.37 + aY * 0.11;
+  vAB = vec2(aA + extra, aB); vSeed = aX * 0.37 + aY * 0.11;
   gl_Position = project(pos + q);
 }`;
 export const THING_FS = `${HEAD}
 in vec2 vP; flat in vec2 vAB; flat in float vSeed; out vec4 o;
-uniform int uLayer; uniform float uZoom, uTime; uniform int uKindMap[16];
+uniform int uLayer; uniform float uZoom, uTime, uCalm; uniform int uKindMap[16];
 ${SDF}
 vec4 c = vec4(0.0);
 void ink(float d, vec3 k, float a) { a *= clamp(0.5 - d * uZoom, 0.0, 1.0); c = c * (1.0 - a) + vec4(k * a, a); }
@@ -371,8 +382,8 @@ void main() {
     float a = mod(atan(p.y, p.x), 1.0472) - 0.5236;
     float d = min(circle(p, 7.0), seg(vec2(cos(a), sin(a)) * len, vec2(6.0, 0.0), vec2(9.0, 0.0), 1.2));
     rim(d - 1.0, 1.6, vec3(0.23, 0.26, 0.28), vec3(0.62, 0.66, 0.7));
-    ink(circle(p, 2.8), vAB.x > 0.0 ? vec3(0.4) : sin(uTime * 9.0 + vSeed) > 0.0 ? vec3(1.0, 0.3, 0.22) : vec3(0.42, 0.13, 0.1), 1.0);
-  } else if (uLayer == 3) barrel(p, 12.0, vAB.x > 0.0 && sin(uTime * 90.0) > 0.0);
+    ink(circle(p, 2.8), vAB.x > 0.0 ? vec3(0.4) : uCalm > 0.0 || sin(uTime * 9.0 + vSeed) > 0.0 ? vec3(1.0, 0.3, 0.22) : vec3(0.42, 0.13, 0.1), 1.0);
+  } else if (uLayer == 3) barrel(p, 12.0, vAB.x > 0.0 && (uCalm > 0.0 || sin(uTime * 90.0) > 0.0));
   else if (uLayer == 4 && kind == 1) barrel(p, 11.0, false);
   else if (uLayer == 4) { // galão de óleo no ar
     rim(box(p, vec2(8.0, 10.5), 2.0), 2.0, vec3(0.06, 0.06, 0.09), vec3(0.79, 0.72, 1.0));
@@ -434,7 +445,7 @@ void main() {
   r = max(r, vec2(0.8 / uZoom));
   vUv = c;
   vec2 q = c * r;
-  gl_Position = project(vec2(aX, aY) + side * q.x + vec2(-side.y, side.x) * q.y);
+  gl_Position = project(vec2(aX, aY) - vec2(aVx, aVy) * uBack + side * q.x + vec2(-side.y, side.x) * q.y);
 }`;
 export const PARTICLE_FS = `${HEAD}
 in vec2 vUv; flat in vec4 vColor; flat in float vSoft; out vec4 o;
@@ -446,17 +457,18 @@ layout(location=0) in float aX; layout(location=1) in float aY; layout(location=
 uniform float uLife;
 out vec2 vP; flat out vec2 vFR;
 void main() {
-  float f = clamp(aA / uLife, 0.0, 1.0);
+  float f = clamp((aA - uBack) / uLife, 0.0, 1.0);
   vP = corner() * (aB * 1.25 + 4.0); vFR = vec2(f, aB);
   gl_Position = f < 1.0 ? project(vec2(aX, aY) + vP) : NOWHERE;
 }`;
 export const FLASH_FS = `${HEAD}
 in vec2 vP; flat in vec2 vFR; out vec4 o;
-uniform float uZoom, uDim;
+uniform float uZoom, uDim, uCalm;
 void main() {
   float f = vFR.x, r = vFR.y, g = 1.0 - f, l = length(vP);
   float fill = pow(g, 3.0) * smoothstep(r * (0.55 + f * 0.5), 0.0, l);
-  float core = pow(g, 7.0) * smoothstep(r * 0.5, 0.0, l);
+  fill *= 1.0 - 0.55 * uCalm;
+  float core = (1.0 - uCalm) * pow(g, 7.0) * smoothstep(r * 0.5, 0.0, l);
   float w = 1.5 + 4.0 * g, ring = g * clamp((w - abs(l - r * (0.3 + 0.85 * sqrt(f)))) * uZoom + 0.5, 0.0, 1.0);
   // o alfa parcial põe um teto na soma: cor / alfa é aonde chegam muitos clarões juntos (laranja, não branco)
   o = vec4(1.0, 0.5, 0.13, 0.85) * fill * 0.8 * uDim + vec4(1.0, 0.92, 0.7, 0.8) * core * uDim * uDim

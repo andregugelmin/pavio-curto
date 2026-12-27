@@ -347,7 +347,7 @@ function apply() {
   $('n-texto').textContent = count().toLocaleString('pt-BR');
   $('zoom-texto').textContent = `${(+$('zoom').value).toFixed(1).replace('.', ',')}×`;
   scene = $('cena').value;
-  renderer.clearDecals();
+  renderer.reset();
   if (scene === 'vitrine') setShowcase(); else setHorde(count(), $('onde').value);
   labels(camera());
 }

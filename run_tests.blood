@@ -1,0 +1,295 @@
+namespace zumbis
+
+/// Quantos eventos de um tipo estão na lista do último passo.
+priv fn listed(w: [f32], kind: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..w[H_NEV].to_u64() {
+        if w[EV0 + i * EVS] == kind.to_f32() { n += 1 }
+    }
+    n
+}
+
+/// Onde começa o primeiro evento de um tipo na lista.
+priv fn first_event(w: [f32], kind: u64) -> u64 {
+    for i in 0..w[H_NEV].to_u64() {
+        if w[EV0 + i * EVS] == kind.to_f32() { return EV0 + i * EVS }
+    }
+    assert false
+    0
+}
+
+test "o disparo publica um evento so no passo em que aconteceu" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let mx = w[H_PX] + 100.0
+    let my = w[H_PY]
+    run(mut w, mut z, mut g, Input { mx, my, fire: true, ..idle() }, 1)
+    assert listed(w, EV_MISSILE) == 1
+    assert w[EVC0 + EV_MISSILE] == 1.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_NEV] == 0.0
+    assert w[EVC0 + EV_MISSILE] == 0.0
+}
+
+test "galao avisa no arremesso e quando a poca se forma" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let mx = w[H_PX] + 200.0
+    let my = w[H_PY]
+    run(mut w, mut z, mut g, Input { mx, my, prep: true, ..idle() }, 1)
+    assert listed(w, EV_THROW) == 1
+    assert w[first_event(w, EV_THROW) + 3] == ITEM_CAN.to_f32()
+    let pools: u64 = 0
+    for _ in 0..40 {
+        run(mut w, mut z, mut g, idle(), 1)
+        if listed(w, EV_POOL) > 0 {
+            pools += 1
+            let o = first_event(w, EV_POOL)
+            assert std.f32.abs(w[o + 1] - mx) < 1.0
+            assert w[o + 3] == item_stat(ITEM_CAN, 1, 0)
+        }
+    }
+    assert pools == 1
+}
+
+test "a deflagracao avisa cada estouro, cada faixa e o fim da cadeia" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 30, 20.0, true)
+    boom(mut w, mut z, mut g, FX, FY, 75.0, 200.0)
+    let pops: f32 = 0.0
+    let ups: u64 = 0
+    let ends: u64 = 0
+    for _ in 0..400 {
+        run(mut w, mut z, mut g, idle(), 1)
+        pops += w[EVC0 + EV_POP]
+        ups += listed(w, EV_CHAIN_UP)
+        if listed(w, EV_CHAIN_END) > 0 {
+            ends += 1
+            let o = first_event(w, EV_CHAIN_END)
+            assert w[o + 3] == 2.0
+            assert w[o + 4] == 30.0
+            assert w[o + 2] > FY - 100.0 && w[o + 2] < FY + 100.0
+        }
+    }
+    assert pops == 30.0
+    // 1,5x aos 10 e 2x aos 25
+    assert ups == 2
+    assert ends == 1
+}
+
+test "mil eventos de um tipo nao tomam a vaga de outro" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    for i in 0..1000u64 {
+        let o = put(mut w, mut z, 1300.0 + (i % 40).to_f32() * 10.0, 1700.0 + (i / 40).to_f32() * 10.0, KIND_WALKER)
+        z[o + Z_AGE] = FURY_AGE - STEP * 0.5
+    }
+    w[H_HP] = 0.001
+    let px = w[H_PX]
+    let py = w[H_PY]
+    put(mut w, mut z, px, py, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert listed(w, EV_ENRAGED) == EV_PER_TYPE
+    assert w[EVC0 + EV_ENRAGED] == 1000.0
+    assert listed(w, EV_HURT) == 1
+    assert listed(w, EV_DEATH) == 1
+}
+
+test "subir de nivel avisa uma vez, e o passo parado nas cartas nao repete" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_XP_CUR] = w[H_XP_NEED] + xp_to_next(2.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert listed(w, EV_LEVEL_UP) == 1
+    assert w[first_event(w, EV_LEVEL_UP) + 3] == 2.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_NEV] == 0.0
+    // sobrou XP para mais um nível: a escolha publica o segundo
+    choose(mut w, 0)
+    assert w[first_event(w, EV_LEVEL_UP) + 3] == 3.0
+}
+
+test "mina, barril, drone, isca, XP e kit avisam" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    set_item(mut w, ITEM_MINES, 1)
+    set_item(mut w, ITEM_DRONE, 1)
+    w[H_HP] = 50.0
+    w[H_XP_NEED] = 1.0e6
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_pickup(mut w, px, py, PICK_KIT)
+    add_pickup(mut w, px, py, PICK_MAGNET)
+    drop_xp(mut w, px + 30.0, py, 4.0)
+    add_barrel(mut w, px + 300.0, py)
+    put(mut w, mut z, px + 300.0, py + 5.0, KIND_WALKER)
+    let seen: [f32; 23] = [0.0; 23]
+    for i in 0..120u64 {
+        run(mut w, mut z, mut g, Input { mx: px + 200.0, my: py, bait: i == 0, ..idle() }, 1)
+        for k in 0..N_EVENTS { seen[k] += w[EVC0 + k] }
+    }
+    assert seen[EV_MINE_ARM] >= 1.0
+    assert seen[EV_DRONE_DROP] == 1.0
+    assert seen[EV_DRONE_BLAST] == 1.0
+    assert seen[EV_BARREL_FUSE] == 1.0
+    assert seen[EV_BARREL_BLAST] == 1.0
+    assert seen[EV_DECOY] == 1.0
+    assert seen[EV_XP] >= 1.0
+    assert seen[EV_MEDKIT] == 1.0
+    assert seen[EV_MAGNET] == 1.0
+}
+
+test "a configuracao vale na partida e sobrevive ao comeco" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    default_config(mut w)
+    w[CFG0 + CFG_HP_MAX] = 1.15
+    w[CFG0 + CFG_BLAST] = 1.1
+    w[CFG0 + CFG_COOLDOWN] = 0.85
+    w[CFG0 + CFG_PICKUP] = 2.0
+    w[CFG0 + CFG_REROLLS] = 3.0
+    w[CFG0 + CFG_ITEMS + ITEM_CAN] = 0.0
+    w[CFG0 + CFG_ITEMS + ITEM_BARREL] = 2.0
+    w[CFG0 + CFG_ITEMS + ITEM_VEST] = 1.0
+    begin(mut w, 7)
+    assert std.f32.abs(w[H_HP_MAX] - 130.0) < 0.01
+    assert w[H_HP] == w[H_HP_MAX]
+    assert w[H_REROLLS] == 3.0
+    assert current_preparer(w) == ITEM_BARREL
+    assert std.f32.abs(preparer_cooldown(w) - item_stat(ITEM_BARREL, 2, 2) * 0.85) < 0.001
+    assert pickup_radius(w) == PICKUP_RADIUS * 2.0
+    // multiplica junto com a passiva
+    set_item(mut w, ITEM_POWDER, 5)
+    assert std.f32.abs(blast_scale(w) - 1.65) < 0.001
+    give_item(mut w, ITEM_VEST)
+    assert std.f32.abs(w[H_HP_MAX] - 145.0) < 0.01
+}
+
+test "so sai nas cartas o que a configuracao libera" (seed: u64) {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    default_config(mut w)
+    for i in 0..N_ITEMS { w[CFG0 + CFG_POOL + i] = 0.0 }
+    w[CFG0 + CFG_POOL + ITEM_MISSILE] = 1.0
+    w[CFG0 + CFG_POOL + ITEM_BOOTS] = 1.0
+    // sem nada que aplique estado nem carta que dê isso: a garantia não pode virar cura
+    w[CFG0 + CFG_ITEMS + ITEM_CAN] = 0.0
+    begin(mut w, (seed % 1000000).to_u32())
+    w[H_XP_CUR] = w[H_XP_NEED]
+    step_level(mut w)
+    let real: u64 = 0
+    for i in 0..3u64 {
+        let id = w[H_CARDS + i * 3].to_u64()
+        assert id == ITEM_MISSILE || id == ITEM_BOOTS || id == CARD_HEAL_ID
+        if id != CARD_HEAL_ID { real += 1 }
+    }
+    assert real == 2
+}
+
+test "sem detonador nem preparador os botoes nao fazem nada" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    default_config(mut w)
+    w[CFG0 + CFG_ITEMS + ITEM_MISSILE] = 0.0
+    w[CFG0 + CFG_ITEMS + ITEM_CAN] = 0.0
+    begin(mut w, 7)
+    w[H_SPAWN_ON] = 0.0
+    let z = zombies()
+    let g = grid()
+    run(mut w, mut z, mut g, Input { fire: true, prep: true, ..idle() }, 5)
+    assert w[H_NB] == 0.0
+    assert w[H_NCAN] == 0.0
+}
+
+test "as regras de ameaca mudam velocidade, nascimento, furia e contato" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let fast = empty_world()
+    fast[CFG0 + CFG_ZOMBIE_SPEED] = 1.1
+    fast[CFG0 + CFG_CONTACT] = 1.25
+    fast[CFG0 + CFG_FURY_AGE] = 30.0
+    let fz = zombies()
+    let fg = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_zombie(mut w, mut z, px, py, KIND_WALKER)
+    add_zombie(mut fast, mut fz, px, py, KIND_WALKER)
+    assert std.f32.abs(fz[Z_SPEED] - z[Z_SPEED] * 1.1) < 0.01
+    z[Z_AGE] = 30.0
+    fz[Z_AGE] = 30.0
+    run(mut w, mut z, mut g, idle(), 1)
+    run(mut fast, mut fz, mut fg, idle(), 1)
+    assert w[EVC0 + EV_ENRAGED] == 0.0
+    assert fast[EVC0 + EV_ENRAGED] == 1.0
+    let hurt = w[first_event(w, EV_HURT) + 3]
+    let more = fast[first_event(fast, EV_HURT) + 3]
+    assert std.f32.abs(more - hurt * 1.25) < 0.0001
+    // nascimento, contado sem a abertura
+    w[H_SPAWN_ON] = 1.0
+    fast[H_SPAWN_ON] = 1.0
+    w[H_SPAWNED] = 1.0
+    fast[H_SPAWNED] = 1.0
+    w[H_HP] = 1.0e6
+    fast[H_HP] = 1.0e6
+    fast[CFG0 + CFG_SPAWN] = 1.25
+    run(mut w, mut z, mut g, idle(), 600)
+    run(mut fast, mut fz, mut fg, idle(), 600)
+    let ratio = fast[H_SPAWNED] / w[H_SPAWNED]
+    assert ratio > 1.2 && ratio < 1.3
+}
+
+test "metade dos kits: a regra vale tambem para o intervalo" {
+    let w = empty_world()
+    w[CFG0 + CFG_KIT] = 0.5
+    w[H_KIT_T] = 0.0
+    w[H_MAGNET_T] = 1.0e6
+    for _ in 0..5000 {
+        if w[H_NPICK] == 0.0 { drop_item(mut w, 10.0, 10.0) }
+    }
+    assert w[H_NPICK] == 1.0
+    assert w[H_KIT_T] == KIT_GAP * 2.0
+}
+
+/// Uma cadeia de `n` abates termina com `left` zumbis ainda na tela.
+priv fn end_chain(mut w: [f32], mut z: [f32], mut g: [i32], n: f32, left: u64) {
+    w[H_SPAWN_ON] = 1.0
+    w[H_SPAWNED] = 1.0
+    w[H_SPAWN_ACC] = -1.0e4
+    add_row(mut w, mut z, left, 10.0, false)
+    w[H_NCH] = 1.0
+    w[CH0] = 1.0
+    w[CH0 + 1] = n
+    w[CH0 + 2] = CHAIN_GAP
+    run(mut w, mut z, mut g, idle(), 1)
+}
+
+test "cadeia que limpa a tela dobra o nascimento por 5 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    end_chain(mut w, mut z, mut g, 80.0, 40)
+    assert w[EVC0 + EV_SURGE] == 1.0
+    assert w[H_SURGE_T] == SURGE_TIME
+    let t0 = w[H_TIME]
+    let before = w[H_SPAWN_ACC]
+    run(mut w, mut z, mut g, idle(), 1)
+    let gained = w[H_SPAWN_ACC] - before
+    assert std.f32.abs(gained / (spawn_rate(t0) * STEP) - 2.0) < 0.1
+    run(mut w, mut z, mut g, idle(), 300)
+    assert w[H_SURGE_T] == 0.0
+}
+
+test "cadeia pequena, ou tela ainda cheia, nao traz surto" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    end_chain(mut w, mut z, mut g, 30.0, 0)
+    assert w[H_SURGE_T] == 0.0
+    end_chain(mut w, mut z, mut g, 80.0, 80)
+    assert w[H_SURGE_T] == 0.0
+}

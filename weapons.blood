@@ -24,6 +24,7 @@ priv fn fire_missile(mut w: [f32], aim: f32) {
     let c = std.f32.cos(a)
     let s = std.f32.sin(a)
     add_missile(mut w, px + c * 16.0, py + s * 16.0, c * MISSILE_SPEED, s * MISSILE_SPEED)
+    emit(mut w, EV_MISSILE, px + c * 16.0, py + s * 16.0, a, 0.0)
     burst(mut w, px + c * 16.0, py + s * 16.0, 4, 60.0, 0.5, 2.0, c * -40.0, s * -40.0)
 }
 
@@ -47,7 +48,7 @@ priv fn step_missiles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         if !boom { boom = missile_hits_zombie(z, g, x, y) }
         if boom {
             swap_remove(mut w, H_NB, B0, BS, i)
-            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event: EV_MISSILE_BLAST })
         } else {
             add_particle(mut w, x, y, vx * -0.08, vy * -0.08, 0.16, 1.0)
             i += 1
@@ -62,14 +63,20 @@ priv fn missile_hits_barrel(mut w: [f32], x: f32, y: f32, origin: f32) -> bool {
         let dx = w[o] - x
         let dy = w[o + 1] - y
         if dx * dx + dy * dy < 14.0 * 14.0 {
-            if w[o + 2] == 0.0 {
-                w[o + 2] = 0.01
-                w[o + 3] = origin
-            }
+            if w[o + 2] == 0.0 { light_barrel(mut w, o, 0.01, origin) }
             return true
         }
     }
     false
+}
+
+/// Acende o barril que começa em `o`.
+priv fn light_barrel(mut w: [f32], o: u64, fuse: f32, origin: f32) {
+    w[o + 2] = fuse
+    w[o + 3] = origin
+    let x = w[o]
+    let y = w[o + 1]
+    emit(mut w, EV_BARREL_FUSE, x, y, fuse, 0.0)
 }
 
 /// Há um zumbi vivo cujo corpo, com `extra` de folga, cobre o ponto?
@@ -144,6 +151,7 @@ priv fn step_barrels(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                 hurt: BARREL_HURT
                 origin: w[o + 3]
                 wild: true
+                event: EV_BARREL_BLAST
             }
             swap_remove(mut w, H_NR, R0, RS, i)
             explode(mut w, mut z, g, b)
@@ -178,6 +186,7 @@ priv fn throw_preparer(mut w: [f32], tx: f32, ty: f32) {
     w[o + 3] = (ty - y) / THROW_TIME
     w[o + 4] = THROW_TIME
     w[o + 5] = id.to_f32()
+    emit(mut w, EV_THROW, x, y, id.to_f32(), 0.0)
 }
 
 priv fn step_throws(mut w: [f32], dt: f32) {
@@ -198,7 +207,10 @@ priv fn step_throws(mut w: [f32], dt: f32) {
             if id == ITEM_BARREL {
                 put_barrel(mut w, x, y, item_stat(id, level, 0), item_stat(id, level, 1))
             } else {
-                add_puddle(mut w, x, y, item_stat(id, level, 0), item_stat(id, level, 2), PUDDLE_CAN)
+                let radius = item_stat(id, level, 0)
+                let time = item_stat(id, level, 2)
+                add_puddle(mut w, x, y, radius, time, PUDDLE_CAN)
+                emit(mut w, EV_POOL, x, y, radius, time)
             }
         } else {
             i += 1
@@ -310,14 +322,16 @@ priv fn step_mines(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let i: u64 = 0
     while i < w[H_NMINE].to_u64() {
         let o = MINE0 + i * MINES
+        let arming = w[o + 2] > 0.0
         w[o + 2] = std.f32.max(w[o + 2] - dt, 0.0)
         w[o + 3] -= dt
         let x = w[o]
         let y = w[o + 1]
+        if arming && w[o + 2] <= 0.0 { emit(mut w, EV_MINE_ARM, x, y, 0.0, 0.0) }
         if w[o + 2] <= 0.0 && touches_zombie(z, g, x, y, 6.0) {
             swap_remove(mut w, H_NMINE, MINE0, MINES, i)
             let origin = new_origin(mut w)
-            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event: EV_MINE_BLAST })
         } else if w[o + 3] <= 0.0 {
             swap_remove(mut w, H_NMINE, MINE0, MINES, i)
         } else {
@@ -379,6 +393,7 @@ priv fn step_drone(mut w: [f32], z: [f32], g: [i32], dt: f32) {
     w[o] = at.x
     w[o + 1] = at.y
     w[o + 2] = BOMB_FALL
+    emit(mut w, EV_DRONE_DROP, at.x, at.y, BOMB_FALL, 0.0)
 }
 
 priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
@@ -393,7 +408,7 @@ priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             let y = w[o + 1]
             swap_remove(mut w, H_NBOMB, BOMB0, BOMBS, i)
             let origin = new_origin(mut w)
-            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event: EV_DRONE_BLAST })
         } else {
             i += 1
         }

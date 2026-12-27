@@ -11,7 +11,7 @@ export const H = {
   npud: 25, pending: 28, hpMax: 30, level: 31, xpCur: 32, xpNeed: 33, choosing: 34, rerolls: 35, cards: 36,
   norb: 45, npick: 46, nmine: 47, nbomb: 48, nspit: 49, baitX: 50, baitY: 51, baitT: 52, baitCd: 53,
   pvx: 54, pvy: 55, droneX: 58, droneY: 59, prepMax: 63, inOil: 64, hurt: 65, xpDropped: 66, recycled: 68, items: 70,
-  layout: 96,
+  nev: 83, surgeT: 84, layout: 96,
 };
 
 /// Campos do zumbi em `z` (layout.blood, Z_*).
@@ -39,18 +39,34 @@ export const ITEMS = [
 ];
 export const HEAL_CARD = { name: 'Curativo', slot: 'cura', about: () => 'Recupera 30 de vida' };
 
+/// Tipos de evento, na ordem de EV_* (run.blood). O que `value` e `extra` trazem está no AGENTS.md.
+export const EVENT_NAMES = ['missile', 'throw', 'oilPool', 'missileBlast', 'barrelBlast', 'mineBlast', 'droneBlast', 'bloatedBlast',
+  'pop', 'barrelFuse', 'mineArm', 'droneDrop', 'decoy', 'xp', 'medkit', 'magnet', 'hurt', 'death', 'levelUp', 'enraged',
+  'chainUp', 'chainEnd', 'surge'];
+export const EVENT = Object.fromEntries(EVENT_NAMES.map((name, i) => [name, i]));
+
+/// Os id de item do contrato dos menus, na ordem de ITEM_*.
+export const ITEM_IDS = ['missile', 'can', 'barrel', 'mines', 'drone', 'trail', 'powder', 'fuse', 'mix', 'magnet', 'boots', 'vest'];
+// arma inicial que a simulação ainda não tem: entra a que existe na mesma categoria, para a partida ser jogável
+const STAND_IN = { flame: 'missile', tesla: 'missile', mortar: 'missile', cryo: 'can', charge: 'can' };
+// posições da configuração a partir de zb_config_base (run.blood, CFG_*)
+const CFG = { items: 10, pool: 22 };
+const CFG_BONUS = { hpMax: 0, blastRadius: 1, cooldown: 2, pickupRadius: 3, rerolls: 4 };
+const CFG_RULES = { zombieSpeed: 5, kitChance: 6, furyAge: 7, contactDamage: 8, spawnRate: 9 };
+
 // ordem das seções na tabela que a simulação publica a partir de H.layout: início e passo de cada uma
 const SECTIONS = ['missiles', 'particles', 'barrels', 'throws', 'flashes', 'puddles', 'orbs', 'picks', 'mines', 'bombs', 'spits'];
 const COUNTS = [H.nb, H.np, H.nr, H.ncan, H.nx, H.npud, H.norb, H.npick, H.nmine, H.nbomb, H.nspit];
 
 export class Sim {
   /// `source`: um WebAssembly.Module já compilado.
-  static async create(source, seed) {
+  /// `config`: o que `buildConfig` dos menus devolve. Sem ela, a partida é neutra.
+  static async create(source, seed, config) {
     const instance = await WebAssembly.instantiate(source, {});
-    return new Sim(instance.exports, seed);
+    return new Sim(instance.exports, seed, config);
   }
 
-  constructor(e, seed) {
+  constructor(e, seed, config) {
     this.e = e;
     e.__wasm_call_ctors();
     this.wl = e.zb_world_len();
@@ -60,11 +76,16 @@ export class Sim {
     if (!this.wp) throw new Error('não foi possível alocar a memória do jogo');
     this.zp = 0; this.gp = 0; this.cap = 0; this.grows = 0;
     this.#grow(4096);
-    this.restart(seed);
+    this.restart(seed, config);
   }
 
-  restart(seed) {
-    this.e.zb_init(this.wp, this.wl, seed >>> 0);
+  /// Partida nova. Sem `config`, repete a da partida anterior.
+  restart(seed, config = this.config) {
+    this.config = config;
+    this.e.zb_default_config(this.wp, this.wl);
+    this.#views();
+    if (config) this.#configure(config);
+    this.e.zb_begin(this.wp, this.wl, seed >>> 0);
     this.#views();
     const at = i => this.w[H.layout + i];
     /// Para cada seção: `count` (posição do contador no cabeçalho), `base` e `stride`.
@@ -72,6 +93,45 @@ export class Sim {
     const k = SECTIONS.length * 2;
     this.info = { worldW: at(k), worldH: at(k + 1), viewW: at(k + 2), viewH: at(k + 3),
       furyAge: at(k + 4), baitCooldown: at(k + 5), baitTime: at(k + 6), baitRadius: at(k + 7) };
+    this.events = { count: H.nev, base: at(k + 8), stride: at(k + 9), totals: at(k + 10) };
+  }
+
+  // o que a simulação ainda não tem (fogo, choque, chefes, itens novos) é ignorado
+  #configure({ items = {}, pool, bonus = {}, rules = {} }) {
+    const c = this.w.subarray(this.e.zb_config_base());
+    const put = (map, from) => {
+      for (const [key, i] of Object.entries(map)) if (Number.isFinite(from[key])) c[i] = from[key];
+    };
+    put(CFG_BONUS, bonus);
+    put(CFG_RULES, rules);
+    const start = Object.entries(items).map(([id, level]) => [STAND_IN[id] ?? id, level]).filter(([id]) => ITEM_IDS.includes(id));
+    ITEM_IDS.forEach((id, i) => {
+      c[CFG.items + i] = Math.max(0, ...start.filter(s => s[0] === id).map(s => s[1]));
+      // a arma inicial sempre pode subir de nível
+      c[CFG.pool + i] = !pool || pool.includes(id) || c[CFG.items + i] > 0 ? 1 : 0;
+    });
+  }
+
+  /// Chama `fn(tipo, x, y, valor, extra)` para cada evento do último passo, na ordem em que aconteceram.
+  /// Cada passo apaga os do anterior: com vários passos por quadro, chame depois de cada um.
+  eachEvent(fn) {
+    const { w } = this, { count, base, stride } = this.events;
+    for (let i = 0, n = w[count]; i < n; i++) {
+      const o = base + i * stride;
+      fn(w[o], w[o + 1], w[o + 2], w[o + 3], w[o + 4]);
+    }
+  }
+
+  /// Quantos eventos de um tipo houve no último passo, mesmo os que passaram do teto de 128 por tipo.
+  eventCount(type) { return this.w[this.events.totals + type]; }
+
+  /// O resultado da partida, no formato que `menus.finish` espera.
+  result() {
+    const { w } = this;
+    return {
+      character: this.config?.character ?? 'sapador', threat: this.config?.threat ?? 1,
+      won: false, time: w[H.time], kills: w[H.kills], bestChain: w[H.best], level: w[H.level], bosses: [], scrap: 0,
+    };
   }
 
   // a memória pode crescer e trocar de buffer, então as vistas são refeitas quando isso acontece

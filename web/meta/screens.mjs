@@ -2,6 +2,7 @@
 //
 //   const menus = createMenus({ root, store, onPlay: config => ..., onPrefs: prefs => ... });
 //   menus.open();              // menu principal
+//   menus.open('options', { back: () => ... });   // opções no meio da partida; `back` atende o Voltar
 //   menus.finish(runResult);   // aplica o resultado da partida, salva e mostra a tela de resultado
 import { ACHIEVEMENTS, CHARACTERS, THREATS, UPGRADES } from './data.mjs';
 import { applyResult, buildConfig, buyUpgrade, canBuy, describe, formatNumber as num, formatTime, hasCharacter, MAX_THREAT, unlockedBy, upgradeCost } from './rules.mjs';
@@ -9,6 +10,8 @@ import { createHorde, fuseBar, itemLabel, portrait, scrapIcon, slotName } from '
 import { installNav } from './nav.mjs';
 
 const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda' };
+
+const SWITCHES = { muted: 'Sem som', calm: 'Reduzir piscadas e tremor' };
 
 const NOTICES = {
   corrupt: 'O progresso salvo estava ilegível, então o jogo começou do zero. O arquivo antigo ficou guardado no navegador.',
@@ -28,8 +31,8 @@ function upgradeEffect(id, level) {
 }
 
 export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
-  let screen = null, choice = null, summary = null;
-  root.classList.add('pc');
+  let screen = null, choice = null, summary = null, leave = null;
+  root.classList.add('pc', 'pc-layer');
   root.hidden = true;
   root.innerHTML = '<canvas class="pc-horde" aria-hidden="true"></canvas><main class="pc-screen"></main>'
     + '<dialog class="pc-dialog" aria-labelledby="pc-ask"><h2 id="pc-ask">Apagar todo o progresso?</h2>'
@@ -119,7 +122,13 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
         const v = Math.round(store.prefs[id] * 100);
         return `<label><span>${label}</span><input data-nav type="range" min="0" max="100" step="5" value="${v}" data-volume="${id}" style="--v:${v}%"><output>${v}%</output></label>`;
       }).join('');
-      return `${heading('Opções')}<section class="pc-options">${sliders}</section>
+      const switches = Object.entries(SWITCHES).map(([id, label]) => {
+        const on = store.prefs[id];
+        return `<button data-nav data-do="toggle" data-id="${id}" class="pc-switch" role="switch" aria-checked="${on}"><span>${label}</span><span>${on ? 'Ligado' : 'Desligado'}</span></button>`;
+      }).join('');
+      const page = `${heading('Opções')}<section class="pc-options">${sliders}${switches}</section>`;
+      // no meio da partida não se apaga o progresso
+      return leave ? page : `${page}
         <section class="pc-options"><h2>Progresso</h2><p class="pc-dim">O progresso fica guardado só neste navegador.</p>
         <button data-nav data-do="ask" class="danger">Apagar progresso</button></section>${notice()}`;
     },
@@ -135,7 +144,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
       }).join('');
       const names = ACHIEVEMENTS.filter(a => achievements.includes(a.id)).map(a => a.name);
       return `<div class="pc-result ${r.won ? 'won' : ''}">
-        <header><h1>${r.won ? 'O Colosso caiu' : 'Você virou comida'}</h1>
+        <header><h1>${r.won ? 'O Colosso caiu' : r.quit ? 'Partida encerrada' : 'Você virou comida'}</h1>
           <p class="pc-dim">${CHARACTERS[r.character].name}, ameaça ${r.threat}, nível ${r.level}</p></header>
         <dl>${stat('time', 'Tempo', formatTime(r.time))}${stat('kills', 'Abates', num(r.kills))}${stat('bestChain', 'Maior cadeia', num(r.bestChain))}</dl>
         <div class="pc-columns">
@@ -169,6 +178,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
   }
 
   function hide() {
+    leave = null;
     horde.stop();
     if (dialog.open) dialog.close();
     root.hidden = true;
@@ -176,21 +186,31 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     screen = null;
   }
 
-  function open(next = 'menu') {
+  function open(next = 'menu', { back = null } = {}) {
     if (!Object.hasOwn(SCREENS, next) || (next === 'result' && !summary)) throw new RangeError(`tela desconhecida: ${next}`);
     // a última escolha pode ter sumido se o progresso foi apagado, inclusive em outra aba
     if (next === 'choose') choice = { ...store.progress.last };
+    leave = back;
     draw(next);
   }
 
+  /// Fecha a tela atual: volta a quem a abriu ou ao menu principal.
+  function close() {
+    const back = leave;
+    if (!back) { open('menu'); return; }
+    hide();
+    back();
+  }
+
   const ACTIONS = {
-    menu: () => open('menu'),
+    menu: close,
     choose: () => open('choose'),
     workshop: () => open('workshop'),
     achievements: () => open('achievements'),
     options: () => open('options'),
     character: id => { choice.character = id; draw('choose'); },
     threat: id => { choice.threat = Number(id); draw('choose'); },
+    toggle: id => { onPrefs(store.setPrefs({ [id]: !store.prefs[id] })); draw('options'); },
     buy: id => { store.updateProgress(p => buyUpgrade(p, id)); draw('workshop'); },
     play() {
       const { character, threat } = screen === 'choose' ? choice : store.progress.last;
@@ -218,7 +238,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
   });
   installNav({
     scope: () => (root.hidden ? null : dialog.open ? dialog : view),
-    back: () => { if (dialog.open) dialog.close(); else if (screen !== 'menu') open('menu'); },
+    back: () => { if (dialog.open) dialog.close(); else if (screen !== 'menu') close(); },
   });
 
   return {

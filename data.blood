@@ -124,9 +124,9 @@ priv fn level_of(w: [f32], id: u64) -> u64 { w[H_ITEMS + id].to_u64() }
 /// Coluna `k` do item no nível que o jogador tem agora.
 priv fn stat(w: [f32], id: u64, k: u64) -> f32 { item_stat(id, level_of(w, id), k) }
 
-priv fn blast_scale(w: [f32]) -> f32 { 1.0 + stat(w, ITEM_POWDER, 0) }
+priv fn blast_scale(w: [f32]) -> f32 { (1.0 + stat(w, ITEM_POWDER, 0)) * cfg(w, CFG_BLAST) }
 
-priv fn cooldown_scale(w: [f32]) -> f32 { 1.0 - stat(w, ITEM_FUSE, 0) }
+priv fn cooldown_scale(w: [f32]) -> f32 { (1.0 - stat(w, ITEM_FUSE, 0)) * cfg(w, CFG_COOLDOWN) }
 
 pub const KIND_WALKER: f32 = 0.0
 pub const KIND_RUNNER: f32 = 1.0
@@ -157,18 +157,36 @@ pub const FURY_SPEED: f32 = 1.6
 /// Quantos zumbis nascem por segundo depois de `t` segundos de jogo.
 pub fn spawn_rate(t: f32) -> f32 { 8.0 + 0.3 * t }
 
+// surto: cadeia mínima, quantas vezes a taxa e por quantos segundos
+pub const SURGE_CHAIN: f32 = 60.0
+pub const SURGE_RATE: f32 = 2.0
+pub const SURGE_TIME: f32 = 5.0
+
+// O aperto cresce devagar no começo, para quem está aprendendo, e depressa perto dos 4 minutos.
+// Dali em diante sobe em linha reta: a quarta potência ficaria impossível antes do fim da partida.
+const RAMP_END: f32 = 240.0
+
+priv fn ramp(t: f32) -> f32 {
+    let u = std.f32.min(t, RAMP_END) / RAMP_END
+    u * u * u * u
+}
+
+priv fn after_ramp(t: f32) -> f32 { std.f32.max(t - RAMP_END, 0.0) }
+
 /// Quanto a vida de quem nasce aos `t` segundos é maior que a da tabela. É o que faz míssil solto
 /// perder força com o tempo; a deflagração não perde, porque cada um leva o dano de vários vizinhos.
-pub fn horde_toughness(t: f32) -> f32 { 1.0 + t / 45.0 }
+pub fn horde_toughness(t: f32) -> f32 {
+    1.0 + std.f32.min(t, RAMP_END) / 70.0 + 4.74 * ramp(t) + after_ramp(t) / 15.0
+}
 
 /// Dano por segundo de cada zumbi encostado, que cresce com a partida.
-pub fn contact_damage(t: f32) -> f32 { 2.5 * (1.0 + t / 30.0) }
+pub fn contact_damage(t: f32) -> f32 { 0.5 + 23.7 * ramp(t) + after_ramp(t) / 8.0 }
 
 // no máximo este tanto de zumbis encostados ferem ao mesmo tempo
 pub const CONTACT_CAP: f32 = 4.0
 
 /// XP que falta para sair do nível `level`.
-pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 5.5 * level * level * std.f32.sqrt(level)) }
+pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 6.9 * level * level * std.f32.sqrt(level)) }
 
 pub const PLAYER_SPEED: f32 = 190.0
 pub const PLAYER_HP: f32 = 100.0
@@ -178,7 +196,7 @@ pub const KIT_HEAL: f32 = 25.0
 pub const CARD_HEAL_HP: f32 = 30.0
 // chance por abate, e o intervalo mínimo entre dois itens iguais
 pub const KIT_CHANCE: f32 = 0.012
-pub const KIT_GAP: f32 = 12.0
+pub const KIT_GAP: f32 = 10.0
 pub const MAGNET_CHANCE: f32 = 0.004
 pub const MAGNET_GAP: f32 = 35.0
 

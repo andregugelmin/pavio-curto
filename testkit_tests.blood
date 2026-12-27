@@ -56,7 +56,7 @@ priv fn add_row(mut w: [f32], mut z: [f32], n: u64, gap: f32, oiled: bool) {
 priv fn boom(mut w: [f32], mut z: [f32], mut g: [i32], x: f32, y: f32, radius: f32, damage: f32) {
     build_grid(w, z, mut g)
     let origin = new_origin(mut w)
-    explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+    explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event: EV_MISSILE_BLAST })
 }
 
 /// Põe um item direto no nível pedido, sem passar pelas cartas.

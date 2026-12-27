@@ -50,7 +50,7 @@ pub fn add_zombie(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) {
     z[o + 1] = y
     z[o + Z_HP] = enemy_stat(k, 0) * horde_toughness(w[H_TIME])
     z[o + Z_KIND] = kind
-    z[o + Z_SPEED] = enemy_stat(k, 1) + r * enemy_stat(k, 2)
+    z[o + Z_SPEED] = (enemy_stat(k, 1) + r * enemy_stat(k, 2)) * cfg(w, CFG_ZOMBIE_SPEED)
     z[o + Z_PHASE] = phase
     z[o + Z_CD] = phase * SPIT_INTERVAL
 }
@@ -136,7 +136,10 @@ const NATURAL_BARRELS: f32 = 70.0
 priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
     if w[H_SPAWN_ON] == 0.0 { return }
     if w[H_SPAWNED] == 0.0 { spawn_opening(mut w, mut z) }
-    w[H_SPAWN_ACC] += spawn_rate(w[H_TIME]) * dt
+    // depois de uma cadeia que limpou a tela, a taxa dobra por uns segundos
+    let surge: f32 = if w[H_SURGE_T] > 0.0 { SURGE_RATE } else { 1.0 }
+    w[H_SURGE_T] = std.f32.max(w[H_SURGE_T] - dt, 0.0)
+    w[H_SPAWN_ACC] += spawn_rate(w[H_TIME]) * surge * cfg(w, CFG_SPAWN) * dt
     while w[H_SPAWN_ACC] >= 1.0 {
         w[H_SPAWN_ACC] -= 1.0
         spawn_zombie(mut w, mut z)
@@ -186,6 +189,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let bait_y = w[H_BAIT_Y]
     let decay = 1.0 - std.f32.min(1.0, 5.0 * dt)
     let nz = w[H_NZ].to_u64()
+    let fury_age = cfg(w, CFG_FURY_AGE)
     let turn = w[H_STEPS].to_u64() % 2
     let touching: f32 = 0.0
     let spitters: f32 = 0.0
@@ -198,7 +202,8 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let age = z[o + Z_AGE] + dt
         z[o + Z_AGE] = age
         // fúria: quem está vivo há muito tempo acelera, para esperar não ser de graça
-        let speed = if age > FURY_AGE { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
+        if age > fury_age && age - dt <= fury_age { emit(mut w, EV_ENRAGED, x, y, 0.0, 0.0) }
+        let speed = if age > fury_age { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
         if z[o + Z_STATE] != STATE_NONE {
             z[o + Z_STATE_T] -= dt
             if z[o + Z_STATE_T] <= 0.0 { z[o + Z_STATE] = STATE_NONE }
@@ -283,7 +288,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     }
     w[H_SPITTERS] = spitters
     if touching > 0.0 {
-        let hurt = contact_damage(w[H_TIME]) * std.f32.min(touching, CONTACT_CAP) * dt
+        let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * std.f32.min(touching, CONTACT_CAP) * dt
         damage_player(mut w, hurt)
     }
 }
@@ -318,4 +323,22 @@ priv fn step_spits(mut w: [f32], dt: f32) {
             i += 1
         }
     }
+}
+
+/// Uma cadeia de `kills` abates acabou. Se foi grande e matou mais do que sobrou na tela, a horda
+/// nasce em dobro por uns segundos, para não haver tempo morto. Tela vazia de verdade não existe:
+/// a horda chega por todos os lados, e a cadeia pega um.
+priv fn surge_if_cleared(mut w: [f32], z: [f32], kills: f32) {
+    if kills < SURGE_CHAIN || w[H_SPAWN_ON] == 0.0 || w[H_OVER] != 0.0 { return }
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let left: f32 = 0.0
+    for i in 0..w[H_NZ].to_u64() {
+        let dx = std.f32.abs(z[i * ZS] - px)
+        let dy = std.f32.abs(z[i * ZS + 1] - py)
+        if dx < VIEW_W * 0.5 && dy < VIEW_H * 0.5 { left += 1.0 }
+    }
+    if left >= kills { return }
+    w[H_SURGE_T] = SURGE_TIME
+    emit(mut w, EV_SURGE, px, py, SURGE_TIME, 0.0)
 }

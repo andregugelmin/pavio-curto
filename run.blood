@@ -1,0 +1,81 @@
+namespace zumbis
+
+// O que entra e o que sai de cada passo e de cada partida: a configuração e a lista de eventos.
+// `web/sim.mjs` repete a ordem de EV_* e de CFG_*: mudou aqui, mude lá.
+
+// valor e extra de cada evento estão no fim da linha
+pub const EV_MISSILE: u64 = 0 // disparo: ângulo
+pub const EV_THROW: u64 = 1 // arremesso: item
+pub const EV_POOL: u64 = 2 // poça do galão: raio, duração
+pub const EV_MISSILE_BLAST: u64 = 3 // esta e as outras explosões: raio
+pub const EV_BARREL_BLAST: u64 = 4
+pub const EV_MINE_BLAST: u64 = 5
+pub const EV_DRONE_BLAST: u64 = 6
+pub const EV_BLOATED_BLAST: u64 = 7
+pub const EV_POP: u64 = 8 // estouro de deflagração
+pub const EV_BARREL_FUSE: u64 = 9 // barril aceso: segundos até estourar
+pub const EV_MINE_ARM: u64 = 10
+pub const EV_DRONE_DROP: u64 = 11 // onde a bomba vai cair: segundos até lá
+pub const EV_DECOY: u64 = 12 // isca: raio
+pub const EV_XP: u64 = 13 // fragmento recolhido: XP
+pub const EV_MEDKIT: u64 = 14 // kit recolhido: cura
+pub const EV_MAGNET: u64 = 15
+pub const EV_HURT: u64 = 16 // jogador ferido: dano, vida que restou
+pub const EV_DEATH: u64 = 17
+pub const EV_LEVEL_UP: u64 = 18 // nível novo
+pub const EV_ENRAGED: u64 = 19 // zumbi entrou em fúria
+pub const EV_CHAIN_UP: u64 = 20 // cadeia passou de faixa: multiplicador, abates
+pub const EV_CHAIN_END: u64 = 21 // cadeia de 10 ou mais acabou: multiplicador, abates
+pub const EV_SURGE: u64 = 22 // surto de nascimento: segundos
+pub const N_EVENTS: u64 = 23
+
+/// Publica um evento. Sem vaga para o tipo, ele só entra na contagem.
+priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
+    let seen = w[EVC0 + kind]
+    w[EVC0 + kind] = seen + 1.0
+    if seen >= EV_PER_TYPE.to_f32() { return }
+    let .Some(o) = alloc_slot(mut w, H_NEV, EV0, EVS, N_EVENTS * EV_PER_TYPE) else { return }
+    w[o] = kind.to_f32()
+    w[o + 1] = x
+    w[o + 2] = y
+    w[o + 3] = value
+    w[o + 4] = extra
+}
+
+priv fn clear_events(mut w: [f32]) {
+    w[H_NEV] = 0.0
+    for i in 0..N_EVENTS { w[EVC0 + i] = 0.0 }
+}
+
+// multiplicadores: 1 é neutro
+pub const CFG_HP_MAX: u64 = 0
+pub const CFG_BLAST: u64 = 1
+pub const CFG_COOLDOWN: u64 = 2
+pub const CFG_PICKUP: u64 = 3
+// rerrolagens da partida (número)
+pub const CFG_REROLLS: u64 = 4
+pub const CFG_ZOMBIE_SPEED: u64 = 5
+pub const CFG_KIT: u64 = 6
+// segundos até a fúria
+pub const CFG_FURY_AGE: u64 = 7
+pub const CFG_CONTACT: u64 = 8
+pub const CFG_SPAWN: u64 = 9
+// nível inicial de cada item, na ordem de ITEM_*
+pub const CFG_ITEMS: u64 = 10
+// 1 se o item pode sair nas cartas
+pub const CFG_POOL: u64 = 22
+pub const CFG_LEN: u64 = 34
+
+priv fn cfg(w: [f32], key: u64) -> f32 { w[CFG0 + key] }
+
+/// Configuração neutra: Lança-mísseis e Galão, todos os itens nas cartas, nenhum bônus ou regra.
+pub fn default_config(mut w: [f32]) {
+    for i in 0..CFG_LEN { w[CFG0 + i] = 1.0 }
+    w[CFG0 + CFG_FURY_AGE] = FURY_AGE
+    for i in 0..N_ITEMS { w[CFG0 + CFG_ITEMS + i] = 0.0 }
+    w[CFG0 + CFG_ITEMS + ITEM_MISSILE] = 1.0
+    w[CFG0 + CFG_ITEMS + ITEM_CAN] = 1.0
+}
+
+/// Vida máxima com o bônus da partida e o Colete no nível atual.
+priv fn full_hp(w: [f32]) -> f32 { PLAYER_HP * cfg(w, CFG_HP_MAX) + stat(w, ITEM_VEST, 0) }

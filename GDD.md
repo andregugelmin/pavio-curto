@@ -1,6 +1,6 @@
 # Pavio Curto — documento de design
 
-Versão 0.4, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
+Versão 0.5, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
 
 ## 1. Visão
 
@@ -228,7 +228,7 @@ Modificadores: Veloz, Regenerador, Explosivo (deflagra ao morrer), Isolante (imu
 | 15:00 | Colosso; vencê-lo é vencer a partida |
 | depois | modo sem fim opcional, até morrer |
 
-Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo, como já está no protótipo. Depois de uma cadeia que limpa a tela, a taxa dobra por 5 s para não haver tempo morto.
+Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo, como já está no protótipo. Depois de uma cadeia que limpa a tela (60 abates ou mais, e mais do que sobrou à vista), a taxa dobra por 5 s para não haver tempo morto.
 
 Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado.
 
@@ -350,3 +350,12 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Lança-mísseis começa mais lento** que no protótipo: um tiro a cada 0,55 s, em vez de 0,2 s.
   - **Barris do mapa** nascem no anel a cada 6 s, até 70. Os plantados usam as vagas restantes até 128; sem vaga, some o mais distante.
   - **Ficou de fora:** a taxa de nascimento dobrar por 5 s depois de uma cadeia que limpa a tela (seção 9).
+- 0.5 — segunda rodada da simulação: eventos, configuração da partida, alívio para iniciantes e ritmo (`node web/smoke.mjs`, agora com 20 sementes). **Os números daqui substituem os da 0.4.**
+  - **Resultado:** parado morre aos 0:54; o descuidado, que só atira e ignora kits, aos 2:52; só mísseis morre em 18 de 20 (média 4:08, nível 13,3); preparar e detonar sobrevive em 18 de 20 (nível 17,4), e 14 desses 18 passam por menos de metade da vida.
+  - **Dano de contato por zumbi encostado:** 0,5 por segundo no começo, 2 aos 2:00, 8 aos 3:00 e 24 aos 4:00. Dali em diante, mais 7,5 a cada minuto. O começo perdoa e o fim continua letal.
+  - **Vida da horda:** 1,9 vez a inicial no primeiro minuto, 3 aos 2:00, 5 aos 3:00 e 9 aos 4:00. Dali em diante, mais 4 a cada minuto.
+  - **Intervalo mínimo entre kits:** de 12 para 10 s.
+  - **Curva de nível:** `20 + 6,9 × nível^2,5`. Nível 10 aos 2:01 e nível 20 aos 5:54, na média das 15 partidas de 20 que chegaram lá.
+  - **Surto de nascimento (seção 9):** "limpar a tela" é uma cadeia de 60 ou mais que matou mais zumbis do que sobraram à vista. Tela vazia de verdade não acontece, porque a horda chega por todos os lados: com um limite de 25% de sobra, o surto nunca saía. Assim sai de 2 a 6 vezes em 5 minutos.
+  - **Ameaça "Metade dos kits":** corta a chance e também dobra o intervalo mínimo. Só a chance quase não mudaria nada, porque numa cadeia grande quem manda é o intervalo.
+  - **Arma inicial que ainda não existe** é trocada pela que existe na mesma categoria, para todo personagem ser jogável.

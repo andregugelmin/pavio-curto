@@ -1,22 +1,23 @@
-// Ligação com a simulação real, no formato do marco 1a (`layout.blood`, `web/sim.mjs`).
+// Ligação com a simulação real, no formato de `layout.blood` e `web/sim.mjs`.
 // É o único arquivo desta pasta que conhece o formato. O início e o passo de cada seção vêm do
 // cabeçalho; aqui ficam só os nomes dos campos.
 
-import { H, Z } from '../sim.mjs';
+import { H, Z, KIND, STEP } from '../sim.mjs';
 
 const FIELDS = {
   missiles: { x: 0, y: 1, vx: 2, vy: 3 },
   particles: { x: 0, y: 1, vx: 2, vy: 3, life: 4, lifeMax: 5, kind: 6 },
   barrels: { x: 0, y: 1, fuse: 2 },
-  throws: { x: 0, y: 1, kind: 5 },
+  throws: { x: 0, y: 1, vx: 2, vy: 3, kind: 5 },
   flashes: { x: 0, y: 1, age: 2, radius: 3 },
   puddles: { x: 0, y: 1, time: 2, radius: 3 },
-  orbs: { x: 0, y: 1, value: 2 },
+  orbs: { x: 0, y: 1, value: 2, pull: 3 },
   picks: { x: 0, y: 1, kind: 2 },
   mines: { x: 0, y: 1, arming: 2 },
   bombs: { x: 0, y: 1, time: 2 },
   spits: { x: 0, y: 1, vx: 2, vy: 3 },
 };
+const DRONE = 4; // posição do drone na lista de itens
 
 /// Opções de `createRenderer` para uma simulação já criada.
 export function optionsFromSim(sim) {
@@ -24,27 +25,52 @@ export function optionsFromSim(sim) {
   for (const name in FIELDS) layout[name] = { stride: sim.sections[name].stride, fields: FIELDS[name] };
   return {
     layout,
+    step: STEP,
     world: { w: sim.info.worldW, h: sim.info.worldH },
-    furyAge: sim.info.furyAge,
-    kinds: ['walker', 'runner', 'bloated', 'spitter'],
+    // KIND usa os mesmos nomes do módulo de desenho, na ordem dos números da simulação
+    kinds: Object.keys(KIND).sort((a, b) => KIND[a] - KIND[b]),
     // no campo do arremesso, a simulação guarda o número do item: 1 é o galão e 2, o barril
     throwKinds: ['can', 'can', 'barrel'],
   };
 }
 
-/// Preenche `frame` (o mesmo objeto a cada quadro) com o estado atual da simulação.
-/// `dt` é o tempo simulado desde o último desenho: passos dados x STEP, zero em pausa.
-export function frameFromSim(sim, { time, dt, zoom }, frame = {}) {
-  const w = sim.w, over = w[H.over] !== 0;
-  frame.time = time; frame.dt = dt;
-  frame.camera = { x: w[H.px], y: w[H.py], zoom, shake: dt > 0 ? w[H.shake] : 0 };
-  frame.player = { x: w[H.px], y: w[H.py], angle: w[H.aim], hurt: w[H.hurt] > 0, oiled: w[H.inOil] > 0, visible: !over };
-  frame.drone = !over && sim.level(4) ? { x: w[H.droneX], y: w[H.droneY] } : null;
-  frame.bait = w[H.baitT] > 0 ? { x: w[H.baitX], y: w[H.baitY], radius: sim.info.baitRadius, left: w[H.baitT] / sim.info.baitTime } : null;
-  frame.zombies = { data: sim.z, offset: 0, count: w[H.nz] };
+/// Só as seções do mundo, para `stamp`.
+export function sectionsFromSim(sim, frame) {
   for (const name in FIELDS) {
-    const s = sim.sections[name];
-    frame[name] = { data: w, offset: s.base, count: w[s.count] };
+    const s = sim.sections[name], to = frame[name] ??= {};
+    to.data = sim.w; to.offset = s.base; to.count = sim.w[s.count];
   }
   return frame;
+}
+
+/// Monta os quadros de uma partida, com o jogador e o drone entre os dois últimos estados desenhados.
+export class SimFrames {
+  #was; #now; #steps = 1;
+  constructor(sim) { this.sim = sim; this.frame = {}; }
+
+  /// Partida nova: não há estado anterior.
+  reset() { this.#was = this.#now = null; this.#steps = 1; }
+
+  /// `steps`: passos dados desde o quadro anterior. `alpha`: fração já decorrida do passo seguinte.
+  next({ time, steps, alpha, zoom, calm }) {
+    const { sim, frame } = this, w = sim.w, over = w[H.over] !== 0;
+    if (steps > 0 || !this.#now) {
+      this.#was = this.#now;
+      this.#now = [w[H.px], w[H.py], w[H.droneX], w[H.droneY]];
+      this.#steps = Math.max(1, steps);
+    }
+    const now = this.#now, was = this.#was ?? now, k = Math.max(0, 1 - (1 - alpha) / this.#steps);
+    const between = i => Math.abs(now[i] - was[i]) > 100 * this.#steps ? now[i] : was[i] + (now[i] - was[i]) * k;
+    const x = between(0), y = between(1);
+    Object.assign(frame, {
+      time, steps, alpha, calm, dt: 0, // o chão é marcado a cada passo, por `stamp`
+      furyAge: sim.info.furyAge,
+      camera: { x, y, zoom, shake: w[H.shake] },
+      player: { x, y, angle: w[H.aim], hurt: w[H.hurt] > 0, oiled: w[H.inOil] > 0, visible: !over },
+      drone: !over && sim.level(DRONE) ? { x: between(2), y: between(3) } : null,
+      bait: w[H.baitT] > 0 ? { x: w[H.baitX], y: w[H.baitY], radius: sim.info.baitRadius, left: w[H.baitT] / sim.info.baitTime } : null,
+      zombies: { data: sim.z, offset: 0, count: w[H.nz] },
+    });
+    return sectionsFromSim(sim, frame);
+  }
 }

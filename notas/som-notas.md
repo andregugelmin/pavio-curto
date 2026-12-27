@@ -62,6 +62,8 @@ Basta passar `chain` e `mult` em `frame`. O módulo percebe o avanço, toca um d
 
 ## Como ligar ao jogo
 
+**Feito no marco 1b, em `web/sound.mjs`, com a lista de eventos da simulação** (tabela no `AGENTS.md`). O resto desta seção é a proposta antiga, sem uso.
+
 A simulação ainda não emite eventos, só estado. O melhor é ela publicar uma lista pequena de eventos por passo (tipo, x, y, valor), e a página repassar. Sem isso, dá para comparar o estado antes e depois de `sim.step`. **Esta tabela foi lida de `sim.mjs` e `layout.blood` em 27/12, enquanto eram reescritos, e não foi testada no jogo:**
 
 | Evento | Sinal no estado |
@@ -107,6 +109,6 @@ Os testes também foram conferidos ao contrário: com o tom fixo, sem limitador,
 ## Pendente
 
 - **Ninguém ouviu.** Os números garantem que há som, sem estouro e com o tom subindo. Não dizem se é agradável, se o míssil cansa depois de 15 minutos nem se o equilíbrio está bom. Alguém precisa ouvir; ajustes ficam em `sounds.mjs`.
-- Ligar ao jogo e conferir numa partida real.
+- Ligado ao jogo; falta alguém ouvir uma partida.
 - Testado só no navegador embutido do app (Chromium). Falta Firefox e Safari.
 - Sons próprios para baú, tambor, evolução, vitória, Uivador, Blindado e chefes. Música não foi pedida.

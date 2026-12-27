@@ -12,6 +12,7 @@ Tudo está em `web/meta/`. Demonstração: `http://localhost:5173/meta/demo.html
 ## Como ligar à partida
 
 ```html
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="meta/menus.css">
 <div id="menus"></div>
 ```
@@ -36,6 +37,9 @@ menus.finish(result);
 - **`finish` paga a cada chamada.** Chame uma vez por partida. Se o resultado não cumprir o contrato, ele lança `TypeError` e não grava nada.
 - **`finish` substitui a tela `#fim`** de `index.html`. Enquanto `menus.visible` for true, a página deve ignorar o teclado do jogo (R, Esc, WASD), porque os dois escutam em `window`.
 - **Sair pela pausa** também passa por `finish`, com `won: false`: o que foi feito conta. Com o modo sem fim, chame só quando ele acabar, com `won: true` e o tempo total.
+- **Encerrar pela pausa** manda também `quit: true`, que troca o título para "Partida encerrada".
+- **Opções no meio da partida:** `menus.open('options', { back })`; `back` roda ao voltar, e "apagar progresso" some.
+- **`prefs`** tem ainda `muted` e `calm` (reduzir piscadas), booleanos.
 - O CSS fica todo sob `.pc` e a camada usa `z-index: 10`.
 
 ## Contrato: o que a partida recebe
@@ -126,12 +130,10 @@ Todos são obrigatórios, menos `scrap`. Números quebrados são arredondados pa
 
 ## Pendente
 
-- **A simulação ainda não lê** `pool`, `bonus` nem `rules`.
 - **"Hora extra"** (20 minutos) só é possível se o modo sem fim existir. Sem ele, troque a condição.
 - **"Dieta de sucata"** (vencer sem passar do nível 30) pode ser fácil ou impossível: depende da curva de nível depois dos 5 minutos, que ninguém mediu.
 - **Valor da carta de sucata** fica com a partida; sugiro 10. Ele não recebe o acréscimo da ameaça.
 - **A segunda arena** (GDD, seção 10) não tem conquista, porque fica fora da primeira versão.
-- **Som nos menus:** não há. O módulo de som pode ser ligado em `onPrefs` e em `onPlay`.
 - Recalibrar abates, cadeias e preços quando houver partidas de 15 minutos medidas.
 - Conferido só no navegador do app (Chromium), em 1366 × 768 e 1024 × 640. Falta Firefox, leitor de tela e a opção de movimento reduzido.
 

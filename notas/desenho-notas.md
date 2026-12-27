@@ -17,7 +17,8 @@ const r = createRenderer(canvas, { layout, world, kinds, states, furyAge, ... })
 r.resize(largura, altura);      // em pixels da tela, já com devicePixelRatio
 r.draw(frame);                  // uma vez por quadro
 r.toWorld(px, py, camera);      // pixel do desenho -> mapa, sem o tremor
-r.clearDecals();                // ao recomeçar a partida
+r.reset();                      // ao recomeçar a partida: marcas no chão e interpolação
+r.stamp(frame);                 // só marca o chão; para quem anda vários passos por desenho
 r.setLayout(layout);            // se o formato mudar depois de criado
 r.lost;                         // true enquanto a placa reinicia; draw não faz nada
 r.dispose();
@@ -39,11 +40,11 @@ Só `x` e `y` são obrigatórios. Campo que não existe no buffer é omitido. O 
 |---|---|
 | `zombies` | `kind`, `state`, `stateTime` (contorno pisca abaixo de 1,5 s), `age` (fúria), `fuse` (> 0 = pavio aceso), `phase` (0 a 1, varia a animação), `radius` (> 0 troca o raio do tipo), `elite` (> 0 = anel dourado e 1,8× maior), `buried` (> 0 = translúcido) |
 | `puddles` | `time` (encolhe no último 1,2 s), `radius` |
-| `orbs` | `value` (tamanhos: menos de 3, menos de 25, o resto) |
+| `orbs` | `value` (tamanhos: menos de 3, menos de 25, o resto), `pull` (velocidade em direção ao jogador) |
 | `picks` | `kind` |
 | `mines` | `arming` (> 0 = desarmada) |
 | `barrels` | `fuse` |
-| `throws` | `kind` |
+| `throws` | `kind`, `vx`, `vy` |
 | `bombs` | `time` até cair |
 | `missiles`, `spits` | `vx`, `vy` |
 | `particles` | `vx`, `vy`, `life` (restante), `lifeMax`, `kind` |
@@ -56,7 +57,10 @@ Os valores de tipo e estado também são configuração, na ordem dos números d
 ```js
 {
   time,                                  // segundos, para animar
-  dt,                                    // tempo SIMULADO desde o último draw; 0 em pausa
+  dt,                                    // tempo SIMULADO a marcar no chão; 0 em pausa ou se já chamou stamp
+  steps, alpha,                          // opcionais: passos dados desde o último draw e fração (0 a 1) do próximo
+  calm,                                  // true: nada pisca e a tela não treme
+  furyAge,                               // opcional: troca a das opções
   camera: { x, y, zoom, shake },         // centro no mapa, pixels por unidade, amplitude em unidades
   player: { x, y, angle, hurt, oiled, visible },
   target,                                // para onde a horda olha; sem ele, o jogador
@@ -66,28 +70,30 @@ Os valores de tipo e estado também são configuração, na ordem dos números d
 }
 ```
 
+**Interpolação:** com `steps` e `alpha`, o quadro é desenhado entre os dois últimos envios. A horda anterior fica na placa, sem cópia no JavaScript, e o campo `phase` (sorteio fixo) confirma que é o mesmo zumbi. O que tem velocidade recua `(1 - alpha)` de um passo. Com `steps: 0` nada é reenviado. Sem os dois campos, desenha o estado como veio.
+
 `offset` e `count`: posição do primeiro número e quantidade de itens. As vistas são lidas na hora, então a memória do WebAssembly pode crescer entre quadros. Seção ausente ou com `count` 0 não custa nada.
 
 O sangue e o queimado são marcados no chão dentro de `draw`, a partir das partículas de sangue que estão para sumir e dos clarões recém-nascidos. Quem decide a janela é `dt`; `dt` errado perde ou repete marcas.
 
 ## Ligar ao jogo
 
-`from-sim.mjs` já faz a ponte com `web/sim.mjs`:
+Feito no marco 1b, em `web/game.mjs`; ver `marco1b-notas.md`. `from-sim.mjs` faz a ponte com `web/sim.mjs`:
 
 ```js
 import { createRenderer } from './render/renderer.mjs';
-import { optionsFromSim, frameFromSim } from './render/from-sim.mjs';
+import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
 
-const desenho = createRenderer(tela, optionsFromSim(sim));   // no try/catch que já mostra #erro
-const quadro = {};
-// no laço, no lugar de draw(t):
-frameFromSim(sim, { time: t, dt: passosDados * STEP, zoom: cam.s }, quadro);
-desenho.draw(quadro);
+const desenho = createRenderer(tela, optionsFromSim(sim));
+const quadros = new SimFrames(sim);
+// depois de cada passo, para nenhuma marca no chão se perder:
+desenho.stamp(sectionsFromSim(sim, marcas));
+// uma vez por quadro:
+desenho.draw(quadros.next({ time, steps, alpha, zoom, calm }));
+// partida nova:
+quadros.reset(); desenho.reset();
 ```
 
-- `resize()` da página passa a chamar `desenho.resize(...)`; `restart()`, `desenho.clearDecals()`.
-- Saem da página: `ctx`, `decal`, `stampDecals`, `sprite`, `zombieSprite` e `draw`. Um canvas que já teve contexto 2D não aceita WebGL2.
-- Quem avança vários passos sem desenhar (`jogo.avancar`) perde as marcas do meio. Para tê-las, desenhe a cada passo.
 - Tipo de inimigo novo: acrescente o nome em `kinds`, em `optionsFromSim`.
 
 ## Decisões visuais
@@ -103,6 +109,8 @@ desenho.draw(quadro);
 - **Azul cheio é só do jogador; verde-limão é só do cuspe.**
 
 ## Medições
+
+Tabela de antes da interpolação. Refeita depois dela, com todos na tela, a placa ficou parecida (0,42, 1,48 e 2,69 ms) e o total subiu para 1,6, 5,4 e 11,1 ms, com o navegador em segundo plano; não separei quanto é da interpolação. A página inteira está medida em `marco1b-notas.md`.
 
 Placa AMD Radeon RX 9070 XT, Direct3D 11 via ANGLE, 1920×1080, 6 mil partículas, medianas de 90 quadros. Botão "Medir" da demonstração, ou `await demo.measure()` no console.
 
@@ -136,4 +144,4 @@ Capturas na pasta de notas compartilhada das sessões: `desenho-geral.jpg`, `des
 - **Outros navegadores:** só o do aplicativo (Chromium) foi testado.
 - **Sem desenho ainda:** baú, tambor, nuvem de vapor, fogo no chão, gosma do gordo, bombas de combustível e carros da arena.
 - **`elite` e `buried`** estão no shader, mas a demonstração não usa esses campos: não foram conferidos visualmente. O tipo `elite` foi.
-- **Choque pisca** em 10 mil zumbis ao mesmo tempo, com fases diferentes. Vale uma opção de reduzir piscadas no menu.
+- **Choque pisca** em 10 mil zumbis ao mesmo tempo, com fases diferentes. A opção "reduzir piscadas" (`calm`) o deixa fixo.

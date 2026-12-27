@@ -17,7 +17,7 @@ Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1
 | checar tipos e ownership | `blood check` |
 | testar | `blood test` |
 | compilar para o navegador | `blood build zumbis --target wasm32-unknown-unknown --emit cdylib -o web\zumbis.wasm` |
-| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (cerca de 10 s; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`) |
+| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (cerca de 30 s; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`; configuração: `--personagem geada --ameaca 10`; outro binário: `--wasm arquivo`) |
 | servir a página | `node web/server.mjs` (porta 5173; pode já estar no ar) |
 
 ## Referência de Blood
@@ -39,6 +39,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | `sim.blood` | início, jogador, isca e a ordem do passo (`tick`) |
 | `horde.blood` | grade, anel de nascimento, reposicionamento, comportamento dos inimigos, cuspe |
 | `weapons.blood` | mísseis, arremessos, poças, barris, minas, drone, rastro |
+| `run.blood` | eventos do passo (`EV_*`) e configuração da partida (`CFG_*`) |
 | `blast.blood` | explosão, deflagração, cadeia, mortos, partículas |
 | `progress.blood` | XP no chão, itens, nível, cartas |
 | `web.blood` | funções exportadas |
@@ -54,7 +55,8 @@ O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamad
 | Função | Para quê |
 |---|---|
 | `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (16), células da grade |
-| `zb_init(w, semente)` | começa uma partida |
+| `zb_init(w, semente)` | começa uma partida com a configuração neutra |
+| `zb_default_config(w)`, `zb_config_base()`, `zb_begin(w, semente)` | começa com configuração: escreve a neutra, diz onde ela fica para o host mudar, começa |
 | `zb_tick(w, z, g, ax, ay, mx, my, botões)` | um passo de 1/60 s; mira em coordenadas do mapa; botões: 1 detonador, 2 preparador, 4 isca |
 | `zb_choose(w, carta)` | escolhe a carta 0, 1 ou 2 |
 | `zb_reroll(w)` | troca as cartas, uma vez por partida |
@@ -84,7 +86,57 @@ Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 B
 
 As cartas ficam em `H.cards`, três números cada: item (12 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 2 troca, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
 
-Para quem desenha:
+## Eventos e configuração da partida
+
+`Sim`, em `web/sim.mjs`, já cuida de tudo isto:
+
+```js
+import { Sim, EVENT } from './sim.mjs';
+const sim = await Sim.create(module, semente, config);   // config: o que buildConfig devolve; opcional
+sim.restart(outraSemente, outraConfig);                  // sem config, repete a da partida anterior
+
+sim.step(entrada);
+sim.eachEvent((tipo, x, y, valor, extra) => { if (tipo === EVENT.pop) ... });
+sim.eventCount(EVENT.enraged);                           // total do passo, mesmo além do teto
+
+if (sim.w[H.over]) menus.finish(sim.result());
+```
+
+**Cada passo apaga os eventos do anterior.** Com vários passos por quadro, chame `eachEvent` depois de cada `step`, junte e toque os sons uma vez por quadro. Com cartas abertas, `step` não anda e a lista fica vazia. `sim.choose` também refaz a lista: se abriu outra escolha, traz o novo `levelUp`.
+
+São no máximo 128 eventos de cada tipo por passo, com vaga própria por tipo: mil estouros não tomam o lugar de um `death`. O que passar disso só entra em `eventCount`.
+
+| `EVENT` | Posição | `valor`; `extra` | Som em `audio.play` |
+|---|---|---|---|
+| `missile` | boca do lançador | ângulo | `missile` |
+| `throw` | jogador | item (1 galão, 2 barril) | `throw` |
+| `oilPool` | poça do galão (a do rastro não avisa) | raio; duração | `oilPool` |
+| `missileBlast`, `barrelBlast`, `droneBlast`, `bloatedBlast` | centro | raio | `explosion`, com `radius` |
+| `mineBlast` | centro | raio | `mineBlast`, com `radius` |
+| `pop` | zumbi que deflagrou | raio | `pop` |
+| `barrelFuse` | barril | segundos até estourar | `barrelFuse`, com `duration` |
+| `mineArm` | mina | | `mineArm` |
+| `droneDrop` | onde a bomba vai cair | segundos até lá | `droneDrop` |
+| `decoy` | isca | raio | `decoy` |
+| `xp` | jogador | XP do fragmento | `xp`, com `size` |
+| `medkit`, `magnet` | onde estava o item | cura, no kit | `medkit`, `magnet` |
+| `hurt` | jogador | dano; vida que restou | `hurt`, com `strength` |
+| `death` | jogador | | `death` |
+| `levelUp` | jogador | nível novo | `levelUp` |
+| `enraged` | zumbi | | `enraged` |
+| `chainUp` | abate que passou de faixa | multiplicador novo; abates | nenhum: `audio.frame` já toca |
+| `chainEnd` | último abate; só cadeias de 10 ou mais | multiplicador; abates | nenhum: `audio.frame` já toca |
+| `surge` | jogador | segundos de surto | nenhum |
+
+- **`hurt` sai a cada passo de contato**, com dano pequeno. Some o dano do quadro antes de escolher a força do som.
+- **`death` vem na mesma lista do último `hurt`.** Depois dele o mundo continua andando, sem o jogador.
+
+A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius` e `rerolls`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage` e `spawnRate`. O resto é aceito e ignorado, até existir na simulação. Uma arma inicial que ainda não existe é trocada pela da mesma categoria: Lança-chamas, Rifle Tesla e Morteiro viram Lança-mísseis; Granada criogênica e Carga de demolição viram Galão. `info.furyAge` já traz o valor da partida.
+
+`sim.result()` devolve o que `menus.finish` espera, com `won: false`, `bosses: []` e `scrap: 0`, porque chefes e carta de sucata não existem ainda.
+
+## Notas para quem desenha
+
 
 - **A câmera fica centrada no jogador, sem parar na borda do mapa.** O anel de nascimento é centrado nele; se a câmera parasse na borda, os zumbis nasceriam à vista.
 - **A janela mostra no máximo 1600 × 900 do mapa** (`info.viewW` e `info.viewH`). Mostrar mais revela o anel.
@@ -106,7 +158,8 @@ Para quem desenha:
 - **O buffer de zumbis não tem teto:** `Sim` dobra `z` e `g` quando falta espaço. Não reintroduza capacidade fixa de zumbis.
 - **O painel de navegador do app roda poucos quadros por segundo quando está oculto.** Para conferir visual, use o console da página: `jogo.avancar(n)` simula `n` quadros, desenha e para se abrir uma escolha de carta; `jogo.avancar(n, 0)` escolhe sempre a primeira; `await jogo.robo(180)` joga com o robô até os 3 minutos; `jogo.recomecar(42)` recomeça com a semente 42. `jogo.mundo()` e `jogo.zumbis()` devolvem `w` e `z` (são funções), com as posições em `jogo.H` e `jogo.Z`.
 - **A separação entre zumbis é a parte cara do passo.** Cada metade da horda a calcula em passos alternados (`H_STEPS`): com 16 mil amontoados, o quadro caiu de 13 ms para 5,6 ms.
-- **Ao mexer em `data.blood`, meça com muitas sementes.** Com 5, o acaso muda o resultado de uma estratégia em 2 partidas; com 20 ou 30 dá para confiar.
+- **Ao mexer em `data.blood`, meça com muitas sementes.** Com 5, o acaso muda o resultado de uma estratégia em 2 partidas; por isso o padrão são 20. Para comparar variantes sem trocar o binário que a página usa, compile em outra pasta e passe `--wasm`.
+- **Regra que passa no teste pode nunca acontecer em jogo.** Conte o evento dela em partidas do robô, com `eventCount`.
 
 ## Regras do projeto
 

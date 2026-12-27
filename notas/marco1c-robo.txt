@@ -1,0 +1,134 @@
+Robô de equilíbrio: até 5:00 por partida, sementes 42, 7, 1234, 99, 2026, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16
+a) parado, sem atirar
+  semente 42    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 927 vivos no pico, 0.08 ms/quadro, pior 3.0
+  semente 7     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 927 vivos no pico, 0.09 ms/quadro, pior 2.8
+  semente 1234  morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 926 vivos no pico, 0.08 ms/quadro, pior 3.8
+  semente 99    morreu 0:55 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 938 vivos no pico, 0.09 ms/quadro, pior 4.1
+  semente 2026  morreu 0:55 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 931 vivos no pico, 0.09 ms/quadro, pior 4.1
+  semente 1     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 929 vivos no pico, 0.09 ms/quadro, pior 3.8
+  semente 2     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 909 vivos no pico, 0.08 ms/quadro, pior 3.8
+  semente 3     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 911 vivos no pico, 0.08 ms/quadro, pior 2.5
+  semente 4     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 922 vivos no pico, 0.07 ms/quadro, pior 2.0
+  semente 5     morreu 0:55 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 931 vivos no pico, 0.08 ms/quadro, pior 3.2
+  semente 6     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 925 vivos no pico, 0.08 ms/quadro, pior 2.3
+  semente 8     morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 921 vivos no pico, 0.07 ms/quadro, pior 2.3
+  semente 9     morreu 0:55 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 943 vivos no pico, 0.08 ms/quadro, pior 2.2
+  semente 10    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 927 vivos no pico, 0.07 ms/quadro, pior 2.0
+  semente 11    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 925 vivos no pico, 0.07 ms/quadro, pior 2.3
+  semente 12    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 926 vivos no pico, 0.07 ms/quadro, pior 2.3
+  semente 13    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 918 vivos no pico, 0.08 ms/quadro, pior 2.8
+  semente 14    morreu 0:55 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 938 vivos no pico, 0.09 ms/quadro, pior 2.8
+  semente 15    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 923 vivos no pico, 0.08 ms/quadro, pior 2.6
+  semente 16    morreu 0:54 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 929 vivos no pico, 0.09 ms/quadro, pior 2.9
+  média: tempo 0:54, nível 1.0, XP 0, abates 0, mortes 20/20, nível 10: ninguém, nível 20: ninguém
+b) só mísseis
+  semente 42    morreu 4:25 | nível 14 (2: 0:09, 10: 2:23, 20: —) | XP  19735 (98% do solto) | abates 11343 | cadeia   99 | vida mínima   0%, perdeu 304 | 1416 vivos no pico, 0.09 ms/quadro, pior 3.3
+  semente 7     morreu 3:57 | nível 13 (2: 0:09, 10: 2:24, 20: —) | XP  15390 (97% do solto) | abates  9299 | cadeia   92 | vida mínima   0%, perdeu 351 | 1166 vivos no pico, 0.08 ms/quadro, pior 2.9
+  semente 1234  morreu 3:23 | nível 12 (2: 0:10, 10: 2:27, 20: —) | XP  10370 (92% do solto) | abates  6875 | cadeia   85 | vida mínima   0%, perdeu 172 | 1046 vivos no pico, 0.07 ms/quadro, pior 2.8
+  semente 99    morreu 4:28 | nível 14 (2: 0:10, 10: 2:29, 20: —) | XP  18100 (91% do solto) | abates 11502 | cadeia  101 | vida mínima   0%, perdeu 335 | 1529 vivos no pico, 0.09 ms/quadro, pior 2.8
+  semente 2026  sobreviveu  | nível 16 (2: 0:07, 10: 2:28, 20: —) | XP  29619 (99% do solto) | abates 14226 | cadeia  241 | vida mínima  42%, perdeu 310 | 1710 vivos no pico, 0.09 ms/quadro, pior 3.3
+  semente 1     morreu 4:30 | nível 14 (2: 0:08, 10: 2:23, 20: —) | XP  19153 (89% do solto) | abates 11832 | cadeia  174 | vida mínima   0%, perdeu 215 | 1460 vivos no pico, 0.08 ms/quadro, pior 3.2
+  semente 2     morreu 3:54 | nível 12 (2: 0:09, 10: 2:24, 20: —) | XP  12941 (82% do solto) | abates  8490 | cadeia  204 | vida mínima   0%, perdeu 238 | 1719 vivos no pico, 0.08 ms/quadro, pior 2.6
+  semente 3     morreu 4:04 | nível 13 (2: 0:08, 10: 2:27, 20: —) | XP  16206 (96% do solto) | abates  9647 | cadeia  136 | vida mínima   0%, perdeu 349 | 1370 vivos no pico, 0.08 ms/quadro, pior 2.4
+  semente 4     morreu 4:31 | nível 15 (2: 0:07, 10: 2:21, 20: —) | XP  23181 (96% do solto) | abates 11791 | cadeia  194 | vida mínima   0%, perdeu 353 | 1464 vivos no pico, 0.09 ms/quadro, pior 2.8
+  semente 5     morreu 3:57 | nível 13 (2: 0:09, 10: 2:46, 20: —) | XP  17317 (96% do solto) | abates  9159 | cadeia  259 | vida mínima   0%, perdeu 288 | 1482 vivos no pico, 0.09 ms/quadro, pior 2.6
+  semente 6     sobreviveu  | nível 15 (2: 0:11, 10: 2:25, 20: —) | XP  26632 (99% do solto) | abates 14288 | cadeia  185 | vida mínima  18%, perdeu 378 | 1700 vivos no pico, 0.10 ms/quadro, pior 2.2
+  semente 8     morreu 3:24 | nível 12 (2: 0:10, 10: 2:22, 20: —) | XP  11346 (96% do solto) | abates  6964 | cadeia  113 | vida mínima   0%, perdeu 175 | 1054 vivos no pico, 0.07 ms/quadro, pior 2.1
+  semente 9     morreu 4:19 | nível 13 (2: 0:09, 10: 2:30, 20: —) | XP  16464 (89% do solto) | abates 10693 | cadeia  127 | vida mínima   0%, perdeu 238 | 1614 vivos no pico, 0.08 ms/quadro, pior 2.7
+  semente 10    morreu 4:17 | nível 14 (2: 0:08, 10: 2:20, 20: —) | XP  19048 (95% do solto) | abates 10656 | cadeia  165 | vida mínima   0%, perdeu 277 | 1434 vivos no pico, 0.08 ms/quadro, pior 2.1
+  semente 11    morreu 4:28 | nível 14 (2: 0:12, 10: 2:25, 20: —) | XP  19010 (92% do solto) | abates 11638 | cadeia  133 | vida mínima   0%, perdeu 271 | 1434 vivos no pico, 0.09 ms/quadro, pior 2.4
+  semente 12    morreu 3:35 | nível 12 (2: 0:09, 10: 2:23, 20: —) | XP  12137 (90% do solto) | abates  7748 | cadeia  110 | vida mínima   0%, perdeu 184 | 1100 vivos no pico, 0.07 ms/quadro, pior 2.3
+  semente 13    morreu 3:43 | nível 13 (2: 0:11, 10: 2:33, 20: —) | XP  14080 (94% do solto) | abates  8157 | cadeia  184 | vida mínima   0%, perdeu 165 | 1213 vivos no pico, 0.07 ms/quadro, pior 2.6
+  semente 14    morreu 3:44 | nível 13 (2: 0:09, 10: 2:25, 20: —) | XP  14130 (86% do solto) | abates  8187 | cadeia  265 | vida mínima   0%, perdeu 247 | 1184 vivos no pico, 0.09 ms/quadro, pior 2.9
+  semente 15    morreu 4:09 | nível 13 (2: 0:11, 10: 2:26, 20: —) | XP  16106 (97% do solto) | abates  9630 | cadeia  116 | vida mínima   0%, perdeu 215 | 1786 vivos no pico, 0.09 ms/quadro, pior 2.5
+  semente 16    morreu 3:47 | nível 11 (2: 0:11, 10: 2:26, 20: —) | XP  10227 (77% do solto) | abates  8220 | cadeia  111 | vida mínima   0%, perdeu 104 | 1628 vivos no pico, 0.09 ms/quadro, pior 2.5
+  média: tempo 4:08, nível 13.3, XP 17059, abates 10017, mortes 18/20, nível 10 aos 2:26 (20/20), nível 20: ninguém
+c) preparar e detonar
+  semente 42    sobreviveu  | nível 17 (2: 0:10, 10: 1:55, 20: —) | XP  40959 (90% do solto) | abates 14803 | cadeia  446 | vida mínima  35%, perdeu 242 | 1166 vivos no pico, 0.09 ms/quadro, pior 3.1
+  semente 7     sobreviveu  | nível 18 (2: 0:08, 10: 2:02, 20: —) | XP  46812 (92% do solto) | abates 16293 | cadeia  584 | vida mínima  40%, perdeu 254 | 1196 vivos no pico, 0.09 ms/quadro, pior 2.4
+  semente 1234  sobreviveu  | nível 17 (2: 0:09, 10: 1:59, 20: —) | XP  41552 (92% do solto) | abates 14871 | cadeia  365 | vida mínima  52%, perdeu 301 | 1204 vivos no pico, 0.08 ms/quadro, pior 2.7
+  semente 99    morreu 4:34 | nível 16 (2: 0:10, 10: 2:00, 20: —) | XP  30914 (82% do solto) | abates 13053 | cadeia  325 | vida mínima   0%, perdeu 257 | 956 vivos no pico, 0.08 ms/quadro, pior 2.6
+  semente 2026  sobreviveu  | nível 17 (2: 0:06, 10: 2:12, 20: —) | XP  36700 (66% do solto) | abates 17010 | cadeia  539 | vida mínima  57%, perdeu 151 | 1495 vivos no pico, 0.09 ms/quadro, pior 2.7
+  semente 1     sobreviveu  | nível 18 (2: 0:12, 10: 2:00, 20: —) | XP  48968 (91% do solto) | abates 16528 | cadeia  494 | vida mínima  39%, perdeu 239 | 1164 vivos no pico, 0.09 ms/quadro, pior 2.5
+  semente 2     sobreviveu  | nível 17 (2: 0:11, 10: 2:00, 20: —) | XP  44347 (97% do solto) | abates 15000 | cadeia  388 | vida mínima  19%, perdeu 190 | 1028 vivos no pico, 0.09 ms/quadro, pior 2.5
+  semente 3     sobreviveu  | nível 17 (2: 0:10, 10: 1:53, 20: —) | XP  37831 (65% do solto) | abates 17215 | cadeia  457 | vida mínima  34%, perdeu 302 | 1227 vivos no pico, 0.09 ms/quadro, pior 2.2
+  semente 4     sobreviveu  | nível 18 (2: 0:07, 10: 1:48, 20: —) | XP  45336 (84% do solto) | abates 16670 | cadeia  494 | vida mínima  40%, perdeu 190 | 1295 vivos no pico, 0.09 ms/quadro, pior 2.2
+  semente 5     sobreviveu  | nível 18 (2: 0:08, 10: 2:03, 20: —) | XP  50702 (97% do solto) | abates 16189 | cadeia  483 | vida mínima  11%, perdeu 217 | 1243 vivos no pico, 0.08 ms/quadro, pior 2.5
+  semente 6     sobreviveu  | nível 17 (2: 0:06, 10: 2:04, 20: —) | XP  37473 (84% do solto) | abates 14920 | cadeia  342 | vida mínima  26%, perdeu 265 | 1029 vivos no pico, 0.08 ms/quadro, pior 2.2
+  semente 8     sobreviveu  | nível 17 (2: 0:10, 10: 2:00, 20: —) | XP  41489 (86% do solto) | abates 15814 | cadeia  425 | vida mínima  11%, perdeu 259 | 1320 vivos no pico, 0.08 ms/quadro, pior 3.1
+  semente 9     sobreviveu  | nível 18 (2: 0:10, 10: 2:08, 20: —) | XP  49491 (98% do solto) | abates 16060 | cadeia  423 | vida mínima  43%, perdeu 282 | 1298 vivos no pico, 0.08 ms/quadro, pior 2.7
+  semente 10    morreu 4:58 | nível 17 (2: 0:07, 10: 1:57, 20: —) | XP  44172 (95% do solto) | abates 15379 | cadeia  379 | vida mínima   0%, perdeu 389 | 1114 vivos no pico, 0.09 ms/quadro, pior 2.2
+  semente 11    sobreviveu  | nível 18 (2: 0:11, 10: 1:55, 20: —) | XP  46803 (87% do solto) | abates 16273 | cadeia  434 | vida mínima  41%, perdeu 213 | 1116 vivos no pico, 0.08 ms/quadro, pior 2.3
+  semente 12    sobreviveu  | nível 17 (2: 0:08, 10: 2:01, 20: —) | XP  40957 (63% do solto) | abates 18814 | cadeia  902 | vida mínima  50%, perdeu 202 | 1715 vivos no pico, 0.09 ms/quadro, pior 2.3
+  semente 13    sobreviveu  | nível 17 (2: 0:11, 10: 2:05, 20: —) | XP  42584 (92% do solto) | abates 15038 | cadeia  309 | vida mínima  39%, perdeu 168 | 1186 vivos no pico, 0.08 ms/quadro, pior 2.4
+  semente 14    sobreviveu  | nível 18 (2: 0:07, 10: 2:08, 20: —) | XP  46698 (99% do solto) | abates 15378 | cadeia  475 | vida mínima  29%, perdeu 306 | 1132 vivos no pico, 0.08 ms/quadro, pior 2.1
+  semente 15    sobreviveu  | nível 17 (2: 0:07, 10: 2:00, 20: —) | XP  39611 (54% do solto) | abates 20012 | cadeia  786 | vida mínima  22%, perdeu 369 | 1562 vivos no pico, 0.09 ms/quadro, pior 2.1
+  semente 16    sobreviveu  | nível 18 (2: 0:06, 10: 2:03, 20: —) | XP  48207 (63% do solto) | abates 21162 | cadeia  842 | vida mínima  63%, perdeu 118 | 1734 vivos no pico, 0.09 ms/quadro, pior 2.1
+  média: tempo 4:58, nível 17.4, XP 43080, abates 16324, mortes 2/20, nível 10 aos 2:01 (20/20), nível 20: ninguém
+d) controle: mísseis no aglomerado, com isca, sem óleo
+  semente 42    morreu 3:49 | nível 13 (2: 0:07, 10: 2:21, 20: —) | XP  14806 (97% do solto) | abates  8563 | cadeia  149 | vida mínima   0%, perdeu 247 | 1238 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 7     morreu 4:08 | nível 13 (2: 0:08, 10: 2:23, 20: —) | XP  17112 (93% do solto) | abates 10128 | cadeia  200 | vida mínima   0%, perdeu 245 | 1203 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 1234  morreu 3:32 | nível 12 (2: 0:11, 10: 2:26, 20: —) | XP  11910 (95% do solto) | abates  7516 | cadeia   90 | vida mínima   0%, perdeu 163 | 1031 vivos no pico, 0.06 ms/quadro, pior 2.0
+  semente 99    morreu 4:03 | nível 13 (2: 0:07, 10: 2:22, 20: —) | XP  16620 (94% do solto) | abates  9767 | cadeia  151 | vida mínima   0%, perdeu 308 | 1166 vivos no pico, 0.07 ms/quadro, pior 2.1
+  semente 2026  morreu 4:56 | nível 15 (2: 0:07, 10: 2:25, 20: —) | XP  24020 (93% do solto) | abates 14251 | cadeia  153 | vida mínima   0%, perdeu 439 | 1433 vivos no pico, 0.08 ms/quadro, pior 2.3
+  semente 1     morreu 3:57 | nível 12 (2: 0:09, 10: 2:32, 20: —) | XP  13574 (95% do solto) | abates  9219 | cadeia   78 | vida mínima   0%, perdeu 306 | 1157 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 2     morreu 3:48 | nível 12 (2: 0:08, 10: 2:22, 20: —) | XP  13734 (94% do solto) | abates  8664 | cadeia  111 | vida mínima   0%, perdeu 241 | 1097 vivos no pico, 0.06 ms/quadro, pior 1.9
+  semente 3     morreu 3:45 | nível 12 (2: 0:08, 10: 2:24, 20: —) | XP  13538 (94% do solto) | abates  8421 | cadeia  130 | vida mínima   0%, perdeu 272 | 1123 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 4     morreu 4:20 | nível 14 (2: 0:08, 10: 2:23, 20: —) | XP  18811 (96% do solto) | abates 11109 | cadeia   85 | vida mínima   0%, perdeu 393 | 1360 vivos no pico, 0.07 ms/quadro, pior 2.2
+  semente 5     morreu 4:15 | nível 13 (2: 0:08, 10: 2:19, 20: —) | XP  17796 (91% do solto) | abates 10657 | cadeia  135 | vida mínima   0%, perdeu 325 | 1255 vivos no pico, 0.07 ms/quadro, pior 2.1
+  semente 6     morreu 4:16 | nível 13 (2: 0:09, 10: 2:26, 20: —) | XP  17854 (97% do solto) | abates 10761 | cadeia   92 | vida mínima   0%, perdeu 326 | 1223 vivos no pico, 0.07 ms/quadro, pior 2.1
+  semente 8     morreu 3:53 | nível 13 (2: 0:09, 10: 2:25, 20: —) | XP  14982 (98% do solto) | abates  8924 | cadeia  112 | vida mínima   0%, perdeu 226 | 1161 vivos no pico, 0.06 ms/quadro, pior 2.4
+  semente 9     morreu 3:46 | nível 13 (2: 0:11, 10: 2:25, 20: —) | XP  13970 (100% do solto) | abates  8466 | cadeia   92 | vida mínima   0%, perdeu 301 | 1090 vivos no pico, 0.06 ms/quadro, pior 2.4
+  semente 10    morreu 4:32 | nível 14 (2: 0:08, 10: 2:29, 20: —) | XP  19452 (97% do solto) | abates 12081 | cadeia  119 | vida mínima   0%, perdeu 371 | 1450 vivos no pico, 0.08 ms/quadro, pior 3.2
+  semente 11    morreu 3:50 | nível 13 (2: 0:09, 10: 2:24, 20: —) | XP  13816 (100% do solto) | abates  8702 | cadeia  125 | vida mínima   0%, perdeu 321 | 1135 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 12    morreu 3:32 | nível 12 (2: 0:08, 10: 2:27, 20: —) | XP  11820 (99% do solto) | abates  7504 | cadeia   94 | vida mínima   0%, perdeu 158 | 983 vivos no pico, 0.06 ms/quadro, pior 3.0
+  semente 13    sobreviveu  | nível 15 (2: 0:10, 10: 2:19, 20: —) | XP  28085 (88% do solto) | abates 14385 | cadeia  241 | vida mínima  28%, perdeu 385 | 1599 vivos no pico, 0.08 ms/quadro, pior 2.9
+  semente 14    morreu 4:17 | nível 14 (2: 0:09, 10: 2:25, 20: —) | XP  18195 (91% do solto) | abates 10940 | cadeia  201 | vida mínima   0%, perdeu 315 | 1263 vivos no pico, 0.07 ms/quadro, pior 2.4
+  semente 15    morreu 4:14 | nível 13 (2: 0:08, 10: 2:25, 20: —) | XP  16681 (94% do solto) | abates 10546 | cadeia  112 | vida mínima   0%, perdeu 353 | 1249 vivos no pico, 0.07 ms/quadro, pior 3.0
+  semente 16    morreu 3:45 | nível 12 (2: 0:09, 10: 2:25, 20: —) | XP  12078 (85% do solto) | abates  8518 | cadeia   92 | vida mínima   0%, perdeu 219 | 1000 vivos no pico, 0.06 ms/quadro, pior 3.5
+  média: tempo 4:05, nível 13.1, XP 16442, abates 9956, mortes 19/20, nível 10 aos 2:24 (20/20), nível 20: ninguém
+e) descuidado: só atira e ignora kits
+  semente 42    morreu 3:10 | nível 12 (2: 0:09, 10: 2:22, 20: —) | XP  10638 (75% do solto) | abates  6276 | cadeia  210 | vida mínima   0%, perdeu 156 | 749 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 7     morreu 3:14 | nível 12 (2: 0:13, 10: 2:36, 20: —) | XP  12100 (79% do solto) | abates  6714 | cadeia  371 | vida mínima   0%, perdeu 168 | 893 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 1234  morreu 2:32 | nível  9 (2: 0:11, 10: —, 20: —) | XP   4377 (62% do solto) | abates  4083 | cadeia   92 | vida mínima   0%, perdeu 115 | 710 vivos no pico, 0.06 ms/quadro, pior 1.9
+  semente 99    morreu 2:58 | nível 11 (2: 0:15, 10: 2:17, 20: —) | XP   7925 (76% do solto) | abates  5493 | cadeia  199 | vida mínima   0%, perdeu 165 | 750 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 2026  morreu 3:17 | nível 12 (2: 0:13, 10: 2:28, 20: —) | XP  13218 (71% do solto) | abates  7246 | cadeia  472 | vida mínima   0%, perdeu 188 | 873 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 1     morreu 2:23 | nível 10 (2: 0:16, 10: 2:23, 20: —) | XP   5417 (83% do solto) | abates  3820 | cadeia  186 | vida mínima   0%, perdeu 100 | 649 vivos no pico, 0.06 ms/quadro, pior 2.0
+  semente 2     morreu 2:33 | nível  9 (2: 0:17, 10: —, 20: —) | XP   4276 (58% do solto) | abates  4236 | cadeia   89 | vida mínima   0%, perdeu 100 | 708 vivos no pico, 0.06 ms/quadro, pior 2.0
+  semente 3     morreu 2:59 | nível 10 (2: 0:09, 10: 2:49, 20: —) | XP   5752 (60% do solto) | abates  5602 | cadeia  114 | vida mínima   0%, perdeu 130 | 762 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 4     morreu 2:49 | nível 10 (2: 0:12, 10: 2:19, 20: —) | XP   6108 (72% do solto) | abates  4971 | cadeia  126 | vida mínima   0%, perdeu 165 | 736 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 5     morreu 3:26 | nível 12 (2: 0:14, 10: 2:16, 20: —) | XP  13597 (51% do solto) | abates  8948 | cadeia  914 | vida mínima   0%, perdeu 168 | 1131 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 6     morreu 2:38 | nível 10 (2: 0:14, 10: 2:21, 20: —) | XP   6879 (93% do solto) | abates  4458 | cadeia   94 | vida mínima   0%, perdeu 100 | 689 vivos no pico, 0.06 ms/quadro, pior 2.3
+  semente 8     morreu 3:09 | nível 10 (2: 0:15, 10: 2:48, 20: —) | XP   6077 (43% do solto) | abates  6327 | cadeia  208 | vida mínima   0%, perdeu 137 | 791 vivos no pico, 0.06 ms/quadro, pior 2.1
+  semente 9     morreu 2:56 | nível 10 (2: 0:15, 10: 2:17, 20: —) | XP   7206 (57% do solto) | abates  5733 | cadeia  269 | vida mínima   0%, perdeu 207 | 922 vivos no pico, 0.05 ms/quadro, pior 2.3
+  semente 10    morreu 2:22 | nível 10 (2: 0:12, 10: 2:15, 20: —) | XP   6103 (96% do solto) | abates  3676 | cadeia   88 | vida mínima   0%, perdeu 115 | 720 vivos no pico, 0.06 ms/quadro, pior 2.2
+  semente 11    morreu 3:03 | nível 11 (2: 0:12, 10: 2:18, 20: —) | XP   9584 (89% do solto) | abates  5822 | cadeia  119 | vida mínima   0%, perdeu 140 | 817 vivos no pico, 0.06 ms/quadro, pior 2.9
+  semente 12    morreu 2:30 | nível  9 (2: 0:20, 10: —, 20: —) | XP   5001 (74% do solto) | abates  4061 | cadeia   66 | vida mínima   0%, perdeu 115 | 632 vivos no pico, 0.05 ms/quadro, pior 2.2
+  semente 13    morreu 3:09 | nível 11 (2: 0:14, 10: 2:36, 20: —) | XP   8679 (54% do solto) | abates  6757 | cadeia  411 | vida mínima   0%, perdeu 176 | 940 vivos no pico, 0.06 ms/quadro, pior 2.6
+  semente 14    morreu 2:28 | nível 10 (2: 0:13, 10: 2:24, 20: —) | XP   7223 (99% do solto) | abates  3905 | cadeia  165 | vida mínima   0%, perdeu 152 | 652 vivos no pico, 0.05 ms/quadro, pior 1.6
+  semente 15    morreu 2:37 | nível  9 (2: 0:14, 10: —, 20: —) | XP   5009 (69% do solto) | abates  4359 | cadeia  122 | vida mínima   0%, perdeu 145 | 724 vivos no pico, 0.05 ms/quadro, pior 1.9
+  semente 16    morreu 2:55 | nível  8 (2: 0:15, 10: —, 20: —) | XP   3518 (35% do solto) | abates  5351 | cadeia  134 | vida mínima   0%, perdeu 100 | 698 vivos no pico, 0.05 ms/quadro, pior 1.2
+  média: tempo 2:52, nível 10.3, XP 7434, abates 5392, mortes 20/20, nível 10 aos 2:26 (15/20), nível 20: ninguém
+Critérios do marco 1
+  ok    parado morre entre 0:30 e 1:00 em todas as sementes
+  ok    só mísseis morre antes dos 5:00 na maioria
+  ok    preparar e detonar sobrevive aos 5:00 na maioria
+  ok    e nessas partidas chega a ficar com menos de metade da vida
+  ok    e termina com nível claramente maior (3 ou mais) que o de só mísseis
+  ok    descuidado dura cerca de 3 minutos (2:52)
+  ok    em partidas de 8 minutos, preparar e detonar chega ao nível 20 perto dos 6:00 (nível 20 aos 5:54 (15/20))
+Repetição
+  ok    a mesma semente com a mesma entrada termina igual, bit a bit
+Contrato dos menus
+  ok    os quatro personagens começam e terminam nas ameaças 1 e 10
+Eventos, somados em 90 s de preparar e detonar
+  missile 125, throw 32, oilPool 32, missileBlast 125, barrelBlast 8, mineBlast 0, droneBlast 0, bloatedBlast 0, pop 1193, barrelFuse 8, mineArm 0, droneDrop 0, decoy 12, xp 1456, medkit 2, magnet 2, hurt 264, death 0, levelUp 7, enraged 0, chainUp 74, chainEnd 46, surge 0
+  ok    a lista bate com o estado: XP recolhido, níveis e maior cadeia
+Tempo da simulação por quadro, com a horda fechando em volta de um jogador que não morre
+   1000 zumbis: média 0.10 ms, pior 0.3 ms (capacidade 4096)
+   4000 zumbis: média 0.52 ms, pior 1.8 ms (capacidade 8192)
+   8000 zumbis: média 1.50 ms, pior 3.8 ms (capacidade 16384)
+  16000 zumbis: média 5.43 ms, pior 9.1 ms (capacidade 32768)
+  32000 zumbis: média 15.01 ms, pior 19.0 ms (capacidade 65536)
+  ok    nenhum zumbi se perdeu nas 4 vezes que o buffer dobrou
+  32000 encharcados e um míssil: 32000 mortos em 5 s, média 5.97 ms, pior 22.9 ms

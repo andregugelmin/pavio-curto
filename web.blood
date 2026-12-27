@@ -18,6 +18,24 @@ pub fn zb_init(mut w: [f32], seed: u32) {
     init(mut w, seed)
 }
 
+/// Escreve a configuração neutra em `w`, a partir de `zb_config_base()`. O host muda o que quiser e
+/// chama `zb_begin`.
+@export("zb_default_config")
+pub fn zb_default_config(mut w: [f32]) {
+    if w.len() < WORLD_LEN { return }
+    default_config(mut w)
+}
+
+@export("zb_config_base")
+pub fn zb_config_base() -> u32 { CFG0.to_u32() }
+
+/// Começa uma partida com a configuração que está em `w`.
+@export("zb_begin")
+pub fn zb_begin(mut w: [f32], seed: u32) {
+    if w.len() < WORLD_LEN { return }
+    begin(mut w, seed)
+}
+
 /// Um passo de 1/60 s. `buttons` soma 1 (detonador), 2 (preparador) e 4 (isca).
 @export("zb_tick")
 pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, buttons: u32) {

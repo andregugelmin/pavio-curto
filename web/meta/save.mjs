@@ -12,7 +12,11 @@ export const SAVE_VERSION = 1;
 export const MIGRATIONS = {};
 
 /// Volumes de 0 a 1, com as chaves que `audio.setVolume` espera: geral, efeitos e som da horda ao fundo.
-export const newPrefs = () => ({ master: 0.8, sfx: 1, bed: 1 });
+/// `muted`: sem som. `calm`: menos piscadas e sem tremor; começa ligado para quem pede menos movimento ao sistema.
+export const newPrefs = () => ({
+  master: 0.8, sfx: 1, bed: 1, muted: false,
+  calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+});
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = (v, min, max, fallback) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback);
@@ -39,7 +43,11 @@ export function cleanProgress(raw) {
 
 export function cleanPrefs(raw) {
   const prefs = newPrefs();
-  for (const k in prefs) if (Number.isFinite(raw?.[k])) prefs[k] = Math.min(1, Math.max(0, raw[k]));
+  for (const k in prefs) {
+    const v = raw?.[k];
+    if (typeof prefs[k] === 'boolean') { if (typeof v === 'boolean') prefs[k] = v; }
+    else if (Number.isFinite(v)) prefs[k] = Math.min(1, Math.max(0, v));
+  }
   return prefs;
 }
 

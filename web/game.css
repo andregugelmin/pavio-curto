@@ -1,0 +1,43 @@
+/* O que aparece por cima da partida: painel, contador da cadeia, cartas e pausa. As cores vêm de theme.css. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
+#tela { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+#erro:not([hidden]) { display: grid; place-content: center; padding: 40px; text-align: center; font-size: 20px; z-index: 20; }
+
+#painel { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px var(--bg), 0 0 2px var(--bg); }
+#xp { position: absolute; inset: 0 0 auto 0; height: 24px; background: var(--bg); }
+#xp i { display: block; height: 100%; background: var(--xp); }
+#xp span { position: absolute; inset: 0; text-align: center; font: 700 16px/24px var(--display); }
+#esquerda { position: absolute; top: 38px; left: 16px; width: 250px; display: grid; gap: 6px; }
+.barra { position: relative; height: 26px; background: rgb(11 13 10 / 0.82); border-radius: 4px; overflow: hidden; }
+.barra i { position: absolute; inset: 0 auto 0 0; opacity: 0.55; }
+.barra.cheia i { opacity: 1; }
+.barra span { position: relative; padding: 0 10px; font-size: 14px; font-weight: 600; line-height: 26px; }
+#vida i { background: var(--hp); opacity: 1; }
+#vida.baixa i { background: var(--hurt); }
+#prep i { background: var(--oil); }
+#isca i { background: var(--bait); }
+#itens { padding: 8px 10px; background: rgb(11 13 10 / 0.62); border-radius: 4px; display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+#itens li { display: flex; justify-content: space-between; align-items: center; }
+.pc :is(#itens, .carta) .pc-fuse { width: 72px; gap: 3px; }
+.pc :is(#itens, .carta) .pc-fuse i { height: 7px; }
+#direita { position: absolute; top: 34px; right: 16px; text-align: right; }
+#tempo { font: 700 38px/1.15 var(--display); }
+#direita > div:not(#tempo) { -webkit-text-stroke: 4px var(--bg); paint-order: stroke fill; display: flex; justify-content: flex-end; gap: 6px; }
+#direita dt { color: var(--dim); }
+#cadeia { position: absolute; top: 44px; left: 0; right: 0; text-align: center; font-family: var(--display); text-shadow: 0 0 6px var(--bg), 0 2px 4px var(--bg); }
+#cadeia b { display: block; line-height: 1; font-weight: 700; }
+#cadeia span { font-size: 22px; font-weight: 700; }
+.pc #dica { position: absolute; bottom: 16px; left: 16px; right: 16px; text-align: center; color: var(--dim); }
+#ferido { position: absolute; inset: 0; box-shadow: inset 0 0 120px 30px rgb(190 20 25 / 0.75); opacity: 0; }
+
+#cartas { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.pc .carta { width: 270px; min-height: 210px; padding: 20px; display: flex; flex-direction: column; gap: 10px; text-align: left; font-weight: 500; }
+.carta .topo { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); }
+.carta .topo > :first-child::first-letter { text-transform: uppercase; }
+.carta strong { font-size: 25px; }
+.carta .tipo { display: flex; align-items: center; gap: 10px; color: var(--hot); font-weight: 600; }
+#pausa button { width: 280px; }
+
+/* sobre uma cadeia o fundo é fogo vivo: contorno escuro por trás das letras, não só sombra */
+#cadeia, #tempo, #dica { -webkit-text-stroke: 5px var(--bg); paint-order: stroke fill; }
+#cadeia span { color: var(--text); }

@@ -2,7 +2,7 @@ namespace zumbis
 
 // O passo da simulação e o jogador. O resto está em:
 // layout.blood (buffers), data.blood (tabelas), horde.blood (inimigos), weapons.blood (armas),
-// blast.blood (explosões e cadeia), progress.blood (XP, itens e cartas), web.blood (exportações).
+// run.blood (configuração e eventos), blast.blood (explosões e cadeia), progress.blood (XP, itens e cartas), web.blood (exportações).
 
 @derive(Copy)
 pub struct Input {
@@ -15,20 +15,29 @@ pub struct Input {
     pub bait: bool
 }
 
+/// Partida nova com a configuração neutra.
 pub fn init(mut w: [f32], seed: u32) {
-    for i in 0..WORLD_LEN { w[i] = 0.0 }
+    default_config(mut w)
+    begin(mut w, seed)
+}
+
+/// Partida nova com a configuração que já está em `w`, a partir de CFG0.
+pub fn begin(mut w: [f32], seed: u32) {
+    for i in 0..CFG0 { w[i] = 0.0 }
     w[H_SEED] = (seed % 16000000).to_f32()
     w[H_PX] = WORLD_W * 0.5
     w[H_PY] = WORLD_H * 0.5
-    w[H_HP] = PLAYER_HP
-    w[H_HP_MAX] = PLAYER_HP
     w[H_SPAWN_ON] = 1.0
     w[H_LEVEL] = 1.0
     w[H_XP_NEED] = xp_to_next(1.0)
-    w[H_REROLLS] = 1.0
+    w[H_REROLLS] = cfg(w, CFG_REROLLS)
     w[H_MULT] = 1.0
-    w[H_ITEMS + ITEM_MISSILE] = 1.0
-    w[H_ITEMS + ITEM_CAN] = 1.0
+    for i in 0..N_ITEMS {
+        w[H_ITEMS + i] = std.f32.floor(std.f32.clamp(cfg(w, CFG_ITEMS + i), 0.0, MAX_LEVEL.to_f32()))
+    }
+    let hp = full_hp(w)
+    w[H_HP] = hp
+    w[H_HP_MAX] = hp
     w[H_PREP_MAX] = preparer_cooldown(w)
     write_layout(mut w)
     for _ in 0..50 {
@@ -64,8 +73,8 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
     w[H_BAIT_CD] = std.f32.max(w[H_BAIT_CD] - dt, 0.0)
     w[H_BAIT_T] = std.f32.max(w[H_BAIT_T] - dt, 0.0)
     w[H_PREP_MAX] = preparer_cooldown(w)
-    if input.fire && w[H_FIRE_CD] <= 0.0 { fire_missile(mut w, aim) }
-    if input.prep && w[H_PREP_CD] <= 0.0 {
+    if input.fire && w[H_FIRE_CD] <= 0.0 && level_of(w, ITEM_MISSILE) > 0 { fire_missile(mut w, aim) }
+    if input.prep && w[H_PREP_CD] <= 0.0 && level_of(w, current_preparer(w)) > 0 {
         w[H_PREP_CD] = w[H_PREP_MAX]
         let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
         let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
@@ -84,17 +93,22 @@ priv fn drop_bait(mut w: [f32], mx: f32, my: f32) {
     w[H_BAIT_Y] = std.f32.clamp(w[H_PY] + dy * k, 0.0, WORLD_H)
     w[H_BAIT_T] = BAIT_TIME
     w[H_BAIT_CD] = BAIT_COOLDOWN
+    let x = w[H_BAIT_X]
+    let y = w[H_BAIT_Y]
+    emit(mut w, EV_DECOY, x, y, BAIT_RADIUS, 0.0)
 }
 
 priv fn damage_player(mut w: [f32], amount: f32) {
     if w[H_OVER] != 0.0 { return }
-    w[H_HP] -= amount
+    let left = std.f32.max(w[H_HP] - amount, 0.0)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    w[H_HP] = left
     w[H_HURT] = 0.25
-    if w[H_HP] <= 0.0 {
-        w[H_HP] = 0.0
+    emit(mut w, EV_HURT, px, py, amount, left)
+    if left <= 0.0 {
         w[H_OVER] = 1.0
-        let px = w[H_PX]
-        let py = w[H_PY]
+        emit(mut w, EV_DEATH, px, py, 0.0, 0.0)
         burst(mut w, px, py, 80, 260.0, 1.2, 0.0, 0.0, 0.0)
     }
 }
@@ -102,6 +116,8 @@ priv fn damage_player(mut w: [f32], amount: f32) {
 /// Avança o mundo um passo fixo de STEP segundos. Com uma escolha de carta aberta, nada anda.
 /// `g` precisa ter uma posição por zumbi que cabe em `z`.
 pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
+    // antes de tudo: um passo que não anda não pode repetir os eventos do anterior
+    clear_events(mut w)
     if g.len() < NCELL + z.len() / ZS { return }
     if w[H_CHOOSING] != 0.0 { return }
     let dt = STEP
@@ -130,7 +146,7 @@ pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
     step_bombs(mut w, mut z, g, dt)
     step_mines(mut w, mut z, g, dt)
     reap(mut w, mut z)
-    step_chains(mut w, dt)
+    step_chains(mut w, z, dt)
     if w[H_OVER] == 0.0 {
         step_orbs(mut w, dt)
         step_pickups(mut w, dt)

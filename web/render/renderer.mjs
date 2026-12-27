@@ -42,14 +42,14 @@ const LOOK_STYLE = {
 const FIELDS = {
   zombies: { x: [0, 0], y: [1, 0], kind: [2, 0], state: [3, 0], stateTime: [4, 99], age: [5, 0], fuse: [6, 0], phase: [7, -1], radius: [8, 0], elite: [9, 0], buried: [10, 0] },
   puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100] },
-  orbs: { x: [0, 0], y: [1, 0], value: [4, 1] },
+  orbs: { x: [0, 0], y: [1, 0], pull: [2, 0], value: [4, 1] },
   picks: { x: [0, 0], y: [1, 0], kind: [4, 0] },
   mines: { x: [0, 0], y: [1, 0], arming: [4, 0] },
   barrels: { x: [0, 0], y: [1, 0], fuse: [4, 0] },
   spits: { x: [0, 0], y: [1, 0], vx: [2, 1], vy: [3, 0] },
   bombs: { x: [0, 0], y: [1, 0], time: [4, 0] },
   missiles: { x: [0, 0], y: [1, 0], vx: [2, 1], vy: [3, 0] },
-  throws: { x: [0, 0], y: [1, 0], kind: [5, 0] },
+  throws: { x: [0, 0], y: [1, 0], vx: [2, 0], vy: [3, 0], kind: [5, 0] },
   particles: { x: [0, 0], y: [1, 0], vx: [2, 0], vy: [3, 0], life: [4, 1], lifeMax: [5, 1], kind: [6, 0] },
   flashes: { x: [0, 0], y: [1, 0], age: [4, 0], radius: [5, 60] },
 };
@@ -73,7 +73,11 @@ const DEFAULTS = {
   /// Pixels da textura de marcas por unidade do mapa.
   decalScale: 0.5,
   grid: 100,
+  /// Passo fixo da simulação, em segundos; só importa para quem informa `steps` e `alpha`.
+  step: 1 / 60,
 };
+// atributos do zumbi no envio anterior
+const WAS = { x: 11, y: 12, phase: 13 };
 
 export class RenderError extends Error {
   constructor(code, message) { super(message); this.name = 'RenderError'; this.code = code; }
@@ -85,7 +89,7 @@ export class RenderError extends Error {
 export function createRenderer(canvas, options) { return new Renderer(canvas, options); }
 
 class Renderer {
-  #o; #layout = {}; #res = null; #lost = false; #target = [0, 0];
+  #o; #layout = {}; #res = null; #lost = false; #target = [0, 0]; #lastSteps = 1;
   #single = new Float32Array(6);
   #singleSection = { data: this.#single, offset: 0, count: 1 };
 
@@ -138,13 +142,23 @@ class Renderer {
     return { x: camera.x + (px - this.canvas.width / 2) / camera.zoom, y: camera.y + (py - this.canvas.height / 2) / camera.zoom };
   }
 
-  /// Apaga sangue e queimado. Chame ao recomeçar a partida.
-  clearDecals() {
+  /// Esquece a partida anterior: marcas no chão e posições para interpolar. Chame ao recomeçar.
+  reset() {
     const { gl } = this, r = this.#res;
     if (this.#lost) return;
+    r.fresh = true;
     gl.bindFramebuffer(gl.FRAMEBUFFER, r.decalFbo);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+
+  /// Só marca o chão com o que aconteceu neste passo, sem desenhar. Para quem anda vários passos por desenho.
+  stamp(frame) {
+    if (this.#lost) return;
+    this.#upload('particles', frame.particles); this.#upload('flashes', frame.flashes);
+    // o desenho seguinte pode vir sem passo novo
+    this.gl.enable(this.gl.BLEND);
+    this.#stamp(frame, this.#o.step);
   }
 
   /// Desenha um quadro. Ver o formato de `frame` nas notas.
@@ -156,13 +170,23 @@ class Renderer {
     const flashes = frame.flashes?.count ?? 0;
     const dim = Math.max(0.3, Math.min(1, 12 / (flashes || 1)));
 
-    for (const name in FIELDS) this.#upload(name, frame[name]);
+    // sem passo novo a simulação não mudou: a placa já tem tudo
+    const steps = frame.steps ?? 1, alpha = frame.steps === undefined ? 1 : Math.min(1, frame.alpha ?? 1);
+    if (steps > 0 || r.fresh) {
+      for (const name in FIELDS) if (name !== 'zombies') this.#upload(name, frame[name]);
+      this.#uploadHorde(frame.zombies);
+      this.#lastSteps = Math.max(1, steps); r.fresh = false;
+    }
+    // o envio anterior pode estar a mais de um passo de distância
+    const blend = Math.max(0, 1 - (1 - alpha) / this.#lastSteps), back = (1 - alpha) * o.step;
+    const target = frame.target ?? player;
+    if (target) { this.#target[0] = target.x; this.#target[1] = target.y; }
 
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     if (dt > 0) this.#stamp(frame, dt);
 
-    const shake = camera.shake ?? 0;
+    const calm = frame.calm ? 1 : 0, shake = calm ? 0 : camera.shake ?? 0;
     const cx = camera.x + shake * 0.5 * Math.sin(time * 91 + 1.3) * Math.cos(time * 37);
     const cy = camera.y + shake * 0.5 * Math.sin(time * 83) * Math.cos(time * 43 + 0.7);
     const z = camera.zoom;
@@ -172,6 +196,8 @@ class Renderer {
       gl.uniform2f(p.u.uScale, 2 * z / canvas.width, -2 * z / canvas.height);
       gl.uniform1f(p.u.uZoom, z);
       gl.uniform1f(p.u.uTime, time);
+      gl.uniform1f(p.u.uBack, back);
+      gl.uniform1f(p.u.uCalm, calm);
     };
     gl.viewport(0, 0, canvas.width, canvas.height);
 
@@ -189,6 +215,7 @@ class Renderer {
     }
 
     view(r.thing);
+    gl.uniform2f(r.thing.u.uTarget, this.#target[0], this.#target[1]);
     const things = name => {
       if (!frame[name]?.count) return;
       gl.uniform1i(r.thing.u.uLayer, S.LAYER[name]);
@@ -200,11 +227,10 @@ class Renderer {
     things('orbs'); things('picks'); things('mines'); things('barrels');
 
     if (frame.zombies?.count) {
-      const target = frame.target ?? player;
-      if (target) { this.#target[0] = target.x; this.#target[1] = target.y; }
       view(r.zombie);
+      gl.uniform1f(r.zombie.u.uMix, blend);
       gl.uniform2f(r.zombie.u.uTarget, this.#target[0], this.#target[1]);
-      gl.uniform1f(r.zombie.u.uFury, o.furyAge);
+      gl.uniform1f(r.zombie.u.uFury, frame.furyAge ?? o.furyAge);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, r.bodies);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, r.marks);
       // a horda comum primeiro; quem tem estado por cima, para o óleo nunca ficar escondido
@@ -262,6 +288,22 @@ class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, section.data, gl.STREAM_DRAW, section.offset ?? 0, section.count * layer.stride);
   }
 
+  /// A horda alterna entre dois buffers: o envio anterior fica na placa e serve para interpolar.
+  #uploadHorde(section) {
+    if (!section?.count) return;
+    const { gl } = this, layer = this.#layer('zombies'), need = section.count * layer.stride;
+    layer.now ^= 1;
+    if (need > layer.size || this.#res.fresh) {
+      // cresceu ou é outra partida: o anterior fica zerado e este quadro sai sem interpolar
+      layer.size = Math.max(layer.size, Math.ceil(need * 1.5));
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffers[layer.now ^ 1]);
+      gl.bufferData(gl.ARRAY_BUFFER, layer.size * 4, gl.STREAM_DRAW);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffers[layer.now]);
+    gl.bufferData(gl.ARRAY_BUFFER, layer.size * 4, gl.STREAM_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, section.data, section.offset ?? 0, need);
+  }
+
   /// Buffer e atributos de uma seção, montados na primeira vez que ela aparece.
   #layer(name) {
     const { layers } = this.#res;
@@ -269,14 +311,22 @@ class Renderer {
     const { gl } = this, layout = name === 'single' ? SINGLE : this.#layout[name];
     if (!layout) throw new RenderError('configuracao', `A seção "${name}" foi desenhada, mas o formato dela não foi informado em layout.`);
     const known = name === 'single' ? SINGLE_FIELDS : FIELDS[name];
-    const layer = { vao: gl.createVertexArray(), buffer: gl.createBuffer(), stride: layout.stride, missing: [] };
-    gl.bindVertexArray(layer.vao); gl.bindBuffer(gl.ARRAY_BUFFER, layer.buffer);
-    for (const [field, [slot, fallback]] of Object.entries(known)) {
-      const at = layout.fields[field];
-      if (at === undefined) { layer.missing.push(slot, fallback); continue; }
+    const horde = name === 'zombies', twice = horde ? [0, 1] : [0];
+    const buffers = twice.map(() => gl.createBuffer()), vaos = twice.map(() => gl.createVertexArray());
+    const layer = { buffers, vaos, now: 0, size: 0, buffer: buffers[0], stride: layout.stride, missing: [] };
+    const read = (slot, at) => {
       gl.enableVertexAttribArray(slot);
       gl.vertexAttribPointer(slot, 1, gl.FLOAT, false, layout.stride * 4, at * 4);
       gl.vertexAttribDivisor(slot, 1);
+    };
+    for (const [field, [slot, fallback]] of Object.entries(known)) if (layout.fields[field] === undefined) layer.missing.push(slot, fallback);
+    if (horde && layout.fields.phase === undefined) for (const slot of Object.values(WAS)) layer.missing.push(slot, -2);
+    for (const i of twice) {
+      gl.bindVertexArray(vaos[i]); gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i]);
+      for (const field in layout.fields) read(known[field][0], layout.fields[field]);
+      if (!horde || layout.fields.phase === undefined) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers[i ^ 1]);
+      for (const field in WAS) read(WAS[field], layout.fields[field]);
     }
     gl.bindVertexArray(null);
     layers.set(name, layer);
@@ -285,7 +335,7 @@ class Renderer {
 
   #run(name, section) {
     const { gl } = this, layer = this.#layer(name);
-    gl.bindVertexArray(layer.vao);
+    gl.bindVertexArray(layer.vaos[layer.now]);
     // campo que o buffer não tem vira um valor constante
     for (let i = 0; i < layer.missing.length; i += 2) gl.vertexAttrib1f(layer.missing[i], layer.missing[i + 1]);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, section.count);
@@ -345,7 +395,7 @@ class Renderer {
   #build() {
     const { gl } = this, o = this.#o;
     gl.disable(gl.BLEND);
-    const r = this.#res = { layers: new Map(), empty: gl.createVertexArray() };
+    const r = this.#res = { layers: new Map(), empty: gl.createVertexArray(), fresh: true };
     gl.bindVertexArray(r.empty);
     r.bodies = this.#bake(S.BODY_FS, 12);
     r.marks = this.#bake(S.MARK_FS, LOOKS.length);
