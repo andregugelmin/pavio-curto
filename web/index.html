@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Horda — zumbis em Blood</title>
+<title>Pavio Curto</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0d0a; overflow: hidden; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
@@ -21,15 +21,19 @@ const tela = document.getElementById('tela');
 const ctx = tela.getContext('2d');
 
 // posições do cabeçalho, as mesmas de sim.blood
-const H = { px: 0, py: 1, hp: 2, kills: 3, time: 5, nz: 7, nb: 8, np: 9, nr: 10, ng: 11, nx: 12,
-  shake: 18, over: 19, aim: 20 };
+const H = { px: 0, py: 1, hp: 2, kills: 3, time: 5, nz: 7, nb: 8, np: 9, nr: 10, ncan: 11, nx: 12, canCd: 14,
+  shake: 18, over: 19, aim: 20, xp: 21, chain: 22, mult: 23, best: 24, npud: 25 };
+// campos do zumbi, idem
+const Z = { kind: 5, state: 7, stateT: 8, age: 9, fuse: 11 };
 
 let e, wp, wl, w, L;
 let zp, zcap, zv, gp, ncell, ZS;
 const keys = new Set();
-const mouse = { x: 800, y: 450, fire: false, nade: false };
+const mouse = { x: 800, y: 450, fire: false, can: false, tapFire: false, tapCan: false };
 let view = { s: 1, ox: 0, oy: 0, dpr: 1 };
-let best = 0;
+let best = { xp: 0, chain: 0 };
+// a cadeia some do cabeçalho quando fecha; a página segura o último valor para ele apagar devagar
+let shown = { n: 0, mult: 1, t: -9, bump: -9 };
 
 const decal = document.createElement('canvas');
 let dctx;
@@ -59,7 +63,8 @@ function restart() {
   e.zb_init(wp, wl, (Math.random() * 1e6) | 0);
   views();
   L = { b0: w[34], bs: w[35], p0: w[36], ps: w[37], r0: w[38], rs: w[39],
-    g0: w[40], gs: w[41], x0: w[42], xs: w[43], W: w[44], H: w[45] };
+    c0: w[40], cs: w[41], x0: w[42], xs: w[43], W: w[44], H: w[45], pud0: w[46], puds: w[47], canCooldown: w[48], furyAge: w[49] };
+  shown = { n: 0, mult: 1, t: -9, bump: -9 };
   decal.width = L.W; decal.height = L.H;
   dctx = decal.getContext('2d');
   resize();
@@ -85,10 +90,10 @@ addEventListener('keydown', ev => {
   if (ev.code === 'Space') ev.preventDefault();
 });
 addEventListener('keyup', ev => keys.delete(ev.code));
-addEventListener('blur', () => { keys.clear(); mouse.fire = false; mouse.nade = false; });
+addEventListener('blur', () => { keys.clear(); mouse.fire = false; mouse.can = false; });
 tela.addEventListener('mousemove', toWorld);
-tela.addEventListener('mousedown', ev => { toWorld(ev); if (ev.button === 0) mouse.fire = true; if (ev.button === 2) mouse.nade = true; });
-addEventListener('mouseup', ev => { if (ev.button === 0) mouse.fire = false; if (ev.button === 2) mouse.nade = false; });
+tela.addEventListener('mousedown', ev => { toWorld(ev); if (ev.button === 0) mouse.fire = mouse.tapFire = true; if (ev.button === 2) mouse.can = mouse.tapCan = true; });
+addEventListener('mouseup', ev => { if (ev.button === 0) mouse.fire = false; if (ev.button === 2) mouse.can = false; });
 tela.addEventListener('contextmenu', ev => ev.preventDefault());
 
 function step(dt) {
@@ -96,8 +101,10 @@ function step(dt) {
   if (zcap - w[H.nz] < 1024) allocZombies(zcap * 2);
   const ax = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
   const ay = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
-  const nade = mouse.nade || keys.has('Space') ? 1 : 0;
-  e.zb_tick(wp, wl, zp, zcap * ZS, gp, ncell + zcap, ax, ay, mouse.x, mouse.y, mouse.fire ? 1 : 0, nade, dt);
+  // o toque fica guardado até o passo seguinte: um clique mais curto que um quadro não se perde
+  const fire = mouse.fire || mouse.tapFire, can = mouse.can || mouse.tapCan;
+  mouse.tapFire = mouse.tapCan = false;
+  e.zb_tick(wp, wl, zp, zcap * ZS, gp, ncell + zcap, ax, ay, mouse.x, mouse.y, fire ? 1 : 0, can ? 1 : 0, dt);
   views();
 }
 
@@ -121,17 +128,39 @@ function stampDecals() {
 }
 
 // um desenho pronto por tipo de zumbi: carimbar imagem é bem mais rápido que traçar milhares de círculos
-function sprite(r, fill, stroke) {
+function sprite(r, fill, stroke, look) {
   const c = document.createElement('canvas');
   c.width = c.height = (r + 2) * 4;
   const x = c.getContext('2d');
   x.scale(2, 2);
   x.beginPath(); x.arc(r + 2, r + 2, r, 0, 6.2832);
   x.fillStyle = fill; x.fill();
-  x.strokeStyle = stroke; x.lineWidth = 1.5; x.stroke();
+  x.strokeStyle = stroke; x.lineWidth = look ? 2 : 1.5; x.stroke();
+  if (look === 'oleo') {
+    // reflexo de líquido: a marca do encharcado não depende só da cor
+    x.beginPath(); x.ellipse(r + 2 - r * 0.3, r + 2 - r * 0.38, r * 0.42, r * 0.2, -0.7, 0, 6.2832);
+    x.fillStyle = '#ffffff'; x.fill();
+  } else if (look === 'furia') {
+    // olhos acesos
+    x.fillStyle = '#ffe14d';
+    x.fillRect(r + 2 - r * 0.5, r + 2 - 1.5, 2.5, 2.5); x.fillRect(r + 2 + r * 0.5 - 2.5, r + 2 - 1.5, 2.5, 2.5);
+  }
   return { img: c, half: r + 2, size: (r + 2) * 2 };
 }
 const sprites = [sprite(8, '#6f9a4a', '#33491f'), sprite(6, '#c9c25a', '#5e5a1e'), sprite(13, '#4c6b46', '#1f2d1c')];
+const radii = [8, 6, 13];
+const furySprites = radii.map(r => sprite(r, '#a8323a', '#ff7a5c', 'furia'));
+const oilSprites = radii.map(r => sprite(r, '#08080c', '#c9b8ff', 'oleo'));
+const oilFurySprites = radii.map(r => sprite(r, '#08080c', '#ff5a4a', 'oleo'));
+const litSprites = radii.map(r => sprite(r + 2, '#fff3c0', '#ff9a1f'));
+
+/// Aceso ganha de encharcado, que ganha de enfurecido: aparece primeiro o que importa para detonar.
+function zombieSprite(o) {
+  const k = zv[o + Z.kind], fury = zv[o + Z.age] > L.furyAge;
+  if (zv[o + Z.fuse] > 0) return litSprites[k];
+  if (zv[o + Z.state] === 1) return (fury ? oilFurySprites : oilSprites)[k];
+  return (fury ? furySprites : sprites)[k];
+}
 
 function draw(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -152,6 +181,18 @@ function draw(t) {
   ctx.stroke();
   ctx.drawImage(decal, 0, 0);
 
+  // poças de óleo: encolhem no último segundo e meio
+  for (let i = 0, n = w[H.npud]; i < n; i++) {
+    const o = L.pud0 + i * L.puds, x = w[o], y = w[o + 1], f = Math.min(1, w[o + 2] / 1.5), r = w[o + 3];
+    ctx.globalAlpha = 0.35 + 0.65 * f;
+    ctx.fillStyle = '#0a0a10'; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    ctx.strokeStyle = '#6f5fa8'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(160,140,230,0.35)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.arc(x, y, r * 0.72, 3.5, 4.7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r * 0.45, 0.4, 1.4); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
   // barris: piscam quando o pavio está aceso
   for (let i = 0, n = w[H.nr]; i < n; i++) {
     const o = L.r0 + i * L.rs;
@@ -164,7 +205,7 @@ function draw(t) {
 
   // zumbis
   for (let i = 0, n = w[H.nz]; i < n; i++) {
-    const o = i * ZS, s = sprites[zv[o + 5]];
+    const o = i * ZS, s = zombieSprite(o);
     ctx.drawImage(s.img, zv[o] - s.half, zv[o + 1] - s.half, s.size, s.size);
   }
 
@@ -180,11 +221,13 @@ function draw(t) {
     ctx.lineCap = 'butt';
   }
 
-  // granadas
-  ctx.fillStyle = '#1d1d1d';
-  for (let i = 0, n = w[H.ng]; i < n; i++) {
-    const o = L.g0 + i * L.gs;
-    ctx.beginPath(); ctx.arc(w[o], w[o + 1], 5, 0, 6.2832); ctx.fill();
+  // galões no ar, girando
+  for (let i = 0, n = w[H.ncan]; i < n; i++) {
+    const o = L.c0 + i * L.cs;
+    ctx.save(); ctx.translate(w[o], w[o + 1]); ctx.rotate(t * 12);
+    ctx.fillStyle = '#15151c'; ctx.fillRect(-6, -8, 12, 16);
+    ctx.strokeStyle = '#c9b8ff'; ctx.lineWidth = 2; ctx.strokeRect(-6, -8, 12, 16);
+    ctx.restore();
   }
 
   // jogador
@@ -208,6 +251,9 @@ function draw(t) {
     }
   }
   ctx.globalCompositeOperation = 'lighter';
+  // numa cadeia grande as luzes se somam até virar um borrão branco: cada uma brilha menos quando há muitas
+  const dim = Math.max(0.12, Math.min(1, 10 / (w[H.nx] || 1)));
+  ctx.globalAlpha = Math.max(0.3, dim);
   for (let i = 0, n = w[H.np]; i < n; i++) {
     const o = L.p0 + i * L.ps, k = w[o + 6];
     if (k === 1) {
@@ -218,6 +264,7 @@ function draw(t) {
     } else if (k === 3) { ctx.fillStyle = '#fff3c4'; ctx.fillRect(w[o] - 1, w[o + 1] - 1, 2, 2); }
   }
   // clarão e onda de choque
+  ctx.globalAlpha = dim;
   for (let i = 0, n = w[H.nx]; i < n; i++) {
     const o = L.x0 + i * L.xs, f = w[o + 2] / 0.4, r = w[o + 3];
     ctx.fillStyle = `rgba(255,220,150,${0.5 * (1 - f) ** 3})`;
@@ -225,17 +272,43 @@ function draw(t) {
     ctx.strokeStyle = `rgba(255,255,255,${0.6 * (1 - f)})`; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(w[o], w[o + 1], r * (0.3 + f * 0.9), 0, 6.2832); ctx.stroke();
   }
+  ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
 
-  hud();
+  hud(t);
 }
 
 function clock(s) {
   return `${(s / 60) | 0}:${String((s % 60) | 0).padStart(2, '0')}`;
 }
 
-function hud() {
+const tierColors = { 1: '#eef0e8', 1.5: '#ffe08a', 2: '#ffc04d', 3: '#ff9a1f', 4: '#ff6a2b', 5: '#ff3d3d' };
+const num = n => String(n).replace('.', ',');
+
+function chainCounter(t) {
+  const n = w[H.chain];
+  if (n > 0) {
+    if (n !== shown.n) shown.bump = t;
+    shown = { ...shown, n, mult: w[H.mult], t };
+  }
+  const age = t - shown.t;
+  // um ou dois abates soltos não são uma cadeia
+  if (shown.n < 3 || age > 0.8) return;
+  const pop = 1 + 0.18 * Math.max(0, 1 - (t - shown.bump) / 0.12);
+  const size = (44 + 16 * shown.mult) * pop;
+  ctx.globalAlpha = 1 - Math.max(0, age) / 0.8;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = tierColors[shown.mult]; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.lineWidth = 8; ctx.lineJoin = 'round';
+  ctx.font = `800 ${size}px system-ui, sans-serif`;
+  ctx.strokeText(shown.n, L.W / 2, 100); ctx.fillText(shown.n, L.W / 2, 100);
+  ctx.font = '700 24px system-ui, sans-serif'; ctx.lineWidth = 5;
+  const label = shown.mult > 1 ? `em cadeia · XP ×${num(shown.mult)}` : 'em cadeia';
+  ctx.strokeText(label, L.W / 2, 172); ctx.fillText(label, L.W / 2, 172);
+  ctx.globalAlpha = 1; ctx.textBaseline = 'top';
+}
+
+function hud(t) {
   ctx.setTransform(view.s, 0, 0, view.s, view.ox, view.oy);
   ctx.font = '600 20px system-ui, sans-serif'; ctx.textBaseline = 'top';
   ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(16, 16, 224, 22);
@@ -243,20 +316,32 @@ function hud() {
   ctx.fillStyle = '#eef0e8';
   ctx.textAlign = 'left';
   ctx.fillText(`Tempo ${clock(w[H.time])}`, 16, 46);
+  // recarga do galão: a barra enche até ficar pronta
+  const ready = 1 - w[H.canCd] / L.canCooldown;
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(16, 76, 224, 22);
+  ctx.fillStyle = ready >= 1 ? '#8f7be0' : '#4b4470'; ctx.fillRect(18, 78, 220 * ready, 18);
+  ctx.font = '600 14px system-ui, sans-serif'; ctx.fillStyle = '#eef0e8';
+  ctx.fillText(ready >= 1 ? 'Galão de óleo pronto' : `Galão de óleo ${num(w[H.canCd].toFixed(1))} s`, 26, 80);
   ctx.textAlign = 'right';
-  ctx.fillText(`${w[H.kills]} abates`, L.W - 16, 16);
-  ctx.fillText(`${w[H.nz]} zumbis`, L.W - 16, 42);
+  ctx.font = '700 30px system-ui, sans-serif';
+  ctx.fillText(`${Math.floor(w[H.xp])} XP`, L.W - 16, 14);
+  ctx.font = '600 20px system-ui, sans-serif';
+  ctx.fillText(`maior cadeia ${w[H.best]}`, L.W - 16, 50);
+  ctx.fillText(`${w[H.kills]} abates`, L.W - 16, 76);
+  ctx.fillText(`${w[H.nz]} zumbis`, L.W - 16, 102);
+  chainCounter(t);
   ctx.textAlign = 'center';
   ctx.font = '14px system-ui, sans-serif'; ctx.fillStyle = 'rgba(238,240,232,0.6)';
-  ctx.fillText('WASD move · botão esquerdo dispara mísseis · botão direito ou espaço lança granada · atire nos barris', L.W / 2, L.H - 26);
+  ctx.fillText('WASD move · botão direito joga óleo · deixe a horda encharcar · botão esquerdo dispara o míssil que detona tudo · cadeias maiores valem mais XP', L.W / 2, L.H - 26);
   if (w[H.over]) {
-    best = Math.max(best, w[H.kills]);
+    best = { xp: Math.max(best.xp, Math.floor(w[H.xp])), chain: Math.max(best.chain, w[H.best]) };
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, L.W, L.H);
     ctx.fillStyle = '#eef0e8'; ctx.font = '700 64px system-ui, sans-serif';
     ctx.fillText('Você virou comida', L.W / 2, L.H / 2 - 90);
     ctx.font = '600 24px system-ui, sans-serif';
-    ctx.fillText(`${w[H.kills]} abates · recorde ${best}`, L.W / 2, L.H / 2);
-    ctx.fillText('Aperte R para tentar de novo', L.W / 2, L.H / 2 + 44);
+    ctx.fillText(`${Math.floor(w[H.xp])} XP · ${w[H.kills]} abates · maior cadeia ${w[H.best]}`, L.W / 2, L.H / 2 - 6);
+    ctx.fillText(`Recorde: ${best.xp} XP · cadeia de ${best.chain}`, L.W / 2, L.H / 2 + 28);
+    ctx.fillText('Aperte R para tentar de novo', L.W / 2, L.H / 2 + 74);
   }
 }
 

@@ -17,7 +17,7 @@ Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1
 | checar tipos e ownership | `blood check` |
 | testar | `blood test` |
 | compilar para o navegador | `blood build zumbis --target wasm32-unknown-unknown --emit cdylib -o web\zumbis.wasm` |
-| simular sem navegador | `node web/smoke.mjs` |
+| robô de equilíbrio e horda, sem navegador | `node web/smoke.mjs` (só o robô: `--so-robo`; evolução no tempo: `--linha`) |
 | servir a página | `node web/server.mjs` (porta 5173; pode já estar no ar) |
 
 ## Referência de Blood
@@ -38,6 +38,10 @@ O código existente (`sim.blood`, `web.blood`, `sim_tests.blood`) é o melhor ex
 - **Uma instrução por linha**, sem `let mut`, sem `as`: use `x.to_u64()`, `x.to_f32()`.
 - **Literais de ponto flutuante** pegam o tipo do outro operando; anote um lado quando não houver.
 - **`@export`** exige `ffi: Ffi { symbols: ["zb_*"] }` em `package.blood`; fatias viram ponteiro e comprimento em elementos.
+- **Ler `w[i]` como argumento na mesma chamada que passa `mut w`** dá `live_view` ("cannot mutate or move `w` while a view of it is still live"). Leia para um `let` antes: `let px = w[H_PX]`.
+- **`explode` acha os zumbis pela grade.** Fora do `tick`, chame `build_grid` antes, como faz `boom` nos testes. Dentro do `tick` a grade é refeita depois que a horda anda; `reap` muda os índices, então nada pode usar a grade depois dele.
+- **A fila de reações é o campo de pavio do próprio zumbi** (`Z_FUSE`), sem capacidade fixa. Quem está com o pavio aceso não sai do mundo nem com vida zero, até estourar.
+- **A página e `web/smoke.mjs` repetem as posições do cabeçalho e dos campos do zumbi** (`H` e `Z`). Mudou em `sim.blood`, mude nos dois.
 - **O buffer de zumbis não tem teto:** a página dobra `z` e `g` quando falta espaço. Não reintroduza capacidade fixa de zumbis.
 - **O painel de navegador do app roda poucos quadros por segundo quando está oculto.** Para conferir visual, use `jogo.avancar(n)` no console da página, que simula `n` quadros e desenha.
 

@@ -19,8 +19,8 @@ pub fn zb_init(mut w: [f32], seed: u32) {
 }
 
 @export("zb_tick")
-pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, fire: u32, nade: u32, dt: f32) {
+pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, fire: u32, can: u32, dt: f32) {
     if w.len() < WORLD_LEN { return }
-    let input = Input { ax, ay, mx, my, fire: fire != 0, nade: nade != 0 }
+    let input = Input { ax, ay, mx, my, fire: fire != 0, can: can != 0 }
     tick(mut w, mut z, mut g, input, dt)
 }

@@ -70,7 +70,7 @@ Cada zumbi tem no máximo um estado por vez. Um estado novo reage com o anterior
 
 | Combinação | Nome | Resultado |
 |---|---|---|
-| Óleo + fogo ou explosão | Deflagração | o zumbi explode (raio 45, dano 120) e passa a reação aos encharcados no raio |
+| Óleo + fogo ou explosão | Deflagração | o zumbi explode (raio 55, dano 120) e passa a reação aos encharcados no raio |
 | Óleo + choque | Curto-circuito | o choque percorre todos os encharcados encostados e os atordoa por 2 s |
 | Óleo + gelo | Piche | fica 50% mais lento por 8 s e continua valendo como encharcado |
 | Fogo + gelo | Vapor | anula os dois e cria uma nuvem; zumbis dentro dela perdem o alvo por 3 s |
@@ -121,7 +121,7 @@ Você carrega **1 detonador, 1 preparador, 3 automáticas e 4 passivas**. Cada i
 
 | Arma | Como funciona | Aplica |
 |---|---|---|
-| Galão de óleo | poça de raio 90 que encharca quem passa, dura 10 s | óleo |
+| Galão de óleo | poça de raio 110 que encharca quem passa, dura 10 s | óleo |
 | Granada criogênica | congela no raio 80 | gelo |
 | Barril | planta um barril explosivo no cursor | explosão sob demanda |
 | Carga de demolição | gruda no chão; explode grande (raio 200) ao receber fogo ou explosão | explosão |
@@ -319,3 +319,13 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 
 - 0.1 — primeira versão.
 - 0.2 — decisões em aberto fechadas; critério do marco 0 passa a ser medido por robô.
+- 0.3 — marco 0 implementado e medido (`node web/smoke.mjs`, 5 sementes, 3 minutos cada):
+  - **Resultado:** preparar e detonar rende 4636 XP/min, contra 2107 de só atirar no mais próximo (2,20×) e 2303 de atirar no maior aglomerado sem óleo (2,01×). Ninguém morreu em nenhuma das três. O conceito segue.
+  - **De onde vem o ganho:** os abates são quase iguais (5098 contra 4649). A diferença vem do multiplicador de cadeia, então as faixas dele são o ajuste mais sensível do jogo.
+  - **Raio da poça:** 90 → 110. **Raio da deflagração:** 45 → 55. Com os números originais o ganho ficava entre 1,7× e 2,1×, conforme o robô se arriscava mais ou menos.
+  - Recarga do galão (3 s), duração da poça (10 s), óleo (12 s), dano da deflagração (120), tabela do multiplicador e fúria ficaram como estavam.
+  - **Empurrão das explosões** passa a crescer com a área: o da deflagração é bem menor que o do míssil. Com o empurrão antigo a onda soprava os vizinhos para fora do alcance e morria no meio.
+  - **O multiplicador vale para a cadeia inteira:** ao passar de faixa, os abates anteriores da mesma cadeia são corrigidos na hora. Uma cadeia de 60 vale 180 de XP.
+  - **Origem da cadeia:** cada míssil é uma origem. Barris acesos por ele somam na mesma cadeia. Dois mísseis são duas cadeias, então metralhar a horda encharcada divide a recompensa.
+  - **A deflagração fere, não mata de graça:** o zumbi que estoura leva os 120 de dano, e o de muita vida pode sobreviver, sem o óleo.
+  - **Risco baixo demais:** os robôs, que desviam bem, terminam com vida cheia, e só atirar quase não fere. O marco 1 precisa de pressão maior.
