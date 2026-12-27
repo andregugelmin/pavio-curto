@@ -1,0 +1,197 @@
+namespace zumbis
+
+// Tabelas do jogo: armas, passivas, inimigos, curva de nível. Ajuste de equilíbrio se faz aqui.
+
+pub const ITEM_MISSILE: u64 = 0
+pub const ITEM_CAN: u64 = 1
+pub const ITEM_BARREL: u64 = 2
+pub const ITEM_MINES: u64 = 3
+pub const ITEM_DRONE: u64 = 4
+pub const ITEM_TRAIL: u64 = 5
+pub const ITEM_POWDER: u64 = 6
+pub const ITEM_FUSE: u64 = 7
+pub const ITEM_MIX: u64 = 8
+pub const ITEM_MAGNET: u64 = 9
+pub const ITEM_BOOTS: u64 = 10
+pub const ITEM_VEST: u64 = 11
+pub const N_ITEMS: u64 = 12
+// não é item: a carta que cura
+pub const CARD_HEAL_ID: u64 = 12
+pub const MAX_LEVEL: u64 = 5
+
+// tipo da carta
+pub const CARD_NEW: f32 = 0.0
+pub const CARD_UPGRADE: f32 = 1.0
+pub const CARD_SWAP: f32 = 2.0
+pub const CARD_HEAL: f32 = 3.0
+
+// categorias: 0 detonador, 1 preparador, 2 automática, 3 passiva
+pub const N_CATEGORIES: u64 = 4
+const CATEGORY_SLOTS: [u64; 4] = [1, 1, 3, 4]
+const ITEM_CATEGORY: [u64; 12] = [0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3]
+
+/// Três números por nível, cinco níveis por item. O significado das colunas:
+const ITEM_STATS: [f32; 180] = [
+    // Lança-mísseis: raio, dano, recarga
+    70.0, 200.0, 0.55,
+    76.0, 220.0, 0.51,
+    82.0, 240.0, 0.47,
+    88.0, 260.0, 0.43,
+    95.0, 280.0, 0.39,
+    // Galão de óleo: raio da poça, recarga, duração da poça
+    110.0, 3.0, 10.0,
+    120.0, 2.8, 10.0,
+    130.0, 2.6, 11.0,
+    140.0, 2.4, 11.0,
+    155.0, 2.1, 12.0,
+    // Barril: raio, dano, recarga
+    130.0, 320.0, 2.6,
+    140.0, 340.0, 2.3,
+    150.0, 360.0, 2.0,
+    160.0, 380.0, 1.7,
+    175.0, 420.0, 1.4,
+    // Minas: raio, dano, intervalo
+    60.0, 200.0, 2.0,
+    66.0, 220.0, 1.75,
+    72.0, 240.0, 1.5,
+    78.0, 260.0, 1.25,
+    86.0, 300.0, 1.0,
+    // Drone: raio, dano, intervalo
+    80.0, 220.0, 4.0,
+    88.0, 240.0, 3.6,
+    96.0, 260.0, 3.2,
+    104.0, 280.0, 2.8,
+    115.0, 320.0, 2.3,
+    // Rastro de óleo: raio, duração, distância entre poças
+    24.0, 4.0, 30.0,
+    29.0, 5.0, 30.0,
+    34.0, 6.0, 30.0,
+    40.0, 7.0, 30.0,
+    48.0, 8.0, 30.0,
+    // Pólvora: acréscimo no raio das explosões
+    0.10, 0.0, 0.0,
+    0.20, 0.0, 0.0,
+    0.30, 0.0, 0.0,
+    0.40, 0.0, 0.0,
+    0.50, 0.0, 0.0,
+    // Pavio rápido: desconto nas recargas
+    0.08, 0.0, 0.0,
+    0.16, 0.0, 0.0,
+    0.24, 0.0, 0.0,
+    0.32, 0.0, 0.0,
+    0.40, 0.0, 0.0,
+    // Mistura instável: chance de um zumbi seco deflagrar
+    0.04, 0.0, 0.0,
+    0.08, 0.0, 0.0,
+    0.12, 0.0, 0.0,
+    0.16, 0.0, 0.0,
+    0.20, 0.0, 0.0,
+    // Ímã: acréscimo no alcance de coleta
+    0.20, 0.0, 0.0,
+    0.40, 0.0, 0.0,
+    0.60, 0.0, 0.0,
+    0.80, 0.0, 0.0,
+    1.00, 0.0, 0.0,
+    // Botas: acréscimo de velocidade
+    0.06, 0.0, 0.0,
+    0.12, 0.0, 0.0,
+    0.18, 0.0, 0.0,
+    0.24, 0.0, 0.0,
+    0.30, 0.0, 0.0,
+    // Colete: vida máxima a mais
+    15.0, 0.0, 0.0,
+    30.0, 0.0, 0.0,
+    45.0, 0.0, 0.0,
+    60.0, 0.0, 0.0,
+    75.0, 0.0, 0.0,
+]
+
+/// Coluna `k` da tabela para um item em um nível; nível 0 vale zero.
+pub fn item_stat(id: u64, level: u64, k: u64) -> f32 {
+    if id >= N_ITEMS || level == 0 || level > MAX_LEVEL || k > 2 { return 0.0 }
+    ITEM_STATS[id * 15 + (level - 1) * 3 + k]
+}
+
+pub fn item_category(id: u64) -> u64 { ITEM_CATEGORY[id] }
+
+pub fn category_slots(category: u64) -> u64 { CATEGORY_SLOTS[category] }
+
+/// Itens que aplicam estado (neste marco, só óleo).
+pub fn applies_state(id: u64) -> bool { id == ITEM_CAN || id == ITEM_TRAIL }
+
+priv fn level_of(w: [f32], id: u64) -> u64 { w[H_ITEMS + id].to_u64() }
+
+/// Coluna `k` do item no nível que o jogador tem agora.
+priv fn stat(w: [f32], id: u64, k: u64) -> f32 { item_stat(id, level_of(w, id), k) }
+
+priv fn blast_scale(w: [f32]) -> f32 { 1.0 + stat(w, ITEM_POWDER, 0) }
+
+priv fn cooldown_scale(w: [f32]) -> f32 { 1.0 - stat(w, ITEM_FUSE, 0) }
+
+pub const KIND_WALKER: f32 = 0.0
+pub const KIND_RUNNER: f32 = 1.0
+pub const KIND_BLOATED: f32 = 2.0
+pub const KIND_SPITTER: f32 = 3.0
+pub const N_KINDS: u64 = 4
+
+/// Por inimigo: vida, velocidade mínima, variação da velocidade, raio, entra aos (s), fração da horda.
+const ENEMIES: [f32; 24] = [
+    70.0, 42.0, 22.0, 8.0, 0.0, 1.0,
+    40.0, 112.0, 34.0, 6.0, 0.0, 0.14,
+    60.0, 36.0, 12.0, 12.0, 120.0, 0.07,
+    60.0, 50.0, 14.0, 9.0, 180.0, 0.05,
+]
+
+pub fn enemy_stat(kind: u64, k: u64) -> f32 { ENEMIES[kind * 6 + k] }
+
+pub const SPITTER_RANGE: f32 = 300.0
+pub const SPIT_INTERVAL: f32 = 3.0
+pub const SPIT_SPEED: f32 = 150.0
+pub const SPIT_DAMAGE: f32 = 8.0
+pub const MAX_SPITTERS: f32 = 14.0
+pub const BLOATED_RADIUS: f32 = 60.0
+pub const BLOATED_HURT: f32 = 22.0
+pub const FURY_AGE: f32 = 40.0
+pub const FURY_SPEED: f32 = 1.6
+
+/// Quantos zumbis nascem por segundo depois de `t` segundos de jogo.
+pub fn spawn_rate(t: f32) -> f32 { 8.0 + 0.3 * t }
+
+/// Quanto a vida de quem nasce aos `t` segundos é maior que a da tabela. É o que faz míssil solto
+/// perder força com o tempo; a deflagração não perde, porque cada um leva o dano de vários vizinhos.
+pub fn horde_toughness(t: f32) -> f32 { 1.0 + t / 45.0 }
+
+/// Dano por segundo de cada zumbi encostado, que cresce com a partida.
+pub fn contact_damage(t: f32) -> f32 { 2.5 * (1.0 + t / 30.0) }
+
+// no máximo este tanto de zumbis encostados ferem ao mesmo tempo
+pub const CONTACT_CAP: f32 = 4.0
+
+/// XP que falta para sair do nível `level`.
+pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 5.5 * level * level * std.f32.sqrt(level)) }
+
+pub const PLAYER_SPEED: f32 = 190.0
+pub const PLAYER_HP: f32 = 100.0
+pub const OIL_SLOW: f32 = 0.7
+pub const PICKUP_RADIUS: f32 = 120.0
+pub const KIT_HEAL: f32 = 25.0
+pub const CARD_HEAL_HP: f32 = 30.0
+// chance por abate, e o intervalo mínimo entre dois itens iguais
+pub const KIT_CHANCE: f32 = 0.012
+pub const KIT_GAP: f32 = 12.0
+pub const MAGNET_CHANCE: f32 = 0.004
+pub const MAGNET_GAP: f32 = 35.0
+
+pub const BAIT_TIME: f32 = 4.0
+pub const BAIT_COOLDOWN: f32 = 8.0
+pub const BAIT_RADIUS: f32 = 320.0
+pub const BAIT_RANGE: f32 = 450.0
+// o zumbi atraído anda mais rápido, senão a isca não junta ninguém em 4 s
+pub const BAIT_PULL: f32 = 1.8
+
+pub const OIL_TIME: f32 = 12.0
+pub const DEFLAG_RADIUS: f32 = 55.0
+pub const DEFLAG_DAMAGE: f32 = 120.0
+pub const BARREL_RADIUS: f32 = 130.0
+pub const BARREL_DAMAGE: f32 = 320.0
+pub const BARREL_HURT: f32 = 30.0

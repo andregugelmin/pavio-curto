@@ -5,7 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize } from 'node:path';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const types = { '.html': 'text/html; charset=utf-8', '.wasm': 'application/wasm', '.mjs': 'text/javascript' };
+const types = {
+  '.html': 'text/html; charset=utf-8', '.wasm': 'application/wasm', '.mjs': 'text/javascript',
+  '.js': 'text/javascript', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml',
+};
 const port = 5173;
 
 createServer(async (req, res) => {

@@ -1,0 +1,177 @@
+// As receitas dos sons. Cada evento descreve um grupo de vozes, o intervalo mínimo entre dois
+// sons iguais (`gap`; o que chega antes é somado ao próximo) e como ele é feito.
+// `flat: true` = sem lugar no mapa (interface e avisos). `make(v, o)`: v.osc e v.noise somam camadas;
+// `o.count` é quantos eventos foram juntados, e o resto vem de quem chamou.
+//
+// Regra do projeto: notas que sobem em escada, entre 220 e 660 Hz, são exclusivas da cadeia.
+// Estouros ficam abaixo de 200 Hz e acima de 1500 Hz para deixar esse meio livre.
+
+const many = n => Math.min(1, Math.log2(n) / 6);   // 1 evento = 0; 64 ou mais = 1
+
+function blast(v, radius, n) {
+  const s = Math.min(3, Math.max(0.4, radius / 75)), loud = Math.min(1.35, s ** 0.5) * (1 + 0.3 * many(n));
+  v.noise({ type: 'lowpass', f: 2600 / s ** 0.5, to: 70, d: 0.2 + 0.28 * s ** 0.8, g: 0.75 * loud });
+  v.osc({ f: 150 / s ** 0.4, to: 34, d: 0.18 + 0.24 * s ** 0.8, g: 0.8 * loud });
+  v.noise({ type: 'highpass', f: 2200, a: 0.001, d: 0.05, g: 0.3 * loud });
+}
+
+export const EVENTS = {
+  // ---- detonar e preparar ----
+  missile: { label: 'Disparo de míssil', group: 'small', gap: 0.05, make(v) {
+    v.noise({ f: 700, to: 2600, q: 1.2, a: 0.012, d: 0.2, g: 0.45 });
+    v.osc({ f: 190, to: 62, d: 0.12, g: 0.4 });
+  } },
+  explosion: { label: 'Explosão', group: 'boom', gap: 0.04, make(v, { radius = 75, count }) { blast(v, radius, count); } },
+  throw: { label: 'Arremesso do galão', group: 'small', gap: 0.08, make(v) {
+    v.noise({ f: 420, to: 1100, q: 1.5, a: 0.05, d: 0.16, g: 0.3 });
+    v.osc({ f: 170, to: 260, at: 0.03, d: 0.08, g: 0.22 });
+    v.osc({ f: 150, to: 230, at: 0.13, d: 0.09, g: 0.18 });
+  } },
+  oilPool: { label: 'Poça de óleo se formando', group: 'small', gap: 0.1, make(v) {
+    v.noise({ type: 'lowpass', f: 1400, to: 180, a: 0.006, d: 0.28, g: 0.5 });
+    for (let i = 0; i < 4; i++) {
+      const f = 110 + v.rnd() * 70;
+      v.osc({ f, to: f * 1.7, at: 0.07 + i * 0.075 + v.rnd() * 0.03, a: 0.01, d: 0.07, g: 0.2 });
+    }
+  } },
+  pop: { label: 'Estouro de deflagração', group: 'pops', gap: 0.045, make(v, { count }) {
+    const k = many(count), f = 1900 + v.rnd() * 1400;
+    v.noise({ type: 'lowpass', f: 420, to: 80, a: 0.002, d: 0.08 + 0.14 * k, g: 0.4 + 0.35 * k });
+    v.osc({ f: 130 - 30 * k, to: 42, d: 0.07 + 0.13 * k, g: 0.35 + 0.35 * k });
+    v.noise({ f, q: 1.4, a: 0.001, d: 0.035 + 0.045 * k, g: 0.3 + 0.2 * k });
+  } },
+  barrelFuse: { label: 'Barril com pavio aceso', group: 'small', gap: 0.12, make(v, { duration = 1 }) {
+    const d = Math.min(4, Math.max(0.15, duration));
+    v.noise({ type: 'highpass', f: 2600, to: 5200, a: 0.02, hold: d - 0.08, d: 0.06, sweep: d, g: 0.16, am: { rate: 27, depth: 0.8 } });
+    v.osc({ type: 'square', f: 1500, to: 2300, a: 0.02, hold: d - 0.08, d: 0.06, sweep: d, g: 0.025, am: { rate: 13, depth: 1 } });
+  } },
+  mineArm: { label: 'Mina armando', group: 'small', gap: 0.08, level: 0.8, make(v) {
+    v.osc({ type: 'square', f: 1250, lp: 3000, d: 0.035, g: 0.13 });
+    v.osc({ type: 'square', f: 1250, lp: 3000, at: 0.09, d: 0.05, g: 0.13 });
+  } },
+  mineBlast: { label: 'Mina estourando', group: 'boom', gap: 0.05, make(v, { radius = 60, count }) {
+    blast(v, radius, count);
+    v.osc({ type: 'triangle', f: 1730, to: 1500, a: 0.001, d: 0.16, g: 0.12 });
+    v.osc({ f: 2480, a: 0.001, d: 0.1, g: 0.08 });
+  } },
+  droneDrop: { label: 'Drone soltando bomba', group: 'small', gap: 0.1, make(v) {
+    v.osc({ f: 2100, to: 900, a: 0.02, d: 0.38, g: 0.13, vib: { rate: 22, depth: 25 } });
+    v.osc({ type: 'square', f: 95, lp: 700, d: 0.05, g: 0.2 });
+  } },
+  decoy: { label: 'Isca', group: 'alert', gap: 0.2, make(v) {
+    v.osc({ type: 'square', f: 880, lp: 2600, a: 0.02, hold: 0.55, d: 0.2, g: 0.13, vib: { rate: 7, depth: 190 } });
+    v.noise({ f: 1500, q: 2, a: 0.01, d: 0.12, g: 0.15 });
+  } },
+
+  // ---- jogador e coleta ----
+  xp: { label: 'Coleta de XP', group: 'small', gap: 0.045, flat: true, make(v, { size = 1, count }) {
+    // altura quase fixa de propósito: o que sobe de tom é só a cadeia
+    const f = (size >= 3 ? 1319 : size >= 2 ? 1568 : 1760) * (0.985 + v.rnd() * 0.03), k = many(count);
+    v.osc({ type: 'triangle', f, a: 0.002, d: 0.06 + 0.02 * size, g: 0.07 + 0.02 * size + 0.05 * k });
+    v.osc({ f: f * 2, a: 0.002, d: 0.04, g: 0.03 });
+  } },
+  medkit: { label: 'Kit médico', group: 'alert', gap: 0.1, flat: true, make(v) {
+    v.osc({ type: 'triangle', f: 698, a: 0.015, d: 0.28, g: 0.2 });
+    v.osc({ type: 'triangle', f: 1047, at: 0.12, a: 0.015, d: 0.4, g: 0.2 });
+    v.osc({ f: 349, a: 0.03, d: 0.5, g: 0.16 });
+  } },
+  magnet: { label: 'Ímã', group: 'alert', gap: 0.2, flat: true, make(v) {
+    v.noise({ f: 300, to: 4200, q: 4, a: 0.25, d: 0.45, sweep: 0.6, g: 0.55 });
+    v.osc({ type: 'sawtooth', f: 90, to: 180, lp: 900, a: 0.2, d: 0.5, g: 0.2, am: { rate: 18, depth: 0.7 } });
+  } },
+  hurt: { label: 'Jogador ferido', group: 'alert', gap: 0.18, flat: true, make(v, { strength = 0.5 }) {
+    const k = 0.6 + 0.6 * Math.min(1, Math.max(0, strength));
+    v.osc({ type: 'sawtooth', f: 165, to: 70, lp: 900, a: 0.002, d: 0.2, g: 0.42 * k });
+    v.noise({ f: 900, to: 300, q: 0.8, a: 0.001, d: 0.1, g: 0.4 * k });
+  } },
+  death: { label: 'Morte', group: 'alert', gap: 1, flat: true, make(v) {
+    v.osc({ type: 'sawtooth', f: 220, to: 41, lp: 700, a: 0.01, hold: 0.2, d: 1.5, g: 0.45 });
+    v.osc({ type: 'sawtooth', f: 262, to: 48, lp: 700, a: 0.01, hold: 0.2, d: 1.5, g: 0.3 });
+    v.noise({ type: 'lowpass', f: 1500, to: 60, a: 0.005, d: 1.3, g: 0.5 });
+  } },
+  levelUp: { label: 'Subida de nível', group: 'alert', gap: 0.3, flat: true, make(v) {
+    // dois acordes de metal, Fá e Sol: outro timbre e outro gesto que não o da cadeia
+    for (const f of [349, 440, 523]) v.osc({ type: 'sawtooth', f, lp: 1800, a: 0.02, d: 0.2, g: 0.13 });
+    for (const f of [392, 494, 587, 784]) v.osc({ type: 'sawtooth', f, lp: 2600, at: 0.15, a: 0.02, hold: 0.12, d: 0.5, g: 0.13 });
+  } },
+
+  // ---- interface ----
+  cardHover: { label: 'Passar o mouse numa carta', group: 'ui', gap: 0.04, flat: true, make(v) {
+    v.osc({ type: 'triangle', f: 990, a: 0.002, d: 0.035, g: 0.12 });
+  } },
+  cardPick: { label: 'Escolher uma carta', group: 'ui', gap: 0.05, flat: true, make(v) {
+    v.noise({ f: 2400, q: 1, a: 0.001, d: 0.03, g: 0.3 });
+    v.osc({ type: 'triangle', f: 587, a: 0.003, d: 0.12, g: 0.25 });
+    v.osc({ type: 'triangle', f: 880, at: 0.06, a: 0.003, d: 0.25, g: 0.25 });
+  } },
+
+  // ---- ameaças ----
+  enraged: { label: 'Zumbi enfurecido', group: 'small', gap: 0.3, make(v, { count }) {
+    const f = 95 + v.rnd() * 30, k = many(count);
+    v.osc({ type: 'sawtooth', f, to: f * 1.5, lp: 650, a: 0.05, d: 0.35, g: 0.3 + 0.15 * k, am: { rate: 31, depth: 0.8 } });
+    v.noise({ f: 750, to: 1300, q: 3, a: 0.05, d: 0.3, g: 0.35 + 0.15 * k, am: { rate: 31, depth: 0.6 } });
+  } },
+  eliteWarning: { label: 'Aviso de elite', group: 'alert', gap: 1, flat: true, make(v) {
+    for (const at of [0, 0.32]) {
+      v.osc({ type: 'sawtooth', f: 294, lp: 1300, at, a: 0.02, hold: 0.13, d: 0.12, g: 0.24 });
+      v.osc({ type: 'sawtooth', f: 311, lp: 1300, at, a: 0.02, hold: 0.13, d: 0.12, g: 0.2 });
+    }
+    v.osc({ f: 73, a: 0.02, hold: 0.3, d: 0.4, g: 0.35 });
+  } },
+  bossWarning: { label: 'Aviso de chefe', group: 'alert', gap: 2, flat: true, make(v) {
+    [[110, 0], [104, 0.55], [78, 1.1]].forEach(([f, at], i) => {
+      const hold = i === 2 ? 0.7 : 0.25, d = i === 2 ? 0.9 : 0.25;
+      v.osc({ type: 'sawtooth', f, lp: 1000, at, a: 0.03, hold, d, g: 0.36 });
+      v.osc({ type: 'sawtooth', f: f * 1.006, lp: 1000, at, a: 0.03, hold, d, g: 0.36 });
+      v.osc({ type: 'square', f: f * 2, lp: 1200, at, a: 0.05, hold, d, g: 0.12 });
+      v.noise({ type: 'lowpass', f: 240, to: 50, at, a: 0.004, d: 0.4, g: 0.7 });
+    });
+  } },
+
+  // ---- reservados para o marco 2: repita a cada quadro enquanto a arma solta; o intervalo emenda os sons ----
+  fire: { label: 'Fogo (reservado)', group: 'small', gap: 0.14, make(v, { count }) {
+    v.noise({ type: 'lowpass', f: 700, to: 420, a: 0.07, hold: 0.05, d: 0.18, g: 0.4 + 0.15 * many(count), am: { rate: 23, depth: 0.5 } });
+    v.noise({ f: 2300, to: 1500, q: 0.8, a: 0.05, d: 0.2, g: 0.18 });
+  } },
+  ice: { label: 'Gelo (reservado)', group: 'small', gap: 0.08, make(v) {
+    for (let i = 0; i < 5; i++) {
+      v.osc({ f: 2300 + v.rnd() * 2600, at: i * 0.028, a: 0.001, d: 0.1 + v.rnd() * 0.15, g: 0.1 });
+    }
+    v.noise({ type: 'highpass', f: 3500, to: 7000, a: 0.004, d: 0.22, g: 0.2 });
+  } },
+  shock: { label: 'Choque (reservado)', group: 'small', gap: 0.07, make(v) {
+    v.osc({ type: 'sawtooth', f: 118, to: 96, a: 0.001, d: 0.16, g: 0.2, am: { rate: 57, depth: 1 } });
+    v.noise({ f: 3200, to: 1700, q: 1.5, a: 0.001, d: 0.14, g: 0.45, am: { rate: 43, depth: 1 } });
+  } },
+};
+
+// ---- cadeia ----
+
+/// O tique enquanto o contador anda dentro da faixa: mesma nota, mais forte perto da próxima.
+export function chainTick(v, part, f) {
+  v.osc({ type: 'triangle', f, a: 0.002, d: 0.085, g: 0.13 + 0.09 * part });
+  v.osc({ f: f * 2, a: 0.002, d: 0.05, g: 0.04 + 0.05 * part });
+}
+
+/// O degrau de uma faixa para a outra.
+export function chainUp(v, tier, f) {
+  const g = 0.42 + 0.03 * tier;
+  v.osc({ type: 'triangle', f, a: 0.003, d: 0.34, g });
+  v.osc({ f: f * 2, a: 0.003, d: 0.24, g: g * 0.45 });
+  v.osc({ f: f * 3, a: 0.002, d: 0.14, g: g * 0.05 * tier });
+}
+
+/// O prêmio do fim: Dó maior subindo, com uma nota a mais, mais corpo e mais cauda a cada faixa.
+export function chainReward(v, tier) {
+  const notes = [0, 4, 7, 12, 16, 19].slice(0, tier + 1).map(n => 523.25 * 2 ** (n / 12));
+  notes.forEach((f, i) => {
+    const end = i === notes.length - 1;
+    v.osc({ type: 'triangle', f, at: i * 0.07, a: 0.003, d: end ? 0.3 + 0.2 * tier : 0.25, g: 0.17 + 0.025 * tier });
+    v.osc({ f: f * 2, at: i * 0.07, a: 0.003, d: 0.2, g: 0.05 });
+  });
+  const at = (notes.length - 1) * 0.07;
+  if (tier >= 2) v.osc({ type: 'triangle', f: 261.6, at, a: 0.01, d: 0.3 + 0.2 * tier, g: 0.05 * tier });
+  if (tier >= 3) v.osc({ type: 'triangle', f: 392, at, a: 0.01, d: 0.3 + 0.2 * tier, g: 0.04 * tier });
+  if (tier >= 4) v.noise({ type: 'highpass', f: 4000, to: 9000, at, a: 0.02, d: 0.25 * tier, g: 0.05 * (tier - 2) });
+  if (tier >= 5) v.osc({ f: 131, to: 65.4, at, a: 0.005, d: 1.1, g: 0.5 });
+}

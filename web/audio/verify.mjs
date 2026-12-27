@@ -1,0 +1,165 @@
+// Verificação sem ouvido: toca tudo num OfflineAudioContext e mede o que saiu.
+import { createEngine, TIERS, VOICES, CEILING, tierFreq } from './engine.mjs';
+import { EVENTS } from './sounds.mjs';
+import { makeWave, random } from './wave.mjs';
+
+const RATE = 48000;
+const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;
+
+/// Toca `script(add)` — add(instante, engine => ...) — com um quadro de jogo a cada 1/60 s.
+async function render(seconds, script, { state = () => ({}), limiter = true, gains } = {}) {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+  let t = 0;
+  const engine = createEngine(ctx, { now: () => t, limiter });
+  if (gains) engine.setGains(gains);
+  const list = [];
+  script((at, run) => list.push({ at, run }));
+  for (let i = 0; i < seconds * 60; i++) list.push({ at: i / 60, run: e => e.frame(state(i / 60)) });
+  list.sort((a, b) => a.at - b.at);
+  for (const { at, run } of list) { t = at; run(engine); }
+  const t0 = performance.now(), buffer = await ctx.startRendering();
+  return { L: buffer.getChannelData(0), R: buffer.getChannelData(1), stats: engine.stats, cost: (performance.now() - t0) / 1000 / seconds };
+}
+
+function measure({ L, R }, from = 0, to = L.length / RATE) {
+  let peak = 0, sum = 0, bent = 0, bad = 0, left = 0, right = 0, end = 0;
+  const a = Math.floor(from * RATE), b = Math.min(L.length, Math.floor(to * RATE));
+  for (let i = a; i < b; i++) {
+    const m = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (!Number.isFinite(m)) bad++;
+    if (m > peak) peak = m;
+    if (m > 0.6) bent++;
+    if (m > 0.001) end = i;
+    left += L[i] ** 2; right += R[i] ** 2; sum += (L[i] ** 2 + R[i] ** 2) / 2;
+  }
+  return { peak, rms: Math.sqrt(sum / (b - a)), bent: bent / (b - a), bad, left, right, energy: sum / RATE, end: end / RATE };
+}
+
+/// Força de uma frequência num trecho com janela de Hann (Goertzel), 1 = seno de amplitude 1.
+function strength({ L, R }, from, seconds, f) {
+  const n = Math.floor(seconds * RATE), a = Math.floor(from * RATE), c = 2 * Math.cos(2 * Math.PI * f / RATE);
+  let s1 = 0, s2 = 0;
+  for (let i = 0; i < n; i++) {
+    const x = ((L[a + i] ?? 0) + (R[a + i] ?? 0)) / 2 * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n));
+    const s = x + c * s1 - s2; s2 = s1; s1 = s;
+  }
+  return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) * 4 / n;
+}
+
+/// Nota mais forte entre 180 e 760 Hz, e quanto ela se destaca do meio da faixa.
+function pitch(r, from, seconds) {
+  const all = [];
+  for (let f = 180; f <= 760; f *= 2 ** (1 / 48)) all.push([strength(r, from, seconds, f), f]);
+  const sorted = [...all].sort((x, y) => y[0] - x[0]);
+  return { f: sorted[0][1], over: db(sorted[0][0] / sorted[sorted.length >> 1][0]) };
+}
+
+/// Põe a onda no roteiro como o jogo faria: um grupo de estouros e o contador, a cada quadro.
+function addWave(add, at, n, dx = 0, seed = 7) {
+  let total = 0, end = at;
+  for (const f of makeWave(n, seed)) {
+    const count = total += f.count; end = at + f.t;
+    add(end, e => { e.play('pop', { count: f.count, dx: dx + f.dx, dy: f.dy }); e.chain(count); });
+  }
+  add(end + 0.6, e => e.chain(0));
+  return end;
+}
+
+/// O pior caso: 600 estouros soltos em 2 s, uma cadeia de 1.000, 40 explosões, 300 fragmentos e todo o resto junto.
+export function stressScript(add) {
+  const rnd = random(99), place = () => ({ dx: rnd() * 1400 - 700, dy: rnd() * 800 - 400 });
+  const many = (n, name, opts = () => ({})) => {
+    for (let i = 0; i < n; i++) { const o = { ...place(), ...opts() }; add(0.5 + rnd() * 2, e => e.play(name, o)); }
+  };
+  many(600, 'pop'); many(40, 'explosion', () => ({ radius: 75 + rnd() * 125 })); many(20, 'mineBlast');
+  many(300, 'xp', () => ({ size: 1 + Math.floor(rnd() * 3) })); many(60, 'enraged'); many(20, 'hurt'); many(10, 'barrelFuse');
+  many(8, 'missile'); many(8, 'droneDrop'); many(4, 'throw'); many(4, 'oilPool');
+  many(1, 'bossWarning'); many(1, 'eliteWarning'); many(2, 'levelUp');
+  addWave(add, 0.6, 1000);
+}
+const STRESS_SECONDS = 5, stressState = { state: () => ({ horde: 10000 }) };
+
+export async function verify(progress = () => {}) {
+  const rows = [];
+  const check = (group, name, ok, text, data = {}) => { rows.push({ group, name, ok: !!ok, text, ...data }); progress(rows.length); };
+  const dB = x => `${db(x).toFixed(1).replace('.', ',')} dBFS`, num = (x, n = 2) => x.toFixed(n).replace('.', ',');
+  const LIMIT = CEILING + 1e-4;
+
+  // 1. cada evento sozinho
+  for (const [name, def] of Object.entries(EVENTS)) {
+    const m = measure(await render(4, add => add(0.05, e => e.play(name))));
+    check('eventos', name, m.peak > 0.02 && m.peak <= LIMIT && !m.bad && m.end < 3.8,
+      `pico ${dB(m.peak)}, energia ${num(1000 * m.energy)}, dura ${num(m.end - 0.05)} s`, { peak: m.peak, seconds: m.end - 0.05, label: def.label });
+  }
+  // o evento repetido vinte vezes no mesmo instante não pode passar do teto nem virar vinte vozes
+  {
+    const r = await render(2, add => { for (let i = 0; i < 20; i++) add(0.05, e => e.play('explosion', { radius: 200 })); }), m = measure(r);
+    check('limites', 'vinte explosões no mesmo instante', m.peak <= LIMIT && r.stats.voices <= 2, `pico ${dB(m.peak)}, ${r.stats.voices} vozes, ${r.stats.merged} agrupadas`);
+  }
+
+  // 2. cadeia: o tom de cada faixa, primeiro sozinha e devagar
+  const slow = await render(8, add => TIERS.forEach((tier, i) => {
+    for (let k = 0; k < 10; k++) add(0.1 + i + k * 0.08, e => e.chain((i ? tier.from : 4) + k + 1, tier.mult));
+  }));
+  let before = 0;
+  TIERS.forEach((tier, i) => {
+    const p = pitch(slow, 0.1 + i + 0.35, 0.3), want = tierFreq(i), ok = Math.abs(Math.log2(p.f / want)) < 1 / 24 && p.f > before;
+    before = p.f;
+    check('tom da cadeia', `faixa ${num(tier.mult, 1)}×`, ok, `medido ${num(p.f, 0)} Hz, esperado ${num(want, 0)} Hz`, { hz: p.f });
+  });
+
+  // depois a onda de verdade, com os estouros por cima
+  for (const n of [10, 60, 400, 1000]) {
+    const r = await render(5, add => addWave(add, 0.2, n)), m = measure(r);
+    const found = r.stats.tiers.map(s => ({ ...pitch(r, s.t, 0.1), want: tierFreq(s.tier) }));
+    const up = found.length === TIERS.filter(t => t.from && n >= t.from).length
+      && found.every((p, i) => Math.abs(Math.log2(p.f / p.want)) < 1 / 12 && (!i || p.f > found[i - 1].f));
+    const wave = makeWave(n);
+    check('onda real', `${n} abates em ${num(wave.at(-1).t)} s`, up && m.peak <= LIMIT,
+      `notas ${found.map(p => num(p.f, 0)).join(' → ')} Hz, destaque mínimo ${num(Math.min(...found.map(p => p.over)), 0)} dB, pico ${dB(m.peak)}`, { peak: m.peak });
+  }
+
+  // 3. o prêmio cresce com a faixa
+  const rewards = [];
+  for (let i = 0; i < TIERS.length; i++) {
+    const r = await render(5, add => { add(0.05, e => e.chain(Math.max(5, TIERS[i].from), TIERS[i].mult)); add(1.5, e => e.chain(0)); });
+    rewards.push(measure(r, 1.5));
+  }
+  check('prêmio', 'cadeia abaixo de 10 termina sem prêmio', rewards[0].peak < 0.001, `pico ${dB(rewards[0].peak)}`);
+  check('prêmio', 'cresce de faixa em faixa', rewards.every((m, i) => i < 2 || (m.energy > rewards[i - 1].energy && m.end > rewards[i - 1].end)),
+    `energia ${rewards.slice(1).map(m => num(m.energy * 1000, 1)).join(' < ')}; duração ${rewards.slice(1).map(m => num(m.end - 1.5)).join(' < ')} s`);
+
+  // 4. estresse
+  const raw = measure(await render(STRESS_SECONDS, stressScript, { ...stressState, limiter: false }));
+  const s = await render(STRESS_SECONDS, stressScript, stressState), m = measure(s), busy = measure(s, 0.5, 2.5);
+  const max = Object.values(VOICES).reduce((a, b) => a + b);
+  check('estresse', 'pico dentro do limite', m.peak <= LIMIT && !m.bad, `pico ${dB(m.peak)} (sem o limitador seria ${dB(raw.peak)}; limite ${dB(CEILING)})`, { peak: m.peak, raw: raw.peak });
+  check('estresse', 'não vira ruído chapado', busy.bent < 0.1 && db(busy.peak / busy.rms) > 6,
+    `nos 2 s cheios: média ${dB(busy.rms)}, pico ${num(db(busy.peak / busy.rms), 1)} dB acima dela, ${num(busy.bent * 100, 1)}% das amostras na parte curva do teto`);
+  check('estresse', 'vozes dentro do teto', s.stats.peakVoices <= max, `${s.stats.calls} chamadas viraram ${s.stats.voices} vozes (${s.stats.merged} agrupadas, ${s.stats.stolen} roubadas); no máximo ${s.stats.peakVoices} de ${max} ao mesmo tempo`);
+  const notes = s.stats.tiers.map(x => ({ ...pitch(s, x.t, 0.1), want: tierFreq(x.tier) }));
+  check('estresse', 'a cadeia continua audível no meio de tudo', notes.length === 5 && notes.every((p, i) => Math.abs(Math.log2(p.f / p.want)) < 1 / 12 && (!i || p.f > notes[i - 1].f)),
+    `notas ${notes.map(p => num(p.f, 0)).join(' → ')} Hz, destaque mínimo ${num(Math.min(...notes.map(p => p.over)), 0)} dB`);
+  check('estresse', 'custo de processamento', s.cost < 0.5, `${num(s.cost * 100, 1)}% do tempo real neste computador`, { cost: s.cost });
+
+  // 5. fundo, lugar no espaço e volumes
+  const bed = [];
+  for (const horde of [0, 50, 500, 3000, 10000]) bed.push(measure(await render(8, () => {}, { state: () => ({ horde }) }), 4).rms);
+  check('fundo', 'cresce com a horda', bed[0] < 1e-4 && bed.every((x, i) => !i || x > bed[i - 1]), `0, 50, 500, 3.000 e 10.000 zumbis: ${bed.map(dB).join(', ')}`);
+
+  const at = async (dx, dy = 0) => measure(await render(2, add => add(0.05, e => e.play('explosion', { dx, dy }))));
+  const [near, mid, far, out, left, right] = [await at(0), await at(0, 400), await at(0, 900), await at(0, 1700), await at(-500), await at(500)];
+  check('espaço', 'mais longe é mais baixo', near.rms > mid.rms && mid.rms > far.rms && far.rms > out.rms && out.peak === 0, `0, 400, 900 e 1.700: ${[near, mid, far, out].map(x => dB(x.rms)).join(', ')}`);
+  check('espaço', 'esquerda e direita', left.left > 4 * left.right && right.right > 4 * right.left,
+    `a 500 de lado, ${num(db(Math.sqrt(left.left / left.right)), 1)} dB a mais no ouvido certo`);
+
+  const boom = add => add(0.5, e => e.play('explosion'));
+  const quiet = async gains => measure(await render(2, boom, { gains, state: () => ({ horde: 3000 }) }), 0.45);
+  const [mute, noSfx, half] = [await quiet({ master: 0, sfx: 1, bed: 1 }), await quiet({ master: 1, sfx: 0, bed: 1 }), await quiet({ master: 0.25, sfx: 1, bed: 1 })];
+  const full = await quiet({ master: 1, sfx: 1, bed: 1 });
+  check('volumes', 'mudo cala tudo', mute.peak < 1e-4, `pico ${dB(mute.peak)}`);
+  check('volumes', 'efeitos em zero deixam só o fundo', noSfx.peak > 0.002 && noSfx.peak < full.peak / 3, `pico ${dB(noSfx.peak)}, contra ${dB(full.peak)} com tudo`);
+  check('volumes', 'volume geral abaixa por igual', Math.abs(db(half.peak / full.peak) + 12) < 0.5, `${num(db(half.peak / full.peak), 1)} dB com ganho 0,25`);
+
+  return { ok: rows.every(r => r.ok), rows };
+}

@@ -17,7 +17,7 @@ Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1
 | checar tipos e ownership | `blood check` |
 | testar | `blood test` |
 | compilar para o navegador | `blood build zumbis --target wasm32-unknown-unknown --emit cdylib -o web\zumbis.wasm` |
-| robô de equilíbrio e horda, sem navegador | `node web/smoke.mjs` (só o robô: `--so-robo`; evolução no tempo: `--linha`) |
+| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (cerca de 10 s; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`) |
 | servir a página | `node web/server.mjs` (porta 5173; pode já estar no ar) |
 
 ## Referência de Blood
@@ -28,7 +28,68 @@ A linguagem é nova e não está no seu treinamento. Leia antes de escrever:
 - `C:\Users\andre\.blood\share\blood\skill\references\language.md`, `errors.md`, `traps.md`
 - `blood guide ffi`, `blood guide testing`, `blood map --sig 'std.f32.*'`
 
-O código existente (`sim.blood`, `web.blood`, `sim_tests.blood`) é o melhor exemplo do estilo que compila.
+O código existente é o melhor exemplo do estilo que compila.
+
+## Onde está cada coisa
+
+| Arquivo | O que tem |
+|---|---|
+| `layout.blood` | posições e capacidades dos buffers, sorteio, vagas |
+| `data.blood` | **tabelas de equilíbrio**: itens por nível, inimigos, curva de nível, constantes de jogo |
+| `sim.blood` | início, jogador, isca e a ordem do passo (`tick`) |
+| `horde.blood` | grade, anel de nascimento, reposicionamento, comportamento dos inimigos, cuspe |
+| `weapons.blood` | mísseis, arremessos, poças, barris, minas, drone, rastro |
+| `blast.blood` | explosão, deflagração, cadeia, mortos, partículas |
+| `progress.blood` | XP no chão, itens, nível, cartas |
+| `web.blood` | funções exportadas |
+| `*_tests.blood` | um por arquivo; o apoio comum está em `testkit_tests.blood` |
+| `web/sim.mjs` | **a única cópia em JavaScript das posições dos buffers**, a classe `Sim` e os textos dos itens |
+| `web/robo.mjs` | os robôs que jogam; usados pelo `smoke.mjs` e pelo console da página |
+| `web/index.html` | entrada, laço, desenho em canvas (`draw`) e painel em HTML (`hud`) |
+
+## Buffers e funções exportadas
+
+O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamada, como ponteiro e comprimento em elementos. `Sim`, em `web/sim.mjs`, já faz isso.
+
+| Função | Para quê |
+|---|---|
+| `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (16), células da grade |
+| `zb_init(w, semente)` | começa uma partida |
+| `zb_tick(w, z, g, ax, ay, mx, my, botões)` | um passo de 1/60 s; mira em coordenadas do mapa; botões: 1 detonador, 2 preparador, 4 isca |
+| `zb_choose(w, carta)` | escolhe a carta 0, 1 ou 2 |
+| `zb_reroll(w)` | troca as cartas, uma vez por partida |
+| `zb_item_stat(item, nível, coluna)` | número da tabela de itens |
+
+- **`w`** (f32): cabeçalho de 160 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
+- **`z`** (f32): 16 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado (0 seco, 1 óleo), tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe, marca, reservado. Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
+- **`g`** (i32): 15625 células mais uma posição por zumbi que cabe em `z`. Só a simulação usa.
+
+Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de `H.layout`; em JavaScript, `sim.sections.nome` traz `count`, `base` e `stride`.
+
+| Seção | Máximo | Campos |
+|---|---|---|
+| `missiles` | 300 | x, y, vx, vy, vida, origem |
+| `particles` | 6000 | x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca) |
+| `barrels` | 128 | x, y, pavio, origem, raio, dano |
+| `throws` | 16 | x, y, vx, vy, tempo até cair, item (1 galão, 2 barril) |
+| `flashes` | 256 | x, y, idade (some aos 0,4 s), raio |
+| `puddles` | 128 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro) |
+| `orbs` | 512 | x, y, valor, velocidade de atração |
+| `picks` | 32 | x, y, tipo (0 kit, 1 ímã) |
+| `mines` | 64 | x, y, tempo até armar, vida |
+| `bombs` | 16 | x, y, tempo até estourar |
+| `spits` | 128 | x, y, vx, vy, vida |
+
+Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor.
+
+As cartas ficam em `H.cards`, três números cada: item (12 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 2 troca, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
+
+Para quem desenha:
+
+- **A câmera fica centrada no jogador, sem parar na borda do mapa.** O anel de nascimento é centrado nele; se a câmera parasse na borda, os zumbis nasceriam à vista.
+- **A janela mostra no máximo 1600 × 900 do mapa** (`info.viewW` e `info.viewH`). Mostrar mais revela o anel.
+- **`w` e `z` são refeitos quando a memória cresce.** Pegue `sim.w` e `sim.z` de novo depois de cada passo.
+- **Clarão novo** é o que tem idade menor que 0,025: é o momento de carimbar a mancha no chão.
 
 ## O que já aprendemos
 
@@ -41,9 +102,11 @@ O código existente (`sim.blood`, `web.blood`, `sim_tests.blood`) é o melhor ex
 - **Ler `w[i]` como argumento na mesma chamada que passa `mut w`** dá `live_view` ("cannot mutate or move `w` while a view of it is still live"). Leia para um `let` antes: `let px = w[H_PX]`.
 - **`explode` acha os zumbis pela grade.** Fora do `tick`, chame `build_grid` antes, como faz `boom` nos testes. Dentro do `tick` a grade é refeita depois que a horda anda; `reap` muda os índices, então nada pode usar a grade depois dele.
 - **A fila de reações é o campo de pavio do próprio zumbi** (`Z_FUSE`), sem capacidade fixa. Quem está com o pavio aceso não sai do mundo nem com vida zero, até estourar.
-- **A página e `web/smoke.mjs` repetem as posições do cabeçalho e dos campos do zumbi** (`H` e `Z`). Mudou em `sim.blood`, mude nos dois.
-- **O buffer de zumbis não tem teto:** a página dobra `z` e `g` quando falta espaço. Não reintroduza capacidade fixa de zumbis.
-- **O painel de navegador do app roda poucos quadros por segundo quando está oculto.** Para conferir visual, use `jogo.avancar(n)` no console da página, que simula `n` quadros e desenha.
+- **`web/sim.mjs` repete as posições de `layout.blood`** (`H`, `Z` e a ordem das seções). Mudou num, mude no outro.
+- **O buffer de zumbis não tem teto:** `Sim` dobra `z` e `g` quando falta espaço. Não reintroduza capacidade fixa de zumbis.
+- **O painel de navegador do app roda poucos quadros por segundo quando está oculto.** Para conferir visual, use o console da página: `jogo.avancar(n)` simula `n` quadros, desenha e para se abrir uma escolha de carta; `jogo.avancar(n, 0)` escolhe sempre a primeira; `await jogo.robo(180)` joga com o robô até os 3 minutos; `jogo.recomecar(42)` recomeça com a semente 42. `jogo.mundo()` e `jogo.zumbis()` devolvem `w` e `z` (são funções), com as posições em `jogo.H` e `jogo.Z`.
+- **A separação entre zumbis é a parte cara do passo.** Cada metade da horda a calcula em passos alternados (`H_STEPS`): com 16 mil amontoados, o quadro caiu de 13 ms para 5,6 ms.
+- **Ao mexer em `data.blood`, meça com muitas sementes.** Com 5, o acaso muda o resultado de uma estratégia em 2 partidas; com 20 ou 30 dá para confiar.
 
 ## Regras do projeto
 

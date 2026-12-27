@@ -1,6 +1,6 @@
 # Pavio Curto — documento de design
 
-Versão 0.1, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
+Versão 0.4, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
 
 ## 1. Visão
 
@@ -274,13 +274,14 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 
 ## 13. Técnica
 
-- **Simulação em Blood**, compilada para WebAssembly, com os buffers alocados pela página, como no protótipo.
-- **Zumbi ganha campos:** estado, tempo de estado, idade (para a fúria) e origem da cadeia.
-- **Passo fixo de 60 por segundo** e semente única por partida, para a mesma entrada dar sempre o mesmo resultado. Isso permite repetir partidas e testar equilíbrio com um robô.
+- **Simulação em Blood**, compilada para WebAssembly, com três buffers alocados pela página: mundo, zumbis e grade. O formato completo está no `AGENTS.md`, seção "Buffers e funções exportadas".
+- **Zumbi tem 16 números:** posição, empurrão, vida, tipo, velocidade, estado, tempo do estado, idade (para a fúria), origem da cadeia, pavio, fase, recarga do cuspe, marca e um reservado.
+- **Grade espacial de 125 × 125 células de 32**, cobrindo o mapa de 4000 × 4000.
+- **Passo fixo de 60 por segundo**, com acumulador na página, e semente única por partida, para a mesma entrada dar sempre o mesmo resultado. Isso permite repetir partidas e testar equilíbrio com um robô. As escolhas de carta fazem parte da entrada.
 - **Explosões pela grade espacial**, não percorrendo todos os zumbis, e uma fila de reações com atraso que limita quantas rodam por quadro.
-- **Fragmentos de XP** com teto e fusão.
-- **Desenho em WebGL** com instâncias, feito no marco 1 junto com a câmera.
-- **Tabelas de armas e inimigos** como dados, não como código espalhado.
+- **Fragmentos de XP** com teto de 512 e fusão a partir de 256.
+- **Desenho em WebGL** com instâncias, no marco 1b. O marco 1a desenha em canvas 2D; painel, cartas e telas já são HTML por cima.
+- **Tabelas de armas e inimigos** como dados, em `data.blood`.
 - **Progresso salvo no navegador**, com número de versão.
 - **Testes:** um por reação, um por inimigo, um de propriedade para os tetos, e o robô sem navegador medindo quanto tempo cada combinação sobrevive.
 
@@ -329,3 +330,23 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Origem da cadeia:** cada míssil é uma origem. Barris acesos por ele somam na mesma cadeia. Dois mísseis são duas cadeias, então metralhar a horda encharcada divide a recompensa.
   - **A deflagração fere, não mata de graça:** o zumbi que estoura leva os 120 de dano, e o de muita vida pode sobreviver, sem o óleo.
   - **Risco baixo demais:** os robôs, que desviam bem, terminam com vida cheia, e só atirar quase não fere. O marco 1 precisa de pressão maior.
+- 0.4 — marco 1a, simulação e regras (`node web/smoke.mjs`, até 5 minutos por partida):
+  - **Resultado nas 5 sementes oficiais:** parado morre aos 0:13; só mísseis morre em 5 de 5 (média 3:04, nível 11,4); preparar e detonar sobrevive em 5 de 5 (nível 18,4), e em 4 delas passa por menos de metade da vida. Em 30 sementes, só mísseis morre em 25 e preparar e detonar sobrevive em 23.
+  - **Controle:** mirar no aglomerado e usar isca, mas sem óleo, morre em 5 de 5. O que salva é o óleo, não a mira.
+  - **A vida da horda cresce com o tempo** (o dobro aos 0:45, mais uma vez o valor inicial a cada 45 s). Regra nova, e a que mais separa as estratégias: míssil solto perde força, e a deflagração não, porque cada encharcado leva o dano de vários vizinhos.
+  - **Dano de contato:** 2,5 por segundo por zumbi encostado, crescendo 100% do inicial a cada 30 s, com no máximo 4 zumbis ferindo ao mesmo tempo. Sem regeneração.
+  - **Cerco:** cada zumbi mira um pouco à frente de quem corre, uns mais e outros menos. Quem fica mais de 1250 de lado ou 900 na vertical para trás volta para o anel, sem perder a idade.
+  - **Velocidades maiores que as do protótipo:** andarilho 42 a 64, corredor 112 a 146. O mapa é maior, e o anel fica a 490 ou mais de distância.
+  - **Abertura:** 36 andarilhos já à vista, para o nível 2 sair em cerca de 10 s.
+  - **Curva de nível:** `20 + 5,5 × nível^2,5`. O robô chega ao nível 2 aos 0:10, ao 10 aos 1:50 e ao 18 ou 19 aos 5:00. O nível 20 aos 6 min é projeção: as partidas medidas param aos 5:00.
+  - **Troca de preparador:** com o espaço único ocupado, o outro preparador aparece como carta de troca, mais rara, e herda o nível do que sai. É o que torna possível pegar o Barril e o que faz valer a garantia da seção 6. Preparador no nível 5 não recebe oferta de troca, a não ser pela garantia.
+  - **Mistura instável não se espalha sozinha:** um seco aceso por ela não acende outros secos. Sem esse limite, numa horda densa a reação nunca pararia e o preparo deixaria de importar.
+  - **O rastro de óleo não atrasa quem o deixou.** Só a poça do galão atrasa.
+  - **Pólvora também aumenta a deflagração,** o barril e o inflado (inclusive o alcance em que eles ferem você).
+  - **Inflado** estoura pelo mesmo pavio da deflagração e soma na cadeia de quem o matou. Fere até 22.
+  - **Cuspidor:** no máximo 14 vivos, porque ele não chega perto e se acumularia; o excedente nasce andarilho. O cuspe tira 8.
+  - **Isca** cai no cursor, até 450 de distância, com raio de 320; o atraído anda 80% mais rápido.
+  - **Kit e ímã** têm chance por abate (1,2% e 0,4%) e intervalo mínimo entre dois iguais (12 e 35 s). Sem o intervalo, uma cadeia de 400 choveria kits. Kit não é gasto com a vida cheia.
+  - **Lança-mísseis começa mais lento** que no protótipo: um tiro a cada 0,55 s, em vez de 0,2 s.
+  - **Barris do mapa** nascem no anel a cada 6 s, até 70. Os plantados usam as vagas restantes até 128; sem vaga, some o mais distante.
+  - **Ficou de fora:** a taxa de nascimento dobrar por 5 s depois de uma cadeia que limpa a tela (seção 9).

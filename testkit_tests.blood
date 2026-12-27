@@ -1,0 +1,63 @@
+namespace zumbis
+
+// Apoio dos testes: mundos vazios, filas de zumbis e atalhos para avançar a simulação.
+
+const TEST_CAP: u64 = 8192
+// canto das filas de zumbis: perto o bastante para não serem reposicionados, longe do jogador
+const FX: f32 = 1400.0
+const FY: f32 = 1800.0
+
+priv fn idle() -> Input {
+    Input { ax: 0.0, ay: 0.0, mx: 0.0, my: 0.0, fire: false, prep: false, bait: false }
+}
+
+priv fn zombies() -> Vec<f32> { Vec.filled(TEST_CAP * ZS, 0.0) }
+
+priv fn grid() -> Vec<i32> { Vec.filled(NCELL + TEST_CAP, 0) }
+
+/// Um mundo vazio: sem barris e sem horda nascendo, com o jogador no centro do mapa.
+priv fn empty_world() -> Vec<f32> {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    init(mut w, 7)
+    w[H_NR] = 0.0
+    w[H_SPAWN_ON] = 0.0
+    // nenhum morto solta kit ou ímã por acaso no meio de um teste
+    w[H_KIT_T] = 1.0e6
+    w[H_MAGNET_T] = 1.0e6
+    w
+}
+
+priv fn run(mut w: [f32], mut z: [f32], mut g: [i32], input: Input, steps: u64) {
+    for _ in 0..steps { tick(mut w, mut z, mut g, input) }
+}
+
+/// Zumbi que não anda, para ficar onde foi posto. Devolve onde ele começa em `z`.
+priv fn put(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) -> u64 {
+    let o = w[H_NZ].to_u64() * ZS
+    add_zombie(mut w, mut z, x, y, kind)
+    z[o + Z_SPEED] = 0.0
+    o
+}
+
+priv fn oil(mut z: [f32], o: u64) {
+    z[o + Z_STATE] = STATE_OIL
+    z[o + Z_STATE_T] = OIL_TIME
+}
+
+/// Fila de `n` andarilhos parados, separados por `gap`, a partir de (FX, FY).
+priv fn add_row(mut w: [f32], mut z: [f32], n: u64, gap: f32, oiled: bool) {
+    for i in 0..n {
+        let o = put(mut w, mut z, FX + i.to_f32() * gap, FY, KIND_WALKER)
+        if oiled { oil(mut z, o) }
+    }
+}
+
+/// Explode fora do `tick`: refaz a grade antes, porque é por ela que a explosão acha os zumbis.
+priv fn boom(mut w: [f32], mut z: [f32], mut g: [i32], x: f32, y: f32, radius: f32, damage: f32) {
+    build_grid(w, z, mut g)
+    let origin = new_origin(mut w)
+    explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+}
+
+/// Põe um item direto no nível pedido, sem passar pelas cartas.
+priv fn set_item(mut w: [f32], id: u64, level: u64) { w[H_ITEMS + id] = level.to_f32() }

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Pavio Curto: sons</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #15170f; color: #eef0e8; font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1040px; margin: auto; padding: 28px 24px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 32px 0 10px; }
+  p { margin: 0 0 12px; color: #b3b8a5; max-width: 70ch; }
+  button { font: inherit; color: inherit; background: #2a2e20; border: 1px solid #454b36; border-radius: 6px; padding: 8px 12px; cursor: pointer; text-align: left; }
+  button:hover { background: #383d2b; } button:active { background: #4a5139; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #ffc04d; outline-offset: 2px; }
+  button.forte { background: #ff9a1f; border-color: #ff9a1f; color: #1b1200; font-weight: 600; } button.forte:hover { background: #ffb04d; }
+  #eventos { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+  .linha { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 10px; }
+  label { display: flex; gap: 8px; align-items: center; }
+  input[type=range] { accent-color: #ff9a1f; width: 170px; }
+  output { font-variant-numeric: tabular-nums; min-width: 5ch; }
+  #painel { position: sticky; top: 0; background: #15170f; padding: 10px 0; border-bottom: 1px solid #33382a; z-index: 1; margin-top: 16px; }
+  #medidor { width: 200px; height: 10px; background: #2a2e20; border-radius: 5px; overflow: hidden; }
+  #medidor div { height: 100%; width: 100%; background: #9cc26b; transform-origin: left; transform: scaleX(0); }
+  #contador { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } td { padding: 5px 12px 5px 0; border-top: 1px solid #2c3024; vertical-align: top; }
+  .ok { color: #a9d673; } .falha { color: #ff8066; font-weight: 700; }
+</style>
+<main>
+  <h1>Sons do Pavio Curto</h1>
+  <p>Tudo é sintetizado na hora, sem arquivos. O som liga no primeiro clique ou tecla.</p>
+
+  <div id="painel" class="linha">
+    <label>Geral <input type="range" id="v-master" min="0" max="1" step="0.01"></label>
+    <label>Efeitos <input type="range" id="v-sfx" min="0" max="1" step="0.01"></label>
+    <label><input type="checkbox" id="mudo"> Mudo</label>
+    <div id="medidor" aria-hidden="true"><div></div></div>
+    <span id="estado">som desligado</span>
+  </div>
+
+  <h2>Cadeia</h2>
+  <p>Simula N abates no ritmo da onda do jogo, e o prêmio 0,6 s depois do último.</p>
+  <div class="linha">
+    <label>Abates <input type="range" id="n" min="10" max="1000" step="10" value="150"> <output id="n-valor">150</output></label>
+    <button class="forte" id="cadeia">Detonar</button>
+    <button id="estresse">Estresse: tudo ao mesmo tempo</button>
+    <span id="contador" aria-live="off"></span>
+  </div>
+  <div class="linha">
+    <label>Horda no fundo <input type="range" id="horda" min="0" max="10000" step="50" value="0"> <output id="horda-valor">0</output></label>
+    <label><input type="checkbox" id="pausa"> Jogo pausado</label>
+  </div>
+
+  <h2>Eventos</h2>
+  <div class="linha">
+    <label>Posição X <input type="range" id="dx" min="-1000" max="1000" step="20" value="0"> <output id="dx-valor">0</output></label>
+    <label>Posição Y <input type="range" id="dy" min="-1000" max="1000" step="20" value="0"> <output id="dy-valor">0</output></label>
+    <label>Raio da explosão <input type="range" id="raio" min="30" max="220" step="5" value="75"> <output id="raio-valor">75</output></label>
+  </div>
+  <div id="eventos"></div>
+
+  <h2>Verificação</h2>
+  <p>Renderiza os eventos, a cadeia e o estresse sem tocar nada e mede o resultado. Leva alguns segundos.</p>
+  <div class="linha"><button id="verificar">Rodar a verificação</button><span id="resumo" role="status"></span></div>
+  <table id="resultado"></table>
+</main>
+<script type="module">
+import { createAudio, EVENTS, TIERS } from './audio.mjs';
+import { makeWave } from './wave.mjs';
+import { verify, stressScript } from './verify.mjs';
+
+const $ = id => document.getElementById(id);
+const audio = createAudio();
+audio.unlockOn(window);
+Object.assign(window, { audio, verificar });
+
+const num = $id => Number($($id).value);
+for (const id of ['n', 'horda', 'dx', 'dy', 'raio']) $(id).oninput = () => { $(id + '-valor').textContent = $(id).value; };
+for (const k of ['master', 'sfx']) {
+  $('v-' + k).value = audio.volume[k];
+  $('v-' + k).oninput = () => audio.setVolume({ [k]: num('v-' + k) });
+}
+$('mudo').onchange = () => audio.setMuted($('mudo').checked);
+$('pausa').onchange = () => audio.pause($('pausa').checked);
+
+for (const [name, def] of Object.entries(EVENTS)) {
+  const b = document.createElement('button');
+  b.textContent = def.label;
+  b.onclick = async () => {
+    await audio.unlock();
+    audio.play(name, { dx: num('dx'), dy: num('dy'), ...(name === 'explosion' && { radius: num('raio') }) });
+  };
+  $('eventos').append(b);
+}
+
+// ---- roteiro ao vivo: cada passo toca no quadro em que cairia no jogo ----
+let queue = [], count = 0, mult = 1, forced;
+const player = { play: audio.play, chain(n, m) { count = n; mult = m ?? TIERS.findLast(t => n >= t.from).mult; } };
+const run = script => {
+  const t0 = performance.now() / 1000;
+  script((at, go) => queue.push({ at: t0 + at, go }));
+  queue.sort((a, b) => a.at - b.at);
+};
+$('cadeia').onclick = async () => {
+  await audio.unlock();
+  const n = num('n');
+  queue = []; count = 0; audio.chain(0);
+  run(add => {
+    let total = 0, end = 0;
+    add(0, e => e.play('explosion', { dx: num('dx'), dy: num('dy') }));
+    for (const f of makeWave(n, 1 + Math.floor(Math.random() * 1e6))) {
+      const c = total += f.count; end = f.t;
+      add(f.t, e => { e.play('pop', { count: f.count, dx: num('dx') + f.dx, dy: num('dy') + f.dy }); e.chain(c); });
+    }
+    add(end + 0.6, e => e.chain(0));
+  });
+};
+$('estresse').onclick = async () => {
+  await audio.unlock();
+  queue = []; count = 0; audio.chain(0); forced = 10000;
+  run(add => { stressScript(add); add(4, () => { forced = undefined; }); });
+};
+
+let samples, meter, level = 0;
+function frame() {
+  const t = performance.now() / 1000;
+  while (queue.length && queue[0].at <= t) queue.shift().go(player);
+  audio.frame({ horde: forced ?? num('horda'), chain: count, mult });
+  if (count) $('contador').textContent = `${count} · ${String(mult).replace('.', ',')}×`;
+  if (audio.engine && !meter) {
+    meter = audio.engine.ctx.createAnalyser(); samples = new Float32Array(meter.fftSize);
+    audio.engine.output.connect(meter);
+  }
+  if (meter) {
+    meter.getFloatTimeDomainData(samples);
+    level = Math.max(level * 0.9, samples.reduce((m, x) => Math.max(m, Math.abs(x)), 0));
+    $('medidor').firstElementChild.style.transform = `scaleX(${Math.min(1, level)})`;
+    window.maiorPico = Math.max(window.maiorPico ?? 0, level);
+  }
+  $('estado').textContent = audio.running ? 'som ligado' : 'som desligado: clique em qualquer lugar';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---- verificação ----
+async function verificar() {
+  $('verificar').disabled = true;
+  const r = await verify(n => { $('resumo').textContent = `${n} conferidos…`; });
+  const bad = r.rows.filter(x => !x.ok).length;
+  $('resumo').textContent = bad ? `${bad} de ${r.rows.length} falharam` : `${r.rows.length} de ${r.rows.length} passaram`;
+  $('resumo').className = bad ? 'falha' : 'ok';
+  $('resultado').replaceChildren(...r.rows.map(x => {
+    const tr = document.createElement('tr');
+    for (const [text, cls] of [[x.ok ? 'ok' : 'FALHA', x.ok ? 'ok' : 'falha'], [x.group], [x.label ?? x.name], [x.text]]) {
+      const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td);
+    }
+    return tr;
+  }));
+  $('verificar').disabled = false;
+  return r;
+}
+$('verificar').onclick = verificar;
+</script>
+</html>

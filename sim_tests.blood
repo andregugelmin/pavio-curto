@@ -1,138 +1,132 @@
 namespace zumbis
 
-const TEST_CAP: u64 = 8192
-
-priv fn idle() -> Input {
-    Input { ax: 0.0, ay: 0.0, mx: 0.0, my: 0.0, fire: false, can: false }
-}
-
-priv fn zombies() -> Vec<f32> { Vec.filled(TEST_CAP * ZS, 0.0) }
-
-priv fn grid() -> Vec<i32> { Vec.filled(NCELL + TEST_CAP, 0) }
-
-/// Um mundo vazio: sem barris e sem horda nascendo.
-priv fn empty_world() -> Vec<f32> {
-    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
-    init(mut w, 7)
-    w[H_NR] = 0.0
-    w[H_SPAWN_ON] = 0.0
-    w
-}
-
-/// Explode fora do `tick`: refaz a grade antes, porque é por ela que a explosão acha os zumbis.
-priv fn boom(mut w: [f32], mut z: [f32], mut g: [i32], x: f32, y: f32, radius: f32, damage: f32) {
-    build_grid(w, z, mut g)
-    let origin = new_origin(mut w)
-    explode(mut w, mut z, g, x, y, radius, damage, 0.0, origin)
-}
-
-/// Fila de `n` zumbis parados em x, separados por `gap`, a partir de (200, 200). O jogador está longe.
-priv fn add_row(mut w: [f32], mut z: [f32], n: u64, gap: f32, oiled: bool) {
-    for i in 0..n {
-        let o = w[H_NZ].to_u64() * ZS
-        add_zombie(mut w, mut z, 200.0 + i.to_f32() * gap, 200.0, 0.0)
-        if oiled {
-            z[o + Z_STATE] = STATE_OIL
-            z[o + Z_STATE_T] = OIL_TIME
-        }
-    }
-}
-
-test "a explosao mata quem esta no raio e poupa quem esta fora" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_zombie(mut w, mut z, 300.0, 300.0, 0.0)
-    add_zombie(mut w, mut z, 330.0, 300.0, 0.0)
-    add_zombie(mut w, mut z, 900.0, 300.0, 0.0)
-    boom(mut w, mut z, mut g, 300.0, 300.0, 130.0, 320.0)
-    tick(mut w, mut z, mut g, idle(), 0.016)
-    assert w[H_NZ] == 1.0
-    assert w[H_KILLS] == 2.0
-}
-
-test "barris explodem em cadeia" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_barrel(mut w, 200.0, 200.0)
-    add_barrel(mut w, 300.0, 200.0)
-    add_barrel(mut w, 400.0, 200.0)
-    add_zombie(mut w, mut z, 440.0, 200.0, 0.0)
-    boom(mut w, mut z, mut g, 120.0, 200.0, 130.0, 320.0)
-    for _ in 0..90 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_NR] == 0.0
-    assert w[H_NZ] == 0.0
-}
-
-test "um missil explode no primeiro zumbi e mata os vizinhos" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    let px = w[H_PX]
-    let py = w[H_PY]
-    add_zombie(mut w, mut z, px + 200.0, py, 0.0)
-    add_zombie(mut w, mut z, px + 220.0, py + 10.0, 0.0)
-    add_zombie(mut w, mut z, px + 225.0, py - 12.0, 0.0)
-    add_zombie(mut w, mut z, px - 400.0, py, 0.0)
-    let shot = Input { ax: 0.0, ay: 0.0, mx: px + 200.0, my: py, fire: true, can: false }
-    tick(mut w, mut z, mut g, shot, 0.016)
-    for _ in 0..60 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_KILLS] == 3.0
-    assert w[H_NZ] == 1.0
-    assert w[H_HP] == 100.0
-}
-
-test "a horda nasce cada vez mais rapido" {
-    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
-    let z = zombies()
-    let g = grid()
-    init(mut w, 5)
-    for _ in 0..300 { tick(mut w, mut z, mut g, idle(), 0.033) }
-    let early = w[H_SPAWNED]
-    for _ in 0..1500 { tick(mut w, mut z, mut g, idle(), 0.033) }
-    let before = w[H_SPAWNED]
-    for _ in 0..300 { tick(mut w, mut z, mut g, idle(), 0.033) }
-    let late = w[H_SPAWNED] - before
-    assert late > early * 2.0
-    assert spawn_rate(120.0) > spawn_rate(10.0)
-}
-
 test "o jogador morre se ficar parado na horda" {
     let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
     let z = zombies()
     let g = grid()
     init(mut w, 3)
-    for _ in 0..4000 { tick(mut w, mut z, mut g, idle(), 0.033) }
+    run(mut w, mut z, mut g, idle(), 3600)
     assert w[H_OVER] == 1.0
     assert w[H_HP] == 0.0
+}
+
+test "nao ha regeneracao, e o dano de contato cresce com o tempo de partida" {
+    let lost: [f32; 2] = [0.0, 0.0]
+    for round in 0..2u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        w[H_TIME] = round.to_f32() * 180.0
+        put(mut w, mut z, 2008.0, 2000.0, KIND_WALKER)
+        run(mut w, mut z, mut g, idle(), 30)
+        lost[round] = 100.0 - w[H_HP]
+        w[H_NZ] = 0.0
+        let hp = w[H_HP]
+        run(mut w, mut z, mut g, idle(), 120)
+        assert w[H_HP] == hp
+    }
+    assert lost[0] > 0.0
+    assert lost[1] > lost[0] * 3.0
+}
+
+test "poca do galao deixa o jogador 30% mais lento, e as Botas aceleram" {
+    let walked: [f32; 3] = [0.0, 0.0, 0.0]
+    for round in 0..3u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        if round == 1 { add_puddle(mut w, 2000.0, 2000.0, 400.0, 10.0, PUDDLE_CAN) }
+        if round == 2 { set_item(mut w, ITEM_BOOTS, 5) }
+        run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 60)
+        walked[round] = w[H_PX] - 2000.0
+    }
+    assert std.f32.abs(walked[0] - 190.0) < 1.0
+    assert std.f32.abs(walked[1] / walked[0] - 0.7) < 0.01
+    assert std.f32.abs(walked[2] / walked[0] - 1.3) < 0.01
 }
 
 test "sem espaco em z o zumbi e descartado sem corromper nada" {
     let w = empty_world()
     let z: Vec<f32> = Vec.filled(2 * ZS, 0.0)
-    add_zombie(mut w, mut z, 10.0, 10.0, 0.0)
-    add_zombie(mut w, mut z, 20.0, 20.0, 0.0)
-    add_zombie(mut w, mut z, 30.0, 30.0, 0.0)
+    for _ in 0..3 { add_zombie(mut w, mut z, FX, FY, KIND_WALKER) }
     assert w[H_NZ] == 2.0
+}
+
+/// Entrada de roteiro: anda em círculo, atira, prepara e joga a isca em ritmos diferentes.
+priv fn scripted(w: [f32], i: u64) -> Input {
+    let a = i.to_f32() * 0.02
+    Input {
+        ax: std.f32.cos(a)
+        ay: std.f32.sin(a)
+        mx: w[H_PX] + std.f32.cos(a * 1.7) * 260.0
+        my: w[H_PY] + std.f32.sin(a * 1.7) * 260.0
+        fire: i % 90 < 30
+        prep: i % 200 < 5
+        bait: i % 500 == 0
+    }
+}
+
+priv fn play_script(seed: u32, steps: u64, mut w: [f32], mut z: [f32], mut g: [i32]) {
+    init(mut w, seed)
+    w[H_HP] = 5000.0
+    for id in 0..N_ITEMS {
+        if item_category(id) == 2 { set_item(mut w, id, 2) }
+    }
+    // já com todos os inimigos em jogo
+    w[H_TIME] = 200.0
+    for i in 0..steps {
+        if w[H_CHOOSING] != 0.0 { choose(mut w, i % 3) }
+        tick(mut w, mut z, mut g, scripted(w, i))
+    }
+}
+
+test "a mesma semente com a mesma entrada da o mesmo resultado, e outra semente nao" {
+    let w1: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let w2: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let w3: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let z1 = zombies()
+    let z2 = zombies()
+    let z3 = zombies()
+    let g = grid()
+    play_script(42, 1200, mut w1, mut z1, mut g)
+    play_script(42, 1200, mut w2, mut z2, mut g)
+    play_script(43, 1200, mut w3, mut z3, mut g)
+    let different: u64 = 0
+    for i in 0..WORLD_LEN {
+        if w1[i] != w2[i] { different += 1 }
+    }
+    for i in 0..w1[H_NZ].to_u64() * ZS {
+        if z1[i] != z2[i] { different += 1 }
+    }
+    assert different == 0
+    // o roteiro passou mesmo pelas regras
+    assert w1[H_KILLS] > 100.0
+    assert w1[H_LEVEL] > 1.0
+    assert w1[H_KILLS] != w3[H_KILLS] || w1[H_XP] != w3[H_XP]
 }
 
 test "nenhuma secao fixa passa da capacidade" (seed: u64, mut random: std.Tape) {
     let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
     let z = zombies()
     let g = grid()
-    init(mut w, seed.to_u32())
+    init(mut w, (seed % 1000000).to_u32())
+    for id in 0..N_ITEMS {
+        if item_category(id) == 2 { set_item(mut w, id, 5) }
+    }
+    w[H_TIME] = 240.0
     // 120 passos cabem no limite de passos do interpretador de testes
     for _ in 0..120 {
         let input = Input {
             ax: random.pick(3).to_f32() - 1.0
             ay: random.pick(3).to_f32() - 1.0
-            mx: random.pick(1600).to_f32()
-            my: random.pick(900).to_f32()
+            mx: 1200.0 + random.pick(1600).to_f32()
+            my: 1550.0 + random.pick(900).to_f32()
             fire: random.pick(2) == 1
-            can: random.pick(2) == 1
+            prep: random.pick(2) == 1
+            bait: random.pick(2) == 1
         }
-        tick(mut w, mut z, mut g, input, 0.033)
+        if w[H_CHOOSING] != 0.0 { choose(mut w, random.pick(3)) }
+        tick(mut w, mut z, mut g, input)
         assert w[H_NB] <= MAX_B.to_f32()
         assert w[H_NP] <= MAX_P.to_f32()
         assert w[H_NR] <= MAX_R.to_f32()
@@ -140,229 +134,12 @@ test "nenhuma secao fixa passa da capacidade" (seed: u64, mut random: std.Tape) 
         assert w[H_NX] <= MAX_X.to_f32()
         assert w[H_NPUD] <= MAX_PUD.to_f32()
         assert w[H_NCH] <= MAX_CH.to_f32()
-        assert w[H_HP] >= 0.0 && w[H_HP] <= 100.0
+        assert w[H_NORB] <= MAX_ORB.to_f32()
+        assert w[H_NPICK] <= MAX_PICK.to_f32()
+        assert w[H_NMINE] <= MAX_MINE.to_f32()
+        assert w[H_NBOMB] <= MAX_BOMB.to_f32()
+        assert w[H_NSPIT] <= MAX_SPIT.to_f32()
+        assert w[H_HP] >= 0.0 && w[H_HP] <= w[H_HP_MAX]
         assert w[H_PX] >= 0.0 && w[H_PX] <= WORLD_W
     }
-}
-
-test "a explosao pela grade acerta os mesmos zumbis que a varredura completa" (seed: u64) {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    w[H_RNG] = (seed * 5000).to_f32()
-    // inclui posições fora da arena, onde a horda nasce
-    for _ in 0..300 {
-        let x = rnd(mut w) * 1680.0 - 40.0
-        let y = rnd(mut w) * 980.0 - 40.0
-        add_zombie(mut w, mut z, x, y, 2.0)
-    }
-    let bx = rnd(mut w) * WORLD_W
-    let by = rnd(mut w) * WORLD_H
-    boom(mut w, mut z, mut g, bx, by, 220.0, 100.0)
-    let wrong: u64 = 0
-    for i in 0..300 {
-        let dx = z[i * ZS] - bx
-        let dy = z[i * ZS + 1] - by
-        let inside = dx * dx + dy * dy < 220.0 * 220.0
-        let hit = z[i * ZS + Z_HP] < 300.0
-        if inside != hit { wrong += 1 }
-    }
-    assert wrong == 0
-}
-
-test "o oleo encharca quem pisa na poca, seca com o tempo e a poca some" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    // velocidade zero, para cada um ficar onde foi posto
-    add_zombie(mut w, mut z, 200.0, 200.0, 0.0)
-    add_zombie(mut w, mut z, 400.0, 200.0, 0.0)
-    z[6] = 0.0
-    z[ZS + 6] = 0.0
-    add_puddle(mut w, 220.0, 200.0)
-    tick(mut w, mut z, mut g, idle(), 0.016)
-    assert z[Z_STATE] == STATE_OIL
-    assert z[Z_STATE_T] > 11.9
-    assert z[ZS + Z_STATE] == STATE_NONE
-    for _ in 0..210 { tick(mut w, mut z, mut g, idle(), 0.05) }
-    assert w[H_NPUD] == 0.0
-    assert z[Z_STATE] == STATE_OIL
-    for _ in 0..240 { tick(mut w, mut z, mut g, idle(), 0.05) }
-    assert z[Z_STATE] == STATE_NONE
-}
-
-test "o galao cai no cursor e respeita a recarga" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    let throw = Input { ax: 0.0, ay: 0.0, mx: 300.0, my: 250.0, fire: false, can: true }
-    for _ in 0..40 { tick(mut w, mut z, mut g, throw, 0.02) }
-    assert w[H_NCAN] == 0.0
-    assert w[H_NPUD] == 1.0
-    assert std.f32.abs(w[PUD0] - 300.0) < 20.0
-    assert std.f32.abs(w[PUD0 + 1] - 250.0) < 20.0
-    let frames = (CAN_COOLDOWN / 0.02).to_u64()
-    for _ in 0..frames { tick(mut w, mut z, mut g, throw, 0.02) }
-    assert w[H_NPUD] + w[H_NCAN] == 2.0
-}
-
-test "a deflagracao percorre os encharcados e para em quem esta seco" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 8, 30.0, true)
-    // um seco ao lado do último encharcado e outro encharcado depois dele, fora do alcance
-    add_zombie(mut w, mut z, 440.0, 200.0, 2.0)
-    add_zombie(mut w, mut z, 520.0, 200.0, 0.0)
-    z[9 * ZS + Z_STATE] = STATE_OIL
-    z[9 * ZS + Z_STATE_T] = OIL_TIME
-    boom(mut w, mut z, mut g, 200.0, 200.0, 25.0, 1.0)
-    for _ in 0..120 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_KILLS] == 8.0
-    assert w[H_NZ] == 2.0
-    assert w[H_PENDING] == 0.0
-}
-
-test "sem oleo a explosao nao passa adiante" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 8, 30.0, false)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 25.0, 400.0)
-    for _ in 0..120 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_KILLS] == 1.0
-}
-
-test "a onda leva tempo: cada salto demora de 0,06 a 0,12 s" (seed: u64) {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    w[H_RNG] = (seed * 5000).to_f32()
-    add_row(mut w, mut z, 2, 40.0, true)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 25.0, 400.0)
-    let t: f32 = 0.0
-    let first: f32 = 0.0
-    while w[H_KILLS] < 2.0 && t < 1.0 {
-        tick(mut w, mut z, mut g, idle(), 0.005)
-        t += 0.005
-        if w[H_KILLS] == 1.0 && first == 0.0 { first = t }
-    }
-    // folga de um quadro para o arredondamento do passo
-    assert first >= 0.055 && first <= 0.13
-    assert t - first >= 0.055 && t - first <= 0.13
-}
-
-test "uma fila de encharcados nao morre toda no mesmo quadro" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 20, 35.0, true)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 25.0, 400.0)
-    let t: f32 = 0.0
-    let most: f32 = 0.0
-    while w[H_KILLS] < 20.0 && t < 4.0 {
-        let before = w[H_KILLS]
-        tick(mut w, mut z, mut g, idle(), 0.016)
-        t += 0.016
-        most = std.f32.max(most, w[H_KILLS] - before)
-    }
-    assert w[H_KILLS] == 20.0
-    assert most <= 3.0
-    assert t >= 0.6
-}
-
-test "o teto de reacoes por quadro adia, mas nao perde nenhuma" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 300, 0.5, false)
-    for i in 0..300 { z[i * ZS + Z_FUSE] = 0.001 }
-    tick(mut w, mut z, mut g, idle(), 0.016)
-    assert w[H_KILLS] <= MAX_REACTIONS.to_f32()
-    assert w[H_PENDING] == 180.0
-    for _ in 0..3 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_KILLS] == 300.0
-}
-
-test "a cadeia soma os abates da mesma origem e fecha depois de 0,6 s" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 12, 30.0, true)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 25.0, 400.0)
-    for _ in 0..200 {
-        if w[H_KILLS] < 12.0 { tick(mut w, mut z, mut g, idle(), 0.01) }
-    }
-    assert w[H_KILLS] == 12.0
-    assert w[H_CHAIN] == 12.0
-    for _ in 0..55 { tick(mut w, mut z, mut g, idle(), 0.01) }
-    assert w[H_CHAIN] == 12.0
-    for _ in 0..10 { tick(mut w, mut z, mut g, idle(), 0.01) }
-    assert w[H_CHAIN] == 0.0
-    assert w[H_BEST] == 12.0
-    // 12 abates na faixa de 1,5x
-    assert w[H_XP] == 18.0
-}
-
-test "origens diferentes sao cadeias diferentes" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_row(mut w, mut z, 6, 1.0, false)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 60.0, 400.0)
-    tick(mut w, mut z, mut g, idle(), 0.016)
-    add_row(mut w, mut z, 6, 1.0, false)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 60.0, 400.0)
-    tick(mut w, mut z, mut g, idle(), 0.016)
-    assert w[H_KILLS] == 12.0
-    assert w[H_BEST] == 6.0
-    assert w[H_XP] == 12.0
-}
-
-test "o barril passa adiante a cadeia de quem o acendeu" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    add_barrel(mut w, 260.0, 200.0)
-    add_zombie(mut w, mut z, 200.0, 200.0, 0.0)
-    add_zombie(mut w, mut z, 340.0, 200.0, 0.0)
-    boom(mut w, mut z, mut g, 200.0, 200.0, 75.0, 400.0)
-    for _ in 0..40 { tick(mut w, mut z, mut g, idle(), 0.016) }
-    assert w[H_KILLS] == 2.0
-    assert w[H_BEST] == 2.0
-}
-
-test "o multiplicador segue a tabela" {
-    assert chain_multiplier(1.0) == 1.0
-    assert chain_multiplier(9.0) == 1.0
-    assert chain_multiplier(10.0) == 1.5
-    assert chain_multiplier(24.0) == 1.5
-    assert chain_multiplier(25.0) == 2.0
-    assert chain_multiplier(59.0) == 2.0
-    assert chain_multiplier(60.0) == 3.0
-    assert chain_multiplier(149.0) == 3.0
-    assert chain_multiplier(150.0) == 4.0
-    assert chain_multiplier(399.0) == 4.0
-    assert chain_multiplier(400.0) == 5.0
-}
-
-test "a furia acelera em 60% quem esta vivo ha mais de 40 s" {
-    let w = empty_world()
-    let z = zombies()
-    let g = grid()
-    // dois zumbis à mesma distância do jogador, com a mesma velocidade; só um passou dos 40 s
-    let px = w[H_PX]
-    let py = w[H_PY]
-    add_zombie(mut w, mut z, px - 400.0, py, 0.0)
-    add_zombie(mut w, mut z, px + 400.0, py, 0.0)
-    z[6] = 20.0
-    z[ZS + 6] = 20.0
-    z[Z_AGE] = FURY_AGE + 0.1
-    let x0 = z[0]
-    let x1 = z[ZS]
-    for _ in 0..50 { tick(mut w, mut z, mut g, idle(), 0.02) }
-    let furious = z[0] - x0
-    let calm = x1 - z[ZS]
-    assert std.f32.abs(calm - 20.0) < 0.1
-    assert std.f32.abs(furious - 32.0) < 0.1
 }

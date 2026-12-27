@@ -1,0 +1,321 @@
+namespace zumbis
+
+// A horda: grade espacial, nascimento em anel, reposicionamento e o comportamento de cada inimigo.
+
+priv fn cell_axis(v: f32, n: u64) -> u64 {
+    std.f32.clamp(v / CELL, 0.0, n.to_f32() - 1.0).to_u64()
+}
+
+/// Faixa de células da grade que cobre um quadrado de lado `2 * r` em volta de um ponto.
+@derive(Copy)
+priv struct Cells {
+    x0: u64
+    y0: u64
+    x1: u64
+    y1: u64
+}
+
+priv fn cells_around(x: f32, y: f32, r: f32) -> Cells {
+    Cells {
+        x0: cell_axis(x - r, GW)
+        y0: cell_axis(y - r, GH)
+        x1: cell_axis(x + r, GW)
+        y1: cell_axis(y + r, GH)
+    }
+}
+
+/// Lista ligada de zumbis por célula: `g[célula]` é o primeiro e `g[NCELL + i]` o seguinte.
+priv fn build_grid(w: [f32], z: [f32], mut g: [i32]) {
+    for c in 0..NCELL { g[c] = -1 }
+    let nz = w[H_NZ].to_u64()
+    for i in 0..nz {
+        let o = i * ZS
+        let c = cell_axis(z[o + 1], GH) * GW + cell_axis(z[o], GW)
+        g[NCELL + i] = g[c]
+        g[c] = i.to_i32()
+    }
+}
+
+/// Acrescenta um zumbi. Se `z` estiver cheio o zumbi é descartado; o host aumenta `z` antes disso.
+pub fn add_zombie(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) {
+    let n = w[H_NZ].to_u64()
+    if (n + 1) * ZS > z.len() { return }
+    w[H_NZ] = (n + 1).to_f32()
+    let k = kind.to_u64()
+    let r = rnd(mut w)
+    let phase = rnd(mut w)
+    let o = n * ZS
+    for f in 0..ZS { z[o + f] = 0.0 }
+    z[o] = x
+    z[o + 1] = y
+    z[o + Z_HP] = enemy_stat(k, 0) * horde_toughness(w[H_TIME])
+    z[o + Z_KIND] = kind
+    z[o + Z_SPEED] = enemy_stat(k, 1) + r * enemy_stat(k, 2)
+    z[o + Z_PHASE] = phase
+    z[o + Z_CD] = phase * SPIT_INTERVAL
+}
+
+@derive(Copy)
+pub struct Point {
+    pub x: f32
+    pub y: f32
+}
+
+// meia largura e meia altura do anel de nascimento: a tela mais uma margem
+pub const RING_X: f32 = 840.0
+pub const RING_Y: f32 = 490.0
+const RING_DEPTH: f32 = 70.0
+
+/// Um ponto logo fora da tela, em qualquer lado do jogador, sempre dentro do mapa.
+pub fn ring_point(mut w: [f32]) -> Point {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let best = Point { x: px, y: py }
+    // perto da borda do mapa parte do anel cai fora: sorteia de novo até cair dentro
+    for _ in 0..24 {
+        let t = rnd(mut w) * 2.0 * (RING_X + RING_Y)
+        let far = rnd(mut w) * RING_DEPTH
+        let flip: f32 = if rnd(mut w) < 0.5 { -1.0 } else { 1.0 }
+        let dx: f32 = 0.0
+        let dy: f32 = 0.0
+        if t < 2.0 * RING_X {
+            dx = t - RING_X
+            dy = flip * (RING_Y + far)
+        } else {
+            dx = flip * (RING_X + far)
+            dy = t - 2.0 * RING_X - RING_Y
+        }
+        best = Point { x: px + dx, y: py + dy }
+        if best.x >= 0.0 && best.y >= 0.0 && best.x <= WORLD_W && best.y <= WORLD_H { return best }
+    }
+    // canto sem sorte: o lado oposto à borda mais próxima está sempre livre
+    let sx: f32 = if px < WORLD_W * 0.5 { 1.0 } else { -1.0 }
+    Point { x: px + sx * RING_X, y: py }
+}
+
+/// Que inimigo nasce aos `t` segundos, dado um sorteio `r` em [0, 1).
+pub fn pick_kind(t: f32, r: f32) -> f32 {
+    let left = r
+    for k in 1..N_KINDS {
+        if t >= enemy_stat(k, 4) {
+            left -= enemy_stat(k, 5)
+            if left < 0.0 { return k.to_f32() }
+        }
+    }
+    KIND_WALKER
+}
+
+priv fn spawn_zombie(mut w: [f32], mut z: [f32]) {
+    let at = ring_point(mut w)
+    let r = rnd(mut w)
+    let kind = pick_kind(w[H_TIME], r)
+    // cuspidor não chega perto e por isso acumula: o excedente nasce andarilho
+    if kind == KIND_SPITTER {
+        if w[H_SPITTERS] >= MAX_SPITTERS { kind = KIND_WALKER } else { w[H_SPITTERS] += 1.0 }
+    }
+    add_zombie(mut w, mut z, at.x, at.y, kind)
+    w[H_SPAWNED] += 1.0
+}
+
+/// A partida já começa com alguns andarilhos à vista, para o primeiro nível não demorar.
+priv fn spawn_opening(mut w: [f32], mut z: [f32]) {
+    for _ in 0..OPENING {
+        let a = rnd(mut w) * std.f32.TAU
+        let d = 380.0 + rnd(mut w) * 160.0
+        let x = w[H_PX] + std.f32.cos(a) * d
+        let y = w[H_PY] + std.f32.sin(a) * d
+        add_zombie(mut w, mut z, x, y, KIND_WALKER)
+        w[H_SPAWNED] += 1.0
+    }
+}
+
+const OPENING: u64 = 36
+const NATURAL_BARRELS: f32 = 70.0
+
+/// A horda nasce o tempo todo, cada vez mais rápido. Barris novos aparecem de tempos em tempos.
+priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
+    if w[H_SPAWN_ON] == 0.0 { return }
+    if w[H_SPAWNED] == 0.0 { spawn_opening(mut w, mut z) }
+    w[H_SPAWN_ACC] += spawn_rate(w[H_TIME]) * dt
+    while w[H_SPAWN_ACC] >= 1.0 {
+        w[H_SPAWN_ACC] -= 1.0
+        spawn_zombie(mut w, mut z)
+    }
+    w[H_BARREL_T] -= dt
+    if w[H_BARREL_T] <= 0.0 {
+        w[H_BARREL_T] = 6.0
+        if w[H_NR] < NATURAL_BARRELS {
+            let at = ring_point(mut w)
+            add_barrel(mut w, at.x, at.y)
+        }
+    }
+}
+
+// quem passa desta distância do jogador, em cada eixo, volta para o anel
+pub const FAR_X: f32 = 1250.0
+pub const FAR_Y: f32 = 900.0
+
+/// Zumbi que ficou para trás reaparece no anel, do lado que o sorteio mandar.
+priv fn recycle_far(mut w: [f32], mut z: [f32]) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let nz = w[H_NZ].to_u64()
+    for i in 0..nz {
+        let o = i * ZS
+        let far = std.f32.abs(z[o] - px) > FAR_X || std.f32.abs(z[o + 1] - py) > FAR_Y
+        // quem está com o pavio aceso termina a cadeia onde está
+        if far && z[o + Z_FUSE] == 0.0 {
+            let at = ring_point(mut w)
+            z[o] = at.x
+            z[o + 1] = at.y
+            z[o + Z_KX] = 0.0
+            z[o + Z_KY] = 0.0
+            w[H_RECYCLED] += 1.0
+        }
+    }
+}
+
+priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let pvx = w[H_PVX]
+    let pvy = w[H_PVY]
+    let over = w[H_OVER] != 0.0
+    let bait_on = w[H_BAIT_T] > 0.0
+    let bait_x = w[H_BAIT_X]
+    let bait_y = w[H_BAIT_Y]
+    let decay = 1.0 - std.f32.min(1.0, 5.0 * dt)
+    let nz = w[H_NZ].to_u64()
+    let turn = w[H_STEPS].to_u64() % 2
+    let touching: f32 = 0.0
+    let spitters: f32 = 0.0
+    for i in 0..nz {
+        let o = i * ZS
+        let x = z[o]
+        let y = z[o + 1]
+        let kind = z[o + Z_KIND]
+        let phase = z[o + Z_PHASE]
+        let age = z[o + Z_AGE] + dt
+        z[o + Z_AGE] = age
+        // fúria: quem está vivo há muito tempo acelera, para esperar não ser de graça
+        let speed = if age > FURY_AGE { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
+        if z[o + Z_STATE] != STATE_NONE {
+            z[o + Z_STATE_T] -= dt
+            if z[o + Z_STATE_T] <= 0.0 { z[o + Z_STATE] = STATE_NONE }
+        }
+        let to_px = px - x
+        let to_py = py - y
+        let d = std.f32.sqrt(to_px * to_px + to_py * to_py) + 0.001
+        // cada um mira um pouco à frente de quem corre, uns mais e outros menos: é o que fecha o cerco
+        let lead = phase * std.f32.min(d / 220.0, 1.5)
+        let dx = to_px + pvx * lead
+        let dy = to_py + pvy * lead
+        let lured = false
+        if bait_on {
+            let bx = bait_x - x
+            let by = bait_y - y
+            if bx * bx + by * by < BAIT_RADIUS * BAIT_RADIUS {
+                lured = true
+                dx = bx
+                dy = by
+                speed *= BAIT_PULL
+            }
+        }
+        let len = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+        let ux = dx / len
+        let uy = dy / len
+        // chegou na isca: para em cima dela em vez de tremer
+        if lured && len < 6.0 { speed = 0.0 }
+        let vx = ux * speed
+        let vy = uy * speed
+        if kind == KIND_RUNNER && !lured && d > 70.0 {
+            let sway = std.f32.sin(age * 5.0 + phase * std.f32.TAU) * speed * 0.9
+            vx -= uy * sway
+            vy += ux * sway
+        } else if kind == KIND_SPITTER {
+            spitters += 1.0
+            z[o + Z_CD] = std.f32.max(z[o + Z_CD] - dt, 0.0)
+            if !lured && d < SPITTER_RANGE {
+                vx = 0.0
+                vy = 0.0
+                if z[o + Z_CD] <= 0.0 && !over && z[o + Z_HP] > 0.0 {
+                    z[o + Z_CD] = SPIT_INTERVAL
+                    add_spit(mut w, x, y, to_px / d * SPIT_SPEED, to_py / d * SPIT_SPEED)
+                }
+            }
+        }
+        let body = enemy_stat(kind.to_u64(), 3)
+        if d < body + 7.0 { touching += 1.0 }
+        let push_x: f32 = 0.0
+        let push_y: f32 = 0.0
+        // afasta dos vizinhos para a horda não virar um ponto só; é a parte cara, então
+        // cada metade da horda faz isso em passos alternados
+        if i % 2 == turn {
+            let c = cells_around(x, y, SPACING)
+            for yy in c.y0..=c.y1 {
+                for xx in c.x0..=c.x1 {
+                    let j = g[yy * GW + xx]
+                    while j >= 0 {
+                        let ju = j.to_u64()
+                        if ju != i {
+                            let q = ju * ZS
+                            let ex = x - z[q]
+                            let ey = y - z[q + 1]
+                            let e2 = ex * ex + ey * ey
+                            if e2 < SPACING * SPACING && e2 > 0.0001 {
+                                let e = std.f32.sqrt(e2)
+                                let f = (SPACING - e) * 0.6 / e
+                                push_x += ex * f
+                                push_y += ey * f
+                            }
+                        }
+                        j = g[NCELL + ju]
+                    }
+                }
+            }
+            push_x = std.f32.clamp(push_x, -MAX_PUSH, MAX_PUSH)
+            push_y = std.f32.clamp(push_y, -MAX_PUSH, MAX_PUSH)
+        }
+        z[o] = std.f32.clamp(x + (vx + z[o + Z_KX]) * dt + push_x, 0.0, WORLD_W)
+        z[o + 1] = std.f32.clamp(y + (vy + z[o + Z_KY]) * dt + push_y, 0.0, WORLD_H)
+        z[o + Z_KX] *= decay
+        z[o + Z_KY] *= decay
+    }
+    w[H_SPITTERS] = spitters
+    if touching > 0.0 {
+        let hurt = contact_damage(w[H_TIME]) * std.f32.min(touching, CONTACT_CAP) * dt
+        damage_player(mut w, hurt)
+    }
+}
+
+const SPACING: f32 = 16.0
+const MAX_PUSH: f32 = 8.0
+
+priv fn add_spit(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NSPIT, SPIT0, SPITS, MAX_SPIT) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = 4.0
+}
+
+/// O cuspe voa devagar em linha reta e só acerta o jogador.
+priv fn step_spits(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NSPIT].to_u64() {
+        let o = SPIT0 + i * SPITS
+        w[o] += w[o + 2] * dt
+        w[o + 1] += w[o + 3] * dt
+        w[o + 4] -= dt
+        let dx = w[o] - w[H_PX]
+        let dy = w[o + 1] - w[H_PY]
+        let hit = dx * dx + dy * dy < 15.0 * 15.0
+        if hit { damage_player(mut w, SPIT_DAMAGE) }
+        if hit || w[o + 4] <= 0.0 {
+            swap_remove(mut w, H_NSPIT, SPIT0, SPITS, i)
+        } else {
+            i += 1
+        }
+    }
+}

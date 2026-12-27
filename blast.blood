@@ -1,0 +1,286 @@
+namespace zumbis
+
+// Explosões, deflagração em onda, contagem da cadeia e os efeitos visuais delas.
+
+// cada salto da reação espera entre JUMP_MIN e JUMP_MIN + JUMP_VAR segundos
+const JUMP_MIN: f32 = 0.06
+const JUMP_VAR: f32 = 0.06
+// pavio que já acabou, à espera de vaga no teto de reações do quadro
+const FUSE_READY: f32 = 0.0001
+pub const MAX_REACTIONS: u64 = 120
+pub const CHAIN_GAP: f32 = 0.6
+
+/// Uma explosão. `hurt` é o dano máximo ao jogador (as dele passam zero), `origin` liga os abates
+/// à cadeia de quem começou e `wild` deixa a Mistura instável acender zumbis secos.
+@derive(Copy)
+pub struct Blast {
+    pub x: f32
+    pub y: f32
+    pub radius: f32
+    pub damage: f32
+    pub hurt: f32
+    pub origin: f32
+    pub wild: bool
+}
+
+/// Cada disparo do jogador é uma origem: tudo que ele matar, direta ou indiretamente, soma na mesma cadeia.
+pub fn new_origin(mut w: [f32]) -> f32 {
+    w[H_SEQ] += 1.0
+    w[H_SEQ]
+}
+
+/// Fere e arremessa zumbis, acende os encharcados e os barris próximos.
+/// `g` precisa refletir as posições atuais.
+pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
+    let r2 = b.radius * b.radius
+    // empurrão cresce com a área: a deflagração, pequena, não pode soprar a horda para fora do alcance da onda
+    let push = std.f32.min(r2 * 0.19, 1100.0)
+    let mix = if b.wild { stat(w, ITEM_MIX, 0) } else { 0.0 }
+    let c = cells_around(b.x, b.y, b.radius)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - b.x
+                let dy = z[o + 1] - b.y
+                let d2 = dx * dx + dy * dy
+                if d2 < r2 {
+                    let d = std.f32.sqrt(d2) + 0.001
+                    let f = 1.0 - d / b.radius
+                    z[o + Z_HP] -= b.damage * (0.25 + 0.75 * f)
+                    z[o + Z_KX] += dx / d * push * f
+                    z[o + Z_KY] += dy / d * push * f
+                    if z[o + Z_FUSE] == 0.0 {
+                        z[o + Z_ORIGIN] = b.origin
+                        light(mut w, mut z, o, mix)
+                    }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    let nr = w[H_NR].to_u64()
+    for i in 0..nr {
+        let o = R0 + i * RS
+        let dx = w[o] - b.x
+        let dy = w[o + 1] - b.y
+        if dx * dx + dy * dy < r2 * 1.3 && w[o + 2] == 0.0 {
+            w[o + 2] = 0.07 + rnd(mut w) * 0.2
+            w[o + 3] = b.origin
+        }
+    }
+    let pdx = w[H_PX] - b.x
+    let pdy = w[H_PY] - b.y
+    let pd = std.f32.sqrt(pdx * pdx + pdy * pdy)
+    if pd < b.radius && b.hurt > 0.0 { damage_player(mut w, b.hurt * (1.0 - pd / b.radius)) }
+    burst(mut w, b.x, b.y, (b.radius * 0.35).to_u64(), b.radius * 2.6, 0.55, 1.0, 0.0, 0.0)
+    burst(mut w, b.x, b.y, (b.radius * 0.1).to_u64(), b.radius * 0.9, 1.3, 2.0, 0.0, 0.0)
+    burst(mut w, b.x, b.y, (b.radius * 0.15).to_u64(), b.radius * 4.5, 0.4, 3.0, 0.0, 0.0)
+    if alloc_slot(mut w, H_NX, X0, XS, MAX_X) is .Some(o) {
+        w[o] = b.x
+        w[o + 1] = b.y
+        w[o + 2] = 0.0
+        w[o + 3] = b.radius
+    }
+    w[H_SHAKE] = std.f32.min(w[H_SHAKE] + b.radius * 0.06, 22.0)
+}
+
+/// Decide se o zumbi atingido vai estourar: encharcado, inflado morto, ou seco com azar.
+priv fn light(mut w: [f32], mut z: [f32], o: u64, mix: f32) {
+    let lit = false
+    if z[o + Z_STATE] == STATE_OIL {
+        // a deflagração consome o óleo; o zumbi só estoura quando o pavio acaba
+        z[o + Z_STATE] = STATE_NONE
+        lit = true
+    } else if z[o + Z_KIND] == KIND_BLOATED && z[o + Z_HP] <= 0.0 && z[o + Z_MARK] != MARK_BURST {
+        lit = true
+    } else if mix > 0.0 && z[o + Z_MARK] == MARK_NONE {
+        if rnd(mut w) < mix {
+            z[o + Z_MARK] = MARK_DRY
+            lit = true
+        }
+    }
+    if lit { z[o + Z_FUSE] = JUMP_MIN + rnd(mut w) * JUMP_VAR }
+}
+
+/// A fila de reações é o próprio pavio de cada zumbi, então não tem capacidade a estourar.
+/// No máximo MAX_REACTIONS estouram por quadro; as que sobram esperam o quadro seguinte.
+priv fn step_reactions(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let nz = w[H_NZ].to_u64()
+    // primeiro desconta o tempo de todos, para quem acender agora não perder um quadro de pavio
+    for i in 0..nz {
+        let o = i * ZS
+        if z[o + Z_FUSE] > 0.0 { z[o + Z_FUSE] = std.f32.max(z[o + Z_FUSE] - dt, FUSE_READY) }
+    }
+    let scale = blast_scale(w)
+    let ran: u64 = 0
+    let waiting: f32 = 0.0
+    for i in 0..nz {
+        let o = i * ZS
+        if z[o + Z_FUSE] > 0.0 {
+            if z[o + Z_FUSE] <= FUSE_READY && ran < MAX_REACTIONS {
+                ran += 1
+                z[o + Z_FUSE] = 0.0
+                let bloated = z[o + Z_KIND] == KIND_BLOATED
+                let wild = z[o + Z_MARK] != MARK_DRY
+                if bloated {
+                    // estourou de vez: não sobra inflado para estourar de novo
+                    z[o + Z_MARK] = MARK_BURST
+                    z[o + Z_HP] = 0.0
+                }
+                let radius = if bloated { BLOATED_RADIUS } else { DEFLAG_RADIUS }
+                let b = Blast {
+                    x: z[o]
+                    y: z[o + 1]
+                    radius: radius * scale
+                    damage: DEFLAG_DAMAGE
+                    hurt: if bloated { BLOATED_HURT } else { 0.0 }
+                    origin: z[o + Z_ORIGIN]
+                    wild
+                }
+                explode(mut w, mut z, g, b)
+            } else {
+                waiting += 1.0
+            }
+        }
+    }
+    w[H_PENDING] = waiting
+}
+
+/// Quanto vale cada abate de uma cadeia com `kills` abates.
+pub fn chain_multiplier(kills: f32) -> f32 {
+    if kills >= 400.0 { return 5.0 }
+    if kills >= 150.0 { return 4.0 }
+    if kills >= 60.0 { return 3.0 }
+    if kills >= 25.0 { return 2.0 }
+    if kills >= 10.0 { return 1.5 }
+    1.0
+}
+
+/// Soma um abate à cadeia da origem dele e devolve o XP que ele solta. O multiplicador vale para a
+/// cadeia inteira: quem faz a cadeia passar de faixa solta também a correção dos anteriores.
+priv fn count_kill(mut w: [f32], origin: f32) -> f32 {
+    w[H_KILLS] += 1.0
+    let n = w[H_NCH].to_u64()
+    let at: u64 = MAX_CH
+    for i in 0..n {
+        if w[CH0 + i * CHS] == origin { at = i }
+    }
+    if at == MAX_CH {
+        if n >= MAX_CH { return 1.0 }
+        at = n
+        w[H_NCH] = (n + 1).to_f32()
+        w[CH0 + at * CHS] = origin
+        w[CH0 + at * CHS + 1] = 0.0
+    }
+    let o = CH0 + at * CHS
+    let before = w[o + 1]
+    let after = before + 1.0
+    w[o + 1] = after
+    w[o + 2] = 0.0
+    w[H_BEST] = std.f32.max(w[H_BEST], after)
+    after * chain_multiplier(after) - before * chain_multiplier(before)
+}
+
+/// Fecha as cadeias paradas há CHAIN_GAP segundos e publica a maior das que ainda correm.
+priv fn step_chains(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    let top: f32 = 0.0
+    while i < w[H_NCH].to_u64() {
+        let o = CH0 + i * CHS
+        w[o + 2] += dt
+        if w[o + 2] > CHAIN_GAP {
+            swap_remove(mut w, H_NCH, CH0, CHS, i)
+        } else {
+            top = std.f32.max(top, w[o + 1])
+            i += 1
+        }
+    }
+    w[H_CHAIN] = top
+    w[H_MULT] = chain_multiplier(top)
+}
+
+/// Tira os zumbis mortos do mundo, deixando sangue, XP e às vezes um item.
+/// Muda os índices de `z`: depois daqui a grade não vale mais.
+priv fn reap(mut w: [f32], mut z: [f32]) {
+    let i: u64 = 0
+    while i < w[H_NZ].to_u64() {
+        let o = i * ZS
+        // quem está com o pavio aceso só sai do mundo depois de estourar
+        if z[o + Z_HP] <= 0.0 && z[o + Z_FUSE] == 0.0 {
+            let origin = z[o + Z_ORIGIN]
+            let x = z[o]
+            let y = z[o + 1]
+            let kx = z[o + Z_KX] * 0.35
+            let ky = z[o + Z_KY] * 0.35
+            let last = w[H_NZ].to_u64() - 1
+            for k in 0..ZS {
+                let v = z[last * ZS + k]
+                z[o + k] = v
+            }
+            w[H_NZ] = last.to_f32()
+            burst(mut w, x, y, 9, 130.0, 0.7, 0.0, kx, ky)
+            let xp = count_kill(mut w, origin)
+            drop_xp(mut w, x, y, xp)
+            drop_item(mut w, x, y)
+        } else {
+            i += 1
+        }
+    }
+}
+
+priv fn add_particle(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32, life: f32, kind: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NP, P0, PS, MAX_P) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = life
+    w[o + 5] = life
+    w[o + 6] = kind
+}
+
+/// Espalha `n` partículas em todas as direções a partir de um ponto.
+priv fn burst(mut w: [f32], x: f32, y: f32, n: u64, speed: f32, life: f32, kind: f32, bvx: f32, bvy: f32) {
+    for _ in 0..n {
+        if w[H_NP].to_u64() >= MAX_P { return }
+        let a = rnd(mut w) * std.f32.TAU
+        let s = (0.15 + rnd(mut w) * 0.85) * speed
+        let l = (0.4 + rnd(mut w) * 0.6) * life
+        add_particle(mut w, x, y, std.f32.cos(a) * s + bvx, std.f32.sin(a) * s + bvy, l, kind)
+    }
+}
+
+priv fn step_particles(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NP].to_u64() {
+        let o = P0 + i * PS
+        w[o + 4] -= dt
+        if w[o + 4] <= 0.0 {
+            swap_remove(mut w, H_NP, P0, PS, i)
+        } else {
+            let drag = if w[o + 6] == 2.0 { 2.0 } else { 5.0 }
+            let k = 1.0 - std.f32.min(1.0, drag * dt)
+            w[o] += w[o + 2] * dt
+            w[o + 1] += w[o + 3] * dt
+            w[o + 2] *= k
+            w[o + 3] *= k
+            i += 1
+        }
+    }
+}
+
+priv fn step_flashes(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NX].to_u64() {
+        let o = X0 + i * XS
+        w[o + 2] += dt
+        if w[o + 2] > 0.4 {
+            swap_remove(mut w, H_NX, X0, XS, i)
+        } else {
+            i += 1
+        }
+    }
+}

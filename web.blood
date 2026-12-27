@@ -18,9 +18,32 @@ pub fn zb_init(mut w: [f32], seed: u32) {
     init(mut w, seed)
 }
 
+/// Um passo de 1/60 s. `buttons` soma 1 (detonador), 2 (preparador) e 4 (isca).
 @export("zb_tick")
-pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, fire: u32, can: u32, dt: f32) {
+pub fn zb_tick(mut w: [f32], mut z: [f32], mut g: [i32], ax: f32, ay: f32, mx: f32, my: f32, buttons: u32) {
     if w.len() < WORLD_LEN { return }
-    let input = Input { ax, ay, mx, my, fire: fire != 0, can: can != 0 }
-    tick(mut w, mut z, mut g, input, dt)
+    let fire = buttons & 1 != 0
+    let prep = buttons & 2 != 0
+    let bait = buttons & 4 != 0
+    tick(mut w, mut z, mut g, Input { ax, ay, mx, my, fire, prep, bait })
+}
+
+/// Escolhe a carta 0, 1 ou 2 e solta a simulação.
+@export("zb_choose")
+pub fn zb_choose(mut w: [f32], card: u32) {
+    if w.len() < WORLD_LEN { return }
+    choose(mut w, card.to_u64())
+}
+
+/// Troca as três cartas, se ainda houver rerrolagem.
+@export("zb_reroll")
+pub fn zb_reroll(mut w: [f32]) {
+    if w.len() < WORLD_LEN { return }
+    reroll(mut w)
+}
+
+/// Número da tabela de itens, para as cartas mostrarem o que cada nível muda.
+@export("zb_item_stat")
+pub fn zb_item_stat(item: u32, level: u32, column: u32) -> f32 {
+    item_stat(item.to_u64(), level.to_u64(), column.to_u64())
 }

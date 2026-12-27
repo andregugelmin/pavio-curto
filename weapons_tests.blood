@@ -1,0 +1,220 @@
+namespace zumbis
+
+test "um missil explode no primeiro zumbi, mata os vizinhos e nao fere o jogador" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    put(mut w, mut z, px + 200.0, py, KIND_WALKER)
+    put(mut w, mut z, px + 220.0, py + 10.0, KIND_WALKER)
+    put(mut w, mut z, px + 225.0, py - 12.0, KIND_WALKER)
+    put(mut w, mut z, px - 400.0, py, KIND_WALKER)
+    run(mut w, mut z, mut g, Input { mx: px + 200.0, my: py, fire: true, ..idle() }, 1)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_KILLS] == 3.0
+    assert w[H_NZ] == 1.0
+    assert w[H_HP] == 100.0
+}
+
+/// Passos entre o primeiro e o segundo míssil, com o botão preso.
+priv fn missile_gap(mut w: [f32]) -> u64 {
+    let z = zombies()
+    let g = grid()
+    let shot = Input { mx: 3000.0, my: 2000.0, fire: true, ..idle() }
+    run(mut w, mut z, mut g, shot, 1)
+    let steps: u64 = 0
+    while w[H_SEQ] < 2.0 && steps < 200 {
+        run(mut w, mut z, mut g, shot, 1)
+        steps += 1
+    }
+    steps
+}
+
+test "Lanca-misseis atira mais rapido a cada nivel, e o Pavio rapido encurta a recarga" {
+    let base = empty_world()
+    let better = empty_world()
+    set_item(mut better, ITEM_MISSILE, 5)
+    let fused = empty_world()
+    set_item(mut fused, ITEM_FUSE, 5)
+    let slow = missile_gap(mut base)
+    let fast = missile_gap(mut better)
+    let short = missile_gap(mut fused)
+    let steps = item_stat(ITEM_MISSILE, 1, 2) / STEP
+    assert std.f32.abs(slow.to_f32() - steps) <= 1.0
+    assert fast < slow
+    // 40% a menos no nível 5
+    assert std.f32.abs(short.to_f32() - steps * 0.6) <= 1.0
+}
+
+test "o galao cai exatamente no cursor e respeita a recarga" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let throw = Input { mx: 1800.0, my: 1900.0, prep: true, ..idle() }
+    run(mut w, mut z, mut g, throw, 40)
+    assert w[H_NCAN] == 0.0
+    assert w[H_NPUD] == 1.0
+    assert std.f32.abs(w[PUD0] - 1800.0) < 0.5
+    assert std.f32.abs(w[PUD0 + 1] - 1900.0) < 0.5
+    assert w[PUD0 + 3] == item_stat(ITEM_CAN, 1, 0)
+    run(mut w, mut z, mut g, throw, 130)
+    assert w[H_NPUD] + w[H_NCAN] == 1.0
+    run(mut w, mut z, mut g, throw, 15)
+    assert w[H_NPUD] + w[H_NCAN] == 2.0
+}
+
+test "o oleo encharca quem pisa na poca, seca com o tempo e a poca some" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let inside = put(mut w, mut z, FX, FY, KIND_WALKER)
+    let outside = put(mut w, mut z, FX + 200.0, FY, KIND_WALKER)
+    add_puddle(mut w, FX + 20.0, FY, 110.0, 1.0, PUDDLE_CAN)
+    run(mut w, mut z, mut g, idle(), 2)
+    assert z[inside + Z_STATE] == STATE_OIL
+    assert z[inside + Z_STATE_T] > 11.9
+    assert z[outside + Z_STATE] == STATE_NONE
+    run(mut w, mut z, mut g, idle(), 70)
+    assert w[H_NPUD] == 0.0
+    assert z[inside + Z_STATE] == STATE_OIL
+    run(mut w, mut z, mut g, idle(), 720)
+    assert z[inside + Z_STATE] == STATE_NONE
+}
+
+test "o preparador Barril planta no cursor um barril do nivel atual" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    set_item(mut w, ITEM_CAN, 0)
+    set_item(mut w, ITEM_BARREL, 3)
+    run(mut w, mut z, mut g, Input { mx: 1700.0, my: 2100.0, prep: true, ..idle() }, 40)
+    assert w[H_NPUD] == 0.0
+    assert w[H_NR] == 1.0
+    assert std.f32.abs(w[R0] - 1700.0) < 0.5
+    assert w[R0 + 4] == item_stat(ITEM_BARREL, 3, 0)
+    assert w[H_PREP_MAX] == item_stat(ITEM_BARREL, 3, 2)
+}
+
+test "sem vaga, o barril novo toma o lugar do mais distante" {
+    let w = empty_world()
+    add_barrel(mut w, 50.0, 50.0)
+    for i in 1..MAX_R { add_barrel(mut w, 1900.0 + i.to_f32(), 1900.0) }
+    add_barrel(mut w, 2100.0, 2100.0)
+    assert w[H_NR] == MAX_R.to_f32()
+    let far: u64 = 0
+    for i in 0..MAX_R {
+        if w[R0 + i * RS] == 50.0 { far += 1 }
+    }
+    assert far == 0
+}
+
+test "barris explodem em cadeia" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_barrel(mut w, FX, FY)
+    add_barrel(mut w, FX + 100.0, FY)
+    add_barrel(mut w, FX + 200.0, FY)
+    put(mut w, mut z, FX + 240.0, FY, KIND_WALKER)
+    boom(mut w, mut z, mut g, FX - 80.0, FY, 130.0, 320.0)
+    run(mut w, mut z, mut g, idle(), 90)
+    assert w[H_NR] == 0.0
+    assert w[H_NZ] == 0.0
+}
+
+test "o barril passa adiante a cadeia de quem o acendeu" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_barrel(mut w, FX + 60.0, FY)
+    put(mut w, mut z, FX, FY, KIND_WALKER)
+    put(mut w, mut z, FX + 140.0, FY, KIND_WALKER)
+    boom(mut w, mut z, mut g, FX, FY, 75.0, 400.0)
+    run(mut w, mut z, mut g, idle(), 40)
+    assert w[H_KILLS] == 2.0
+    assert w[H_BEST] == 2.0
+}
+
+test "a explosao de barril fere o jogador" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_barrel(mut w, 2040.0, 2000.0)
+    w[R0 + 2] = 0.01
+    run(mut w, mut z, mut g, idle(), 2)
+    assert w[H_HP] < 100.0
+    assert w[H_HP] >= 100.0 - BARREL_HURT
+}
+
+test "Minas sao plantadas atras de quem anda, armam e estouram ao toque" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    set_item(mut w, ITEM_MINES, 1)
+    run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 1)
+    assert w[H_NMINE] == 1.0
+    assert w[MINE0] < w[H_PX] - 15.0
+    // a primeira sai na hora e a segunda dois segundos depois
+    run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 60)
+    assert w[H_NMINE] == 1.0
+    run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 65)
+    assert w[H_NMINE] == 2.0
+    let x = w[MINE0]
+    let y = w[MINE0 + 1]
+    put(mut w, mut z, x, y, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_KILLS] == 1.0
+    assert w[H_NMINE] == 1.0
+}
+
+test "o Drone bombardeia o maior aglomerado" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    set_item(mut w, ITEM_DRONE, 1)
+    // um sozinho de um lado e quinze juntos do outro
+    let alone = put(mut w, mut z, 2300.0, 2000.0, KIND_WALKER)
+    for i in 0..15 { put(mut w, mut z, 1700.0 + (i % 5).to_f32() * 17.0, 2100.0 + (i / 5).to_f32() * 17.0, KIND_WALKER) }
+    run(mut w, mut z, mut g, idle(), 40)
+    assert w[H_KILLS] >= 10.0
+    assert z[alone + Z_HP] == 70.0
+    assert w[H_NBOMB] == 0.0
+}
+
+test "o Rastro de oleo pinga ao andar, encharca e nao atrasa quem o deixou" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    set_item(mut w, ITEM_TRAIL, 1)
+    let x0 = w[H_PX]
+    run(mut w, mut z, mut g, idle(), 30)
+    assert w[H_NPUD] == 0.0
+    run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 60)
+    assert w[H_NPUD] >= 5.0
+    assert std.f32.abs(w[H_PX] - x0 - PLAYER_SPEED) < 2.0
+    let x = w[PUD0]
+    let y = w[PUD0 + 1]
+    let on_trail = put(mut w, mut z, x, y, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert z[on_trail + Z_STATE] == STATE_OIL
+}
+
+test "Polvora aumenta o alcance das explosoes" {
+    let hits: [f32; 2] = [0.0, 0.0]
+    for round in 0..2u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        set_item(mut w, ITEM_POWDER, round * 5)
+        // o míssil bate no primeiro; o segundo está a 90, fora do raio de 70 e dentro do de 105
+        put(mut w, mut z, 2200.0, 2000.0, KIND_WALKER)
+        let far = put(mut w, mut z, 2283.0, 2000.0, KIND_WALKER)
+        run(mut w, mut z, mut g, Input { mx: 2200.0, my: 2000.0, fire: true, ..idle() }, 1)
+        run(mut w, mut z, mut g, idle(), 40)
+        hits[round] = if w[H_NZ] == 0.0 || z[far + Z_HP] < 70.0 { 1.0 } else { 0.0 }
+        if w[H_NZ] == 1.0 && z[Z_HP] < 70.0 { hits[round] = 1.0 }
+    }
+    assert hits[0] == 0.0
+    assert hits[1] == 1.0
+}

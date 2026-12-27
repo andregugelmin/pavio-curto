@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pavio Curto: desenho em WebGL2</title>
+<style>
+  :root { color-scheme: dark; --texto: #eef0e8; --fraco: #a9ae9f; --painel: rgba(12, 14, 11, 0.88); --linha: rgba(255, 255, 255, 0.16); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; color: var(--texto); font: 500 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  [hidden] { display: none !important; }
+  #painel { position: fixed; top: 12px; left: 12px; width: 270px; max-height: calc(100vh - 24px); overflow: auto; padding: 12px; display: grid; gap: 10px; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; }
+  #painel summary { cursor: pointer; font-weight: 700; }
+  #painel label { display: grid; gap: 2px; }
+  #painel label.linha { display: flex; gap: 8px; align-items: center; }
+  input[type=range] { width: 100%; accent-color: #ffc04d; }
+  select, button { font: inherit; color: inherit; background: #1b1f18; border: 1px solid var(--linha); border-radius: 6px; padding: 6px 8px; width: 100%; }
+  button { cursor: pointer; }
+  button:hover, button:focus-visible { border-color: #ffc04d; outline: none; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; margin: 0; font-variant-numeric: tabular-nums; }
+  dt { color: var(--fraco); } dd { margin: 0; text-align: right; }
+  #tabela { position: fixed; right: 12px; bottom: 12px; padding: 12px; background: var(--painel); border: 1px solid var(--linha); border-radius: 8px; font-variant-numeric: tabular-nums; max-width: calc(100vw - 24px); overflow: auto; }
+  #tabela th, #tabela td { padding: 2px 8px; text-align: right; } #tabela th { color: var(--fraco); font-weight: 500; }
+  #rotulos span { position: fixed; transform: translate(-50%, -50%); font-size: 13px; text-shadow: 0 1px 2px #000; white-space: nowrap; pointer-events: none; }
+  #erro { position: fixed; inset: 0; display: grid; place-content: center; padding: 32px; text-align: center; font-size: 18px; background: #0b0d0a; }
+</style>
+</head>
+<body>
+<canvas id="tela"></canvas>
+<div id="rotulos"></div>
+<details id="painel" open>
+  <summary>Desenho em WebGL2</summary>
+  <label>Cena
+    <select id="cena"><option value="horda">Horda em movimento</option><option value="vitrine">Vitrine de tipos e estados</option></select>
+  </label>
+  <label><span>Zumbis: <b id="n-texto"></b></span><input id="n" type="range" min="0" max="100" step="1" value="50"></label>
+  <label>Onde estão
+    <select id="onde"><option value="tela">Todos na tela</option><option value="mapa">Espalhados pelo mapa</option></select>
+  </label>
+  <label><span>Zoom: <b id="zoom-texto"></b></span><input id="zoom" type="range" min="0.5" max="6" step="0.1" value="1"></label>
+  <label class="linha"><input id="cheio" type="checkbox"> Manter 6 mil partículas</label>
+  <label class="linha"><input id="pausa" type="checkbox"> Pausar</label>
+  <button id="detonar">Detonar o óleo</button>
+  <button id="medir">Medir 10, 50 e 100 mil</button>
+  <dl>
+    <dt>Entre quadros</dt><dd id="m-quadro"></dd>
+    <dt>Processador, desenho</dt><dd id="m-cpu"></dd>
+    <dt>Placa de vídeo</dt><dd id="m-gpu"></dd>
+    <dt>Horda sintética</dt><dd id="m-sim"></dd>
+    <dt>Partículas</dt><dd id="m-part"></dd>
+  </dl>
+</details>
+<div id="tabela" hidden></div>
+<div id="erro" hidden></div>
+<script type="module">
+// Exercita o módulo de desenho com dados sintéticos. A horda daqui só imita o movimento; as regras
+// do jogo ficam na simulação em Blood. ?formato=embaralhado troca a ordem dos campos e tira os
+// opcionais, para provar que o módulo não depende do formato. ?semwebgl2 simula navegador antigo.
+import { createRenderer } from './renderer.mjs';
+
+const $ = id => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const tela = $('tela');
+if (query.has('semwebgl2')) tela.getContext = () => null;
+
+const KIND = ['walker', 'runner', 'bloated', 'spitter', 'fat', 'howler', 'armored', 'cleaner', 'digger', 'nest', 'elite', 'boss'];
+const NAMES = ['andarilho', 'corredor', 'inflado', 'cuspidor', 'gordo', 'uivador', 'blindado', 'faxineiro', 'escavador', 'ninho', 'elite', 'chefe'];
+const SPEED = [50, 130, 40, 50, 28, 45, 40, 48, 60, 0, 60, 30];
+const RADIUS = [8, 7, 12, 9, 17, 11, 12, 11, 11, 26, 20, 46];
+const OIL = 1, FIRE = 2, ICE = 3, SHOCK = 4;
+
+const shuffled = query.get('formato') === 'embaralhado';
+const ZS = shuffled ? 9 : 16;
+const Z = shuffled
+  ? { fuse: 0, age: 1, y: 2, state: 4, x: 5, kind: 7, stateTime: 8 }
+  : { x: 0, y: 1, kind: 5, state: 7, stateTime: 8, age: 9, fuse: 11, phase: 12, radius: 15 };
+const PS = 7, layout = {
+  zombies: { stride: ZS, fields: Z },
+  particles: { stride: PS, fields: { x: 0, y: 1, vx: 2, vy: 3, life: 4, lifeMax: 5, kind: 6 } },
+  flashes: { stride: 4, fields: { x: 0, y: 1, age: 2, radius: 3 } },
+  puddles: { stride: 4, fields: { x: 0, y: 1, time: 2, radius: 3 } },
+  orbs: { stride: 3, fields: { x: 0, y: 1, value: 2 } },
+  picks: { stride: 3, fields: { x: 0, y: 1, kind: 2 } },
+  mines: { stride: 3, fields: { x: 0, y: 1, arming: 2 } },
+  barrels: { stride: 3, fields: { x: 0, y: 1, fuse: 2 } },
+  throws: { stride: 3, fields: { x: 0, y: 1, kind: 2 } },
+  missiles: { stride: 4, fields: { x: 0, y: 1, vx: 2, vy: 3 } },
+  spits: { stride: 4, fields: { x: 0, y: 1, vx: 2, vy: 3 } },
+  bombs: { stride: 3, fields: { x: 0, y: 1, time: 2 } },
+};
+
+// ---- horda sintética ----
+
+const MAX_Z = 100000, MAX_P = 6000, MAX_X = 256, TAU = Math.PI * 2;
+const z = new Float32Array(MAX_Z * ZS), p = new Float32Array(MAX_P * PS), flashes = new Float32Array(MAX_X * 4);
+let seed = 1;
+const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+let n = 0, np = 0, nx = 0, clock = 0, tick = 0, wave = null, nextWave = 2.5;
+const home = { x: 2000, y: 2000 };
+let area = { w: 1600, h: 900 };
+let puddles, zones;
+
+function placePuddles() {
+  puddles = [];
+  for (const [ax, ay] of [[-0.27, -0.24], [0.3, 0.2]]) for (let i = 0; i < 4; i++) puddles.push(home.x + ax * 1600 + (rnd() - 0.5) * 210, home.y + ay * 900 + (rnd() - 0.5) * 150, 10, 85 + rnd() * 30);
+  zones = [[-0.05, 0.36, FIRE, 90], [0.38, -0.3, ICE, 90], [-0.4, 0.28, SHOCK, 85]].map(([x, y, s, r]) => ({ x: home.x + x * 1600, y: home.y + y * 900, s, r }));
+}
+
+function spawn(o, i) {
+  const kind = i === 0 ? 11 : i < 4 ? 10 : i < 9 ? 9 : pickKind(rnd());
+  z[o + Z.x] = home.x + (rnd() - 0.5) * area.w; z[o + Z.y] = home.y + (rnd() - 0.5) * area.h;
+  z[o + Z.kind] = kind; z[o + Z.state] = 0; z[o + Z.stateTime] = 0; z[o + Z.fuse] = 0;
+  z[o + Z.age] = rnd() * 41.5;
+  if (Z.phase !== undefined) { z[o + Z.phase] = rnd(); z[o + Z.radius] = 0; }
+}
+const pickKind = r => r < 0.7 ? 0 : r < 0.84 ? 1 : r < 0.88 ? 2 : r < 0.915 ? 3 : r < 0.94 ? 4 : r < 0.955 ? 5 : r < 0.975 ? 6 : r < 0.988 ? 7 : 8;
+
+function setHorde(count, where) {
+  seed = 7;
+  area = where === 'mapa' ? { w: 4000, h: 4000 } : { w: 1600, h: 900 };
+  placePuddles();
+  n = count; np = nx = 0; wave = null;
+  for (let i = 0; i < n; i++) spawn(i * ZS, i);
+  for (let i = 0; i < 8; i++) step(1 / 60);
+}
+
+function emit(x, y, kind, speed, life) {
+  if (np >= MAX_P) return;
+  const o = np++ * PS, a = rnd() * TAU, v = speed * Math.sqrt(rnd());
+  p[o] = x; p[o + 1] = y; p[o + 2] = Math.cos(a) * v; p[o + 3] = Math.sin(a) * v;
+  p[o + 4] = p[o + 5] = life * (0.6 + 0.4 * rnd()); p[o + 6] = kind;
+}
+function burst(x, y, r) {
+  if (nx < MAX_X) { const o = nx++ * 4; flashes[o] = x; flashes[o + 1] = y; flashes[o + 2] = 0; flashes[o + 3] = r; }
+  for (let i = 0; i < 6; i++) emit(x, y, 0, 220, 0.5);
+  for (let i = 0; i < 5; i++) emit(x, y, 1, 140, 0.45);
+  for (let i = 0; i < 3; i++) emit(x, y, 3, 420, 0.35);
+  emit(x, y, 2, 30, 1.2);
+}
+
+function step(dt) {
+  clock += dt; tick++;
+  if (wave) { wave.r += 520 * dt; if (wave.r > 700) wave = null; }
+  if (clock > nextWave) detonate();
+  let i = nx;
+  while (i--) { const o = i * 4; if ((flashes[o + 2] += dt) > 0.4) { nx--; flashes.copyWithin(o, nx * 4, nx * 4 + 4); } }
+  const np4 = puddles.length;
+  for (let i = 0, o = 0; i < n; i++, o += ZS) {
+    const kind = z[o + Z.kind];
+    let x = z[o + Z.x], y = z[o + Z.y];
+    z[o + Z.age] += dt;
+    if (z[o + Z.fuse] > 0) {
+      z[o + Z.fuse] -= dt;
+      if (z[o + Z.fuse] <= 0) { burst(x, y, 55); spawn(o, i); z[o + Z.age] = 0; }
+      continue;
+    }
+    const state = z[o + Z.state];
+    if (state !== ICE) {
+      const dx = home.x - x, dy = home.y - y, d = Math.sqrt(dx * dx + dy * dy) + 0.001, v = SPEED[kind] * dt / d;
+      // gira em volta do jogador e chega devagar, para a densidade não mudar com o tempo
+      x += (dx * 0.3 - dy) * v; y += (dy * 0.3 + dx) * v;
+      z[o + Z.x] = x; z[o + Z.y] = y;
+      if (d < 45 || Math.abs(dx) > area.w / 2 || Math.abs(dy) > area.h / 2) { spawn(o, i); continue; }
+    }
+    if (state !== 0 && (z[o + Z.stateTime] -= dt) <= 0) z[o + Z.state] = 0;
+    if (state === OIL && wave && (x - wave.x) ** 2 + (y - wave.y) ** 2 < wave.r ** 2) z[o + Z.fuse] = 0.06 + 0.06 * rnd();
+    if ((i + tick) & 7) continue;
+    for (let k = 0; k < np4; k += 4) if ((x - puddles[k]) ** 2 + (y - puddles[k + 1]) ** 2 < puddles[k + 3] ** 2) { z[o + Z.state] = OIL; z[o + Z.stateTime] = 6; }
+    for (const q of zones) if ((x - q.x) ** 2 + (y - q.y) ** 2 < q.r ** 2) { z[o + Z.state] = q.s; z[o + Z.stateTime] = 1.6; }
+  }
+  i = np;
+  const drag = Math.exp(-3 * dt);
+  while (i--) {
+    const o = i * PS;
+    p[o + 4] -= dt;
+    if (p[o + 4] <= 0) { np--; p.copyWithin(o, np * PS, np * PS + PS); continue; }
+    p[o] += p[o + 2] * dt; p[o + 1] += p[o + 3] * dt; p[o + 2] *= drag; p[o + 3] *= drag;
+  }
+  if ($('cheio').checked) fill();
+}
+function fill() {
+  while (np < MAX_P) emit(home.x + (rnd() - 0.5) * 1500, home.y + (rnd() - 0.5) * 850, [0, 0, 1, 1, 2, 3][(rnd() * 6) | 0], 160, 0.9);
+}
+let side = 0;
+function detonate() {
+  side ^= 1; nextWave = clock + 5;
+  wave = { x: home.x + (side ? -0.27 : 0.3) * 1600, y: home.y + (side ? -0.24 : 0.2) * 900, r: 20 };
+  burst(wave.x, wave.y, 75);
+}
+
+// objetos soltos, só para mostrar cada desenho
+const F = (...v) => ({ data: new Float32Array(v), offset: 0 });
+const props = {
+  orbs: (() => { const v = []; for (let i = 0; i < 90; i++) v.push(home.x + (rnd() - 0.5) * 500, home.y + (rnd() - 0.5) * 300, [1, 1, 1, 8, 8, 60][i % 6]); return { ...F(...v), count: 90 }; })(),
+  picks: { ...F(1900, 1880, 0, 2110, 1870, 1), count: 2 },
+  mines: { ...F(1930, 2060, 0, 1960, 2085, 0, 1995, 2095, 1), count: 3 },
+  barrels: { ...F(2140, 2050, 0, 2190, 1960, 0.1, 1700, 2250, 0), count: 3 },
+  throws: { ...F(1840, 1960, 0, 1850, 2010, 1), count: 2 },
+  bombs: { ...F(2240, 1880, 0.35), count: 1 },
+  missiles: { ...F(1910, 1985, -400, -60, 2100, 1930, 400, -280), count: 2 },
+  spits: { ...F(2080, 2075, -90, -80, 1880, 2110, 80, -90, 2060, 1900, -60, 90), count: 3 },
+};
+
+// ---- vitrine: 12 tipos por 8 estados, em tamanho aumentado ----
+
+const LOOK_ROWS = [['normal', {}], ['óleo', { state: OIL }], ['fogo', { state: FIRE }], ['gelo', { state: ICE }], ['choque', { state: SHOCK }], ['enfurecido', { age: 99 }], ['óleo e fúria', { state: OIL, age: 99 }], ['pavio aceso', { state: OIL, fuse: 0.1 }]];
+const CELL_W = 118, CELL_H = 92;
+function setShowcase() {
+  n = 0; np = nx = 0;
+  LOOK_ROWS.forEach(([, s], row) => KIND.forEach((_, k) => {
+    const o = n++ * ZS;
+    z.fill(0, o, o + ZS);
+    z[o + Z.x] = home.x + (k - 4.9) * CELL_W; z[o + Z.y] = home.y + (row - 3.2) * CELL_H;
+    z[o + Z.kind] = k; z[o + Z.state] = s.state ?? 0; z[o + Z.stateTime] = 9; z[o + Z.age] = s.age ?? 0; z[o + Z.fuse] = s.fuse ?? 0;
+    if (Z.radius !== undefined) { z[o + Z.radius] = 14 + RADIUS[k] * 0.32; z[o + Z.phase] = 0.5; }
+  }));
+}
+function labels(cam) {
+  const box = $('rotulos');
+  if (scene !== 'vitrine') { box.replaceChildren(); return; }
+  const put = (text, x, y) => {
+    const s = document.createElement('span');
+    s.textContent = text;
+    s.style.left = `${innerWidth / 2 + (x - cam.x) * cam.zoom / dpr}px`; s.style.top = `${innerHeight / 2 + (y - cam.y) * cam.zoom / dpr}px`;
+    return s;
+  };
+  box.replaceChildren(
+    ...NAMES.map((t, k) => put(t, home.x + (k - 4.9) * CELL_W, home.y - 3.85 * CELL_H)),
+    ...LOOK_ROWS.map(([t], r) => put(t, home.x - 5.85 * CELL_W, home.y + (r - 3.2) * CELL_H)));
+}
+
+// ---- quadro ----
+
+let scene = 'horda', dpr = 1, renderer, timer;
+const frame = {};
+const slice = (data, count) => ({ data, offset: 0, count });
+function camera() {
+  const side = 290 * dpr; // o painel cobre a esquerda; a vitrine cabe no que sobra
+  const show = scene === 'vitrine', fit = show ? Math.min((tela.width - side) / 1620, tela.height / 830) : Math.max(tela.width / 1600, tela.height / 900) * +$('zoom').value;
+  return { x: home.x + (show ? 10 - side / 2 / fit : 0), y: home.y, zoom: fit, shake: scene === 'horda' && wave && !$('pausa').checked ? 5 : 0 };
+}
+function draw(dt) {
+  const show = scene === 'horda';
+  Object.assign(frame, show ? props : Object.fromEntries(Object.keys(props).map(k => [k, null])), {
+    time: clock, dt, camera: camera(),
+    zombies: slice(z, n), particles: slice(p, np), flashes: slice(flashes, nx),
+    puddles: show ? slice(puddlesView(), puddles.length / 4) : null,
+    player: { x: home.x, y: home.y, angle: show ? clock * 0.7 : 0, visible: show },
+    target: show ? home : { x: 1e6, y: home.y },
+    drone: show ? { x: home.x + 45, y: home.y - 40 } : null,
+    bait: show ? { x: home.x + 250, y: home.y + 40, radius: 90, left: 0.7 } : null,
+  });
+  renderer.draw(frame);
+}
+let puddleData = new Float32Array(0);
+function puddlesView() { if (puddleData.length !== puddles.length) puddleData = new Float32Array(puddles); else puddleData.set(puddles); return puddleData; }
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  renderer.resize(innerWidth * dpr, innerHeight * dpr);
+  labels(camera());
+}
+
+// ---- medição ----
+
+/// Tempo de placa por consulta do WebGL; não depende da taxa de exibição. Nulo onde o navegador não oferece.
+function gpuTimer(gl) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  if (!ext) return null;
+  const waiting = [];
+  return {
+    begin() { const q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); waiting.push(q); },
+    end() { gl.endQuery(ext.TIME_ELAPSED_EXT); },
+    get pending() { return waiting.length; },
+    /// Tempos prontos, em ms.
+    read() {
+      const out = [], bad = gl.getParameter(ext.GPU_DISJOINT_EXT);
+      while (waiting.length && gl.getQueryParameter(waiting[0], gl.QUERY_RESULT_AVAILABLE)) {
+        const q = waiting.shift(), ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
+        if (!bad) out.push(ns / 1e6);
+        gl.deleteQuery(q);
+      }
+      return out;
+    },
+  };
+}
+const sorted = a => [...a].sort((x, y) => x - y);
+const median = a => a.length ? sorted(a)[a.length >> 1] : NaN;
+const p95 = a => a.length ? sorted(a)[Math.min(a.length - 1, Math.floor(a.length * 0.95))] : NaN;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ms = v => Number.isFinite(v) ? `${v.toFixed(2).replace('.', ',')} ms` : 'sem dado';
+
+let measuring = false;
+/// Desenha `frames` quadros seguidos em 1920x1080 para cada tamanho de horda e devolve os tempos.
+/// cpu: tempo dentro de draw(). gpu: consulta da placa. total: do primeiro draw até a placa terminar
+/// todos, dividido pelos quadros; é o teto real de quadros por segundo, sem esperar a tela.
+async function measure({ counts = [10000, 50000, 100000], places = ['tela', 'mapa'], frames = 90, width = 1920, height = 1080 } = {}) {
+  measuring = true;
+  const before = { scene, zoom: $('zoom').value, full: $('cheio').checked };
+  scene = 'horda'; $('zoom').value = 1; $('cheio').checked = true;
+  const { gl } = renderer, pixel = new Uint8Array(4), rows = [];
+  const sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  renderer.resize(width, height);
+  try {
+    for (const where of places) for (const count of counts) {
+      setHorde(count, where); fill();
+      for (let i = 0; i < 20; i++) { step(1 / 60); draw(1 / 60); }
+      sync(); timer?.read();
+      const cpu = [], gpu = [], sim = [];
+      for (let i = 0; i < frames; i++) {
+        let t = performance.now(); step(1 / 60); sim.push(performance.now() - t);
+        timer?.begin(); t = performance.now(); draw(1 / 60); cpu.push(performance.now() - t); timer?.end();
+        // a placa recebe um quadro por vez, como no jogo
+        sync();
+      }
+      // o tempo total é medido com a horda parada, para a horda sintética não entrar na conta
+      const t0 = performance.now();
+      for (let i = 0; i < frames; i++) { draw(1 / 60); sync(); }
+      const total = (performance.now() - t0) / frames;
+      for (let i = 0; timer?.pending && i < 100; i++) { gpu.push(...timer.read()); if (timer.pending) await sleep(5); }
+      rows.push({ zumbis: count, onde: where, particulas: np, cpu: median(cpu), cpu95: p95(cpu), gpu: median(gpu), gpu95: p95(gpu), total, horda: median(sim) });
+      await sleep(0);
+    }
+  } finally {
+    scene = before.scene; $('zoom').value = before.zoom; $('cheio').checked = before.full;
+    measuring = false; resize(); apply();
+  }
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return { placa: info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), tela: `${width}x${height}`, quadros: frames, linhas: rows };
+}
+
+function showTable(r) {
+  const table = document.createElement('table');
+  const row = (tag, cells) => { const tr = table.insertRow(); for (const c of cells) { const el = document.createElement(tag); el.textContent = c; tr.append(el); } };
+  row('th', ['Zumbis', 'Onde', 'Processador', 'Placa', 'Total por quadro']);
+  for (const l of r.linhas) row('td', [l.zumbis.toLocaleString('pt-BR'), l.onde, ms(l.cpu), ms(l.gpu), ms(l.total)]);
+  const note = document.createElement('div');
+  note.textContent = `${r.tela}, 6 mil partículas, ${r.placa}`;
+  $('tabela').replaceChildren(table, note); $('tabela').hidden = false;
+}
+
+// ---- controles e laço ----
+
+const count = () => Math.round(1000 * 100 ** ($('n').value / 100) / 100) * 100;
+function apply() {
+  $('n-texto').textContent = count().toLocaleString('pt-BR');
+  $('zoom-texto').textContent = `${(+$('zoom').value).toFixed(1).replace('.', ',')}×`;
+  scene = $('cena').value;
+  renderer.clearDecals();
+  if (scene === 'vitrine') setShowcase(); else setHorde(count(), $('onde').value);
+  labels(camera());
+}
+
+let last = 0;
+const seen = { quadro: [], cpu: [], gpu: [], sim: [] };
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (measuring) return;
+  const real = (now - last) / 1000, dt = $('pausa').checked ? 0 : Math.min(real, 1 / 30);
+  last = now;
+  let t = performance.now();
+  if (scene === 'horda' && dt > 0) step(dt); else clock += dt;
+  seen.sim.push(performance.now() - t);
+  timer?.begin(); t = performance.now(); draw(dt); seen.cpu.push(performance.now() - t); timer?.end();
+  if (timer) seen.gpu.push(...timer.read());
+  seen.quadro.push(real * 1000);
+  if (seen.quadro.length >= 30) {
+    $('m-quadro').textContent = `${ms(median(seen.quadro))}`;
+    $('m-cpu').textContent = ms(median(seen.cpu)); $('m-gpu').textContent = ms(median(seen.gpu)); $('m-sim').textContent = ms(median(seen.sim));
+    $('m-part').textContent = np.toLocaleString('pt-BR');
+    for (const k in seen) seen[k].length = 0;
+  }
+}
+
+try {
+  renderer = createRenderer(tela, { layout, kinds: KIND });
+  timer = gpuTimer(renderer.gl);
+  // as consultas morrem com o contexto; o módulo se refaz sozinho, o cronômetro é daqui
+  tela.addEventListener('webglcontextlost', () => { timer = null; });
+  tela.addEventListener('webglcontextrestored', () => { timer = gpuTimer(renderer.gl); });
+  for (const id of ['cena', 'n', 'onde']) $(id).oninput = apply;
+  $('zoom').oninput = () => { $('zoom-texto').textContent = `${(+$('zoom').value).toFixed(1).replace('.', ',')}×`; };
+  $('detonar').onclick = detonate;
+  $('medir').onclick = async () => { $('medir').disabled = true; $('medir').textContent = 'Medindo…'; await sleep(50); showTable(await measure()); $('medir').disabled = false; $('medir').textContent = 'Medir 10, 50 e 100 mil'; };
+  addEventListener('resize', () => { if (!measuring) resize(); });
+  if (query.has('vitrine')) $('cena').value = 'vitrine';
+  apply(); resize();
+  // para conferir pelo console, mesmo com o painel do navegador oculto
+  window.demo = { renderer, measure, detonar: detonate, avancar(q = 1) { for (let i = 0; i < q; i++) { if (scene === 'horda') step(1 / 60); else clock += 1 / 60; draw(1 / 60); } } };
+  requestAnimationFrame(loop);
+} catch (err) {
+  $('painel').hidden = true; $('erro').hidden = false; $('erro').textContent = err.message;
+  if (!err.code) throw err;
+}
+</script>
+</body>
+</html>

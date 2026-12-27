@@ -1,0 +1,30 @@
+Robô de equilíbrio: 180 s por partida, sementes 42, 7, 1234, 99, 2026
+a) só mísseis no mais próximo
+  semente 42    XP/min  2072 | abates  4666 | maior cadeia   53 | vida final 100 (mínima 88, perdeu 15) | sobreviveu | 0.08 ms/quadro, pior 1.1
+  semente 7     XP/min  2107 | abates  4643 | maior cadeia   66 | vida final 100 (mínima 100, perdeu 0) | sobreviveu | 0.08 ms/quadro, pior 0.5
+  semente 1234  XP/min  2225 | abates  4586 | maior cadeia  235 | vida final 100 (mínima 100, perdeu 0) | sobreviveu | 0.08 ms/quadro, pior 0.4
+  semente 99    XP/min  2056 | abates  4595 | maior cadeia   48 | vida final 100 (mínima 83, perdeu 17) | sobreviveu | 0.08 ms/quadro, pior 0.5
+  semente 2026  XP/min  2076 | abates  4757 | maior cadeia   48 | vida final 100 (mínima 77, perdeu 23) | sobreviveu | 0.07 ms/quadro, pior 0.6
+  média: XP/min 2107, abates 4649, maior cadeia 90, vida final 100, mortes 0/5
+b) preparar e detonar
+  semente 42    XP/min  4533 | abates  4970 | maior cadeia  240 | vida final 100 (mínima 67, perdeu 102) | sobreviveu | 0.06 ms/quadro, pior 0.4
+  semente 7     XP/min  4605 | abates  5007 | maior cadeia  253 | vida final 100 (mínima 76, perdeu 123) | sobreviveu | 0.06 ms/quadro, pior 0.3
+  semente 1234  XP/min  5052 | abates  5248 | maior cadeia  310 | vida final 100 (mínima 84, perdeu 67) | sobreviveu | 0.06 ms/quadro, pior 0.3
+  semente 99    XP/min  4372 | abates  5147 | maior cadeia  248 | vida final 100 (mínima 90, perdeu 59) | sobreviveu | 0.06 ms/quadro, pior 0.3
+  semente 2026  XP/min  4616 | abates  5116 | maior cadeia  321 | vida final 100 (mínima 85, perdeu 90) | sobreviveu | 0.06 ms/quadro, pior 0.4
+  média: XP/min 4636, abates 5098, maior cadeia 274, vida final 100, mortes 0/5
+c) controle: mísseis no aglomerado, sem óleo
+  semente 42    XP/min  2294 | abates  5229 | maior cadeia   61 | vida final  99 (mínima 78, perdeu 153) | sobreviveu | 0.04 ms/quadro, pior 0.4
+  semente 7     XP/min  2335 | abates  5284 | maior cadeia   79 | vida final 100 (mínima 86, perdeu 57) | sobreviveu | 0.04 ms/quadro, pior 0.4
+  semente 1234  XP/min  2281 | abates  5234 | maior cadeia   54 | vida final 100 (mínima 63, perdeu 120) | sobreviveu | 0.04 ms/quadro, pior 0.4
+  semente 99    XP/min  2346 | abates  5336 | maior cadeia   54 | vida final 100 (mínima 75, perdeu 155) | sobreviveu | 0.04 ms/quadro, pior 0.3
+  semente 2026  XP/min  2260 | abates  5187 | maior cadeia   59 | vida final  95 (mínima 74, perdeu 170) | sobreviveu | 0.05 ms/quadro, pior 0.3
+  média: XP/min 2303, abates 5254, maior cadeia 61, vida final 99, mortes 0/5
+(b) rende 2.20x o XP/min de (a) e 2.01x o de (c); mortes: a 0, b 0, c 0
+Horda sem jogador, 5 minutos
+  60s: 1020 zumbis vivos, 1020 nascidos, capacidade 4096
+  120s: 3120 zumbis vivos, 3120 nascidos, capacidade 8192
+  180s: 6300 zumbis vivos, 6300 nascidos, capacidade 8192
+  240s: 10560 zumbis vivos, 10560 nascidos, capacidade 16384
+  300s: 15900 zumbis vivos, 15900 nascidos, capacidade 32768
+  media 3.477 ms/quadro, pior 18.53 ms, buffer dobrou 3x, fim de jogo 1

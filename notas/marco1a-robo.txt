@@ -1,0 +1,45 @@
+Robô de equilíbrio: até 5:00 por partida, sementes 42, 7, 1234, 99, 2026
+a) parado, sem atirar
+  semente 42    morreu 0:13 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 175 vivos no pico, 0.06 ms/quadro, pior 3.4
+  semente 7     morreu 0:13 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 175 vivos no pico, 0.06 ms/quadro, pior 3.9
+  semente 1234  morreu 0:13 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 174 vivos no pico, 0.06 ms/quadro, pior 3.3
+  semente 99    morreu 0:14 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 180 vivos no pico, 0.06 ms/quadro, pior 4.4
+  semente 2026  morreu 0:13 | nível  1 (2: —, 10: —, 20: —) | XP      0 (0% do solto) | abates     0 | cadeia    0 | vida mínima   0%, perdeu 100 | 177 vivos no pico, 0.06 ms/quadro, pior 3.7
+  média: tempo 0:13, nível 1.0, XP 0, abates 0, mortes 5/5
+b) só mísseis
+  semente 42    morreu 4:08 | nível 14 (2: 0:09, 10: 2:21, 20: —) | XP  15536 (86% do solto) | abates 10184 | cadeia  116 | vida mínima   0%, perdeu 356 | 1161 vivos no pico, 0.10 ms/quadro, pior 4.1
+  semente 7     morreu 4:12 | nível 15 (2: 0:09, 10: 2:16, 20: —) | XP  19478 (94% do solto) | abates 10742 | cadeia  133 | vida mínima   0%, perdeu 267 | 1150 vivos no pico, 0.10 ms/quadro, pior 4.0
+  semente 1234  morreu 1:14 | nível  6 (2: 0:08, 10: —, 20: —) | XP    970 (92% do solto) | abates   897 | cadeia   25 | vida mínima   0%, perdeu 100 | 554 vivos no pico, 0.06 ms/quadro, pior 3.8
+  semente 99    morreu 2:05 | nível  9 (2: 0:09, 10: —, 20: —) | XP   3432 (90% do solto) | abates  2798 | cadeia   38 | vida mínima   0%, perdeu 175 | 729 vivos no pico, 0.07 ms/quadro, pior 3.5
+  semente 2026  morreu 3:40 | nível 13 (2: 0:07, 10: 2:12, 20: —) | XP  12682 (90% do solto) | abates  8133 | cadeia  119 | vida mínima   0%, perdeu 249 | 1173 vivos no pico, 0.10 ms/quadro, pior 4.1
+  média: tempo 3:04, nível 11.4, XP 10419, abates 6551, mortes 5/5
+c) preparar e detonar
+  semente 42    sobreviveu  | nível 19 (2: 0:10, 10: 1:46, 20: —) | XP  45123 (96% do solto) | abates 15132 | cadeia  369 | vida mínima  42%, perdeu 397 | 1064 vivos no pico, 0.08 ms/quadro, pior 3.9
+  semente 7     sobreviveu  | nível 18 (2: 0:08, 10: 1:53, 20: —) | XP  38996 (81% do solto) | abates 15414 | cadeia  411 | vida mínima  34%, perdeu 334 | 961 vivos no pico, 0.08 ms/quadro, pior 3.6
+  semente 1234  sobreviveu  | nível 18 (2: 0:11, 10: 1:47, 20: —) | XP  35603 (76% do solto) | abates 15119 | cadeia  366 | vida mínima  21%, perdeu 300 | 974 vivos no pico, 0.09 ms/quadro, pior 4.0
+  semente 99    sobreviveu  | nível 18 (2: 0:11, 10: 1:52, 20: —) | XP  38795 (88% do solto) | abates 15075 | cadeia  466 | vida mínima  56%, perdeu 237 | 1152 vivos no pico, 0.09 ms/quadro, pior 3.2
+  semente 2026  sobreviveu  | nível 19 (2: 0:06, 10: 1:50, 20: —) | XP  45877 (97% do solto) | abates 15054 | cadeia  409 | vida mínima  25%, perdeu 462 | 1013 vivos no pico, 0.08 ms/quadro, pior 2.7
+  média: tempo 4:59, nível 18.4, XP 40878, abates 15159, mortes 0/5
+d) controle: mísseis no aglomerado, com isca, sem óleo
+  semente 42    morreu 3:16 | nível 13 (2: 0:08, 10: 2:11, 20: —) | XP  11543 (98% do solto) | abates  6645 | cadeia  169 | vida mínima   0%, perdeu 367 | 881 vivos no pico, 0.06 ms/quadro, pior 1.9
+  semente 7     morreu 3:18 | nível 12 (2: 0:07, 10: 2:08, 20: —) | XP  10203 (95% do solto) | abates  6625 | cadeia  107 | vida mínima   0%, perdeu 404 | 925 vivos no pico, 0.06 ms/quadro, pior 2.8
+  semente 1234  morreu 3:58 | nível 14 (2: 0:06, 10: 2:09, 20: —) | XP  14740 (94% do solto) | abates  9406 | cadeia   89 | vida mínima   0%, perdeu 493 | 1062 vivos no pico, 0.06 ms/quadro, pior 2.5
+  semente 99    morreu 3:12 | nível 12 (2: 0:09, 10: 2:07, 20: —) | XP   9990 (93% do solto) | abates  6364 | cadeia   85 | vida mínima   0%, perdeu 360 | 855 vivos no pico, 0.05 ms/quadro, pior 2.1
+  semente 2026  morreu 2:15 | nível 10 (2: 0:06, 10: 2:13, 20: —) | XP   4721 (99% do solto) | abates  3231 | cadeia   58 | vida mínima   0%, perdeu 315 | 661 vivos no pico, 0.04 ms/quadro, pior 2.4
+  média: tempo 3:12, nível 12.2, XP 10239, abates 6454, mortes 5/5
+Critérios do marco 1
+  ok    parado morre antes de 1:30 em todas as sementes
+  ok    só mísseis morre antes dos 5:00 na maioria
+  ok    preparar e detonar sobrevive aos 5:00 na maioria
+  ok    e nessas partidas chega a ficar com menos de metade da vida
+  ok    e termina com nível claramente maior (3 ou mais) que o de só mísseis
+Repetição
+  ok    a mesma semente com a mesma entrada termina igual, bit a bit
+Tempo da simulação por quadro, com a horda fechando em volta de um jogador que não morre
+   1000 zumbis: média 0.10 ms, pior 0.2 ms (capacidade 4096)
+   4000 zumbis: média 0.55 ms, pior 2.7 ms (capacidade 8192)
+   8000 zumbis: média 1.54 ms, pior 3.9 ms (capacidade 16384)
+  16000 zumbis: média 5.49 ms, pior 11.2 ms (capacidade 32768)
+  32000 zumbis: média 15.46 ms, pior 20.5 ms (capacidade 65536)
+  ok    nenhum zumbi se perdeu nas 4 vezes que o buffer dobrou
+  32000 encharcados e um míssil: 32000 mortos em 5 s, média 6.02 ms, pior 21.8 ms

@@ -1,0 +1,234 @@
+namespace zumbis
+
+test "a curva de nivel sobe sempre e bate com o ritmo pedido" {
+    let total: f32 = 0.0
+    let at_10: f32 = 0.0
+    for n in 1..20u64 {
+        let need = xp_to_next(n.to_f32())
+        assert xp_to_next(n.to_f32() + 1.0) > need
+        if n == 10 { at_10 = total }
+        total += need
+    }
+    // XP somado até o nível 2, o 10 e o 20; o robô mede os tempos em que isso acontece
+    assert xp_to_next(1.0) <= 30.0
+    assert at_10 > 3000.0 && at_10 < 6000.0
+    assert total > 40000.0 && total < 70000.0
+}
+
+test "o fragmento longe fica no chao, e perto e puxado e recolhido" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    drop_xp(mut w, px + 100.0, py, 5.0)
+    drop_xp(mut w, px + 400.0, py, 7.0)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_XP] == 5.0
+    assert w[H_XP_CUR] == 5.0
+    assert w[H_NORB] == 1.0
+    assert w[ORB0] == w[H_PX] + 400.0
+}
+
+test "o Ima passivo aumenta o alcance de coleta" {
+    let w = empty_world()
+    assert pickup_radius(w) == PICKUP_RADIUS
+    set_item(mut w, ITEM_MAGNET, 5)
+    assert std.f32.abs(pickup_radius(w) - PICKUP_RADIUS * 2.0) < 0.01
+}
+
+test "fragmentos se fundem quando ha muitos, sem passar do teto e sem perder XP" (seed: u64) {
+    let w = empty_world()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    for _ in 0..1500 {
+        let x = rnd(mut w) * WORLD_W
+        let y = rnd(mut w) * WORLD_H
+        drop_xp(mut w, x, y, 2.0)
+    }
+    let n = w[H_NORB].to_u64()
+    let sum: f32 = 0.0
+    for i in 0..n { sum += w[ORB0 + i * ORBS + 2] }
+    assert n == MAX_ORB
+    assert sum == 3000.0
+    assert w[H_XP_DROPPED] == 3000.0
+}
+
+test "o kit cura 25 ate o maximo e fica no chao de quem esta inteiro" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_pickup(mut w, px, py, PICK_KIT)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_NPICK] == 1.0
+    w[H_HP] = 40.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_NPICK] == 0.0
+    assert w[H_HP] == 65.0
+    add_pickup(mut w, px, py, PICK_KIT)
+    w[H_HP] = 90.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_HP] == 100.0
+}
+
+test "o item ima puxa o XP do mapa inteiro" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_XP_NEED] = 1000.0
+    drop_xp(mut w, 100.0, 100.0, 3.0)
+    drop_xp(mut w, 3900.0, 3000.0, 4.0)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_pickup(mut w, px, py, PICK_MAGNET)
+    run(mut w, mut z, mut g, idle(), 300)
+    assert w[H_XP] == 7.0
+    assert w[H_NORB] == 0.0
+}
+
+test "itens caem com chance pequena e nunca em chuva" {
+    let w = empty_world()
+    w[H_KIT_T] = 0.0
+    w[H_MAGNET_T] = 0.0
+    for _ in 0..3000 { drop_item(mut w, 500.0, 500.0) }
+    // três mil abates no mesmo instante: no máximo um de cada
+    assert w[H_NPICK] == 2.0
+}
+
+/// Dá XP suficiente para exatamente um nível e roda um passo.
+priv fn level_up(mut w: [f32], mut z: [f32], mut g: [i32]) {
+    w[H_XP_CUR] = w[H_XP_NEED]
+    run(mut w, mut z, mut g, idle(), 1)
+}
+
+test "subir de nivel pausa tudo ate a escolha" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_zombie(mut w, mut z, FX, FY, KIND_WALKER)
+    level_up(mut w, mut z, mut g)
+    assert w[H_LEVEL] == 2.0
+    assert w[H_CHOOSING] == 1.0
+    assert w[H_XP_NEED] == xp_to_next(2.0)
+    let t = w[H_TIME]
+    let x = z[0]
+    run(mut w, mut z, mut g, Input { ax: 1.0, fire: true, ..idle() }, 30)
+    assert w[H_TIME] == t
+    assert z[0] == x
+    assert w[H_NB] == 0.0
+    choose(mut w, 7)
+    assert w[H_CHOOSING] == 1.0
+    choose(mut w, 0)
+    assert w[H_CHOOSING] == 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_TIME] > t
+}
+
+test "dois niveis de uma vez abrem duas escolhas seguidas" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_XP_CUR] = xp_to_next(1.0) + xp_to_next(2.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_LEVEL] == 2.0
+    choose(mut w, 1)
+    assert w[H_LEVEL] == 3.0
+    assert w[H_CHOOSING] == 1.0
+    choose(mut w, 1)
+    assert w[H_CHOOSING] == 0.0
+}
+
+test "as cartas sao diferentes, cabem nos espacos e a escolha faz o que a carta diz" (seed: u64) {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    for turn in 0..50u64 {
+        level_up(mut w, mut z, mut g)
+        assert w[H_CHOOSING] == 1.0
+        for i in 0..3u64 {
+            let a = w[H_CARDS + i * 3]
+            let b = w[H_CARDS + ((i + 1) % 3) * 3]
+            assert a != b || a == CARD_HEAL_ID.to_f32()
+        }
+        let pick = (rnd(mut w) * 3.0).to_u64()
+        let id = w[H_CARDS + pick * 3].to_u64()
+        let level = w[H_CARDS + pick * 3 + 1]
+        choose(mut w, pick)
+        if id < N_ITEMS { assert w[H_ITEMS + id] == level }
+        for c in 0..N_CATEGORIES { assert slots_used(w, c) <= category_slots(c) }
+        for k in 0..N_ITEMS { assert w[H_ITEMS + k] <= MAX_LEVEL.to_f32() }
+        assert slots_used(w, 0) == 1
+        assert slots_used(w, 1) == 1
+    }
+}
+
+test "quem nao tem nada que aplique estado recebe uma carta que aplica" (seed: u64) {
+    let w = empty_world()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    set_item(mut w, ITEM_CAN, 0)
+    // no nível 5 a troca de preparador sai do sorteio comum, mas a garantia continua valendo
+    set_item(mut w, ITEM_BARREL, 1 + seed % 5)
+    assert !has_state_item(w)
+    for _ in 0..20 {
+        draw_cards(mut w)
+        let helps: u64 = 0
+        for i in 0..3u64 {
+            if applies_state(w[H_CARDS + i * 3].to_u64()) { helps += 1 }
+        }
+        assert helps >= 1
+    }
+    set_item(mut w, ITEM_TRAIL, 1)
+    assert has_state_item(w)
+}
+
+test "trocar de preparador mantem o nivel e libera o espaco" {
+    let w = empty_world()
+    set_item(mut w, ITEM_CAN, 3)
+    give_item(mut w, ITEM_BARREL)
+    assert w[H_ITEMS + ITEM_CAN] == 0.0
+    assert w[H_ITEMS + ITEM_BARREL] == 3.0
+    assert current_preparer(w) == ITEM_BARREL
+}
+
+test "com tudo no maximo as cartas curam" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let full: [u64; 9] = [ITEM_MISSILE, ITEM_CAN, ITEM_MINES, ITEM_DRONE, ITEM_TRAIL, ITEM_POWDER, ITEM_FUSE, ITEM_MIX, ITEM_BOOTS]
+    for i in 0..9u64 { set_item(mut w, full[i], MAX_LEVEL) }
+    w[H_HP] = 50.0
+    level_up(mut w, mut z, mut g)
+    for i in 0..3u64 { assert w[H_CARDS + i * 3 + 2] == CARD_HEAL }
+    choose(mut w, 2)
+    assert w[H_HP] == 50.0 + CARD_HEAL_HP
+}
+
+test "a rerrolagem troca as cartas uma vez por partida" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    reroll(mut w)
+    assert w[H_REROLLS] == 1.0
+    level_up(mut w, mut z, mut g)
+    let before: [f32; 3] = [w[H_CARDS], w[H_CARDS + 3], w[H_CARDS + 6]]
+    reroll(mut w)
+    assert w[H_REROLLS] == 0.0
+    let after: [f32; 3] = [w[H_CARDS], w[H_CARDS + 3], w[H_CARDS + 6]]
+    assert before[0] != after[0] || before[1] != after[1] || before[2] != after[2]
+    reroll(mut w)
+    assert w[H_CARDS] == after[0] && w[H_CARDS + 3] == after[1] && w[H_CARDS + 6] == after[2]
+    assert w[H_CHOOSING] == 1.0
+}
+
+test "o Colete aumenta a vida maxima e cura o que aumentou" {
+    let w = empty_world()
+    w[H_HP] = 50.0
+    give_item(mut w, ITEM_VEST)
+    assert w[H_HP_MAX] == 115.0
+    assert w[H_HP] == 65.0
+    give_item(mut w, ITEM_VEST)
+    assert w[H_HP_MAX] == 130.0
+    assert w[H_HP] == 80.0
+}

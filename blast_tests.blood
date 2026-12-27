@@ -1,0 +1,189 @@
+namespace zumbis
+
+test "a explosao mata quem esta no raio e poupa quem esta fora" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    put(mut w, mut z, FX, FY, KIND_WALKER)
+    put(mut w, mut z, FX + 30.0, FY, KIND_WALKER)
+    put(mut w, mut z, FX + 400.0, FY, KIND_WALKER)
+    boom(mut w, mut z, mut g, FX, FY, 130.0, 320.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_NZ] == 1.0
+    assert w[H_KILLS] == 2.0
+}
+
+test "a explosao pela grade acerta os mesmos zumbis que a varredura completa" (seed: u64) {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    // no canto do mapa, onde a grade trunca
+    for _ in 0..300 {
+        let x = rnd(mut w) * 900.0
+        let y = rnd(mut w) * 900.0
+        put(mut w, mut z, x, y, KIND_BLOATED)
+    }
+    let bx = rnd(mut w) * 900.0
+    let by = rnd(mut w) * 900.0
+    let full = z[Z_HP]
+    boom(mut w, mut z, mut g, bx, by, 220.0, 40.0)
+    let wrong: u64 = 0
+    for i in 0..300 {
+        let dx = z[i * ZS] - bx
+        let dy = z[i * ZS + 1] - by
+        let inside = dx * dx + dy * dy < 220.0 * 220.0
+        let hit = z[i * ZS + Z_HP] < full
+        if inside != hit { wrong += 1 }
+    }
+    assert wrong == 0
+}
+
+test "a deflagracao percorre os encharcados e para em quem esta seco" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 8, 30.0, true)
+    // um seco e resistente ao lado do último encharcado, e outro encharcado depois dele, fora do alcance
+    let dry = put(mut w, mut z, FX + 240.0, FY, KIND_WALKER)
+    z[dry + Z_HP] = 5000.0
+    let far = put(mut w, mut z, FX + 330.0, FY, KIND_WALKER)
+    oil(mut z, far)
+    boom(mut w, mut z, mut g, FX, FY, 25.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 120)
+    assert w[H_KILLS] == 8.0
+    assert w[H_NZ] == 2.0
+    assert w[H_PENDING] == 0.0
+}
+
+test "sem oleo a explosao nao passa adiante" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 8, 30.0, false)
+    boom(mut w, mut z, mut g, FX, FY, 25.0, 400.0)
+    run(mut w, mut z, mut g, idle(), 120)
+    assert w[H_KILLS] == 1.0
+}
+
+test "a onda leva tempo: cada salto demora de 0,06 a 0,12 s" (seed: u64) {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    add_row(mut w, mut z, 2, 40.0, true)
+    boom(mut w, mut z, mut g, FX, FY, 25.0, 400.0)
+    let step: f32 = 0.0
+    let first: f32 = 0.0
+    while w[H_KILLS] < 2.0 && step < 60.0 {
+        run(mut w, mut z, mut g, idle(), 1)
+        step += 1.0
+        if w[H_KILLS] == 1.0 && first == 0.0 { first = step }
+    }
+    // de 4 a 8 passos de 1/60 s por salto
+    assert first >= 4.0 && first <= 8.0
+    assert step - first >= 4.0 && step - first <= 8.0
+}
+
+test "o teto de reacoes por quadro adia, mas nao perde nenhuma" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 300, 0.5, false)
+    for i in 0..300 { z[i * ZS + Z_FUSE] = 0.001 }
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_KILLS] <= MAX_REACTIONS.to_f32()
+    assert w[H_PENDING] == 180.0
+    run(mut w, mut z, mut g, idle(), 3)
+    assert w[H_KILLS] == 300.0
+}
+
+test "a cadeia soma os abates da mesma origem e fecha depois de 0,6 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 12, 30.0, true)
+    boom(mut w, mut z, mut g, FX, FY, 25.0, 400.0)
+    for _ in 0..200 {
+        if w[H_KILLS] < 12.0 { run(mut w, mut z, mut g, idle(), 1) }
+    }
+    assert w[H_KILLS] == 12.0
+    assert w[H_CHAIN] == 12.0
+    run(mut w, mut z, mut g, idle(), 33)
+    assert w[H_CHAIN] == 12.0
+    run(mut w, mut z, mut g, idle(), 6)
+    assert w[H_CHAIN] == 0.0
+    assert w[H_BEST] == 12.0
+    // 12 abates na faixa de 1,5x, todos no chão
+    assert w[H_XP_DROPPED] == 18.0
+}
+
+test "origens diferentes sao cadeias diferentes" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 6, 1.0, false)
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 400.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    add_row(mut w, mut z, 6, 1.0, false)
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 400.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_KILLS] == 12.0
+    assert w[H_BEST] == 6.0
+    assert w[H_XP_DROPPED] == 12.0
+}
+
+test "o multiplicador segue a tabela" {
+    assert chain_multiplier(1.0) == 1.0
+    assert chain_multiplier(9.0) == 1.0
+    assert chain_multiplier(10.0) == 1.5
+    assert chain_multiplier(24.0) == 1.5
+    assert chain_multiplier(25.0) == 2.0
+    assert chain_multiplier(59.0) == 2.0
+    assert chain_multiplier(60.0) == 3.0
+    assert chain_multiplier(149.0) == 3.0
+    assert chain_multiplier(150.0) == 4.0
+    assert chain_multiplier(399.0) == 4.0
+    assert chain_multiplier(400.0) == 5.0
+}
+
+test "Mistura instavel acende secos, e um seco aceso nao acende outro seco" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    // no nível 5 a chance é de 20% por explosão direta
+    set_item(mut w, ITEM_MIX, 5)
+    add_row(mut w, mut z, 400, 0.05, false)
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 1.0)
+    let lit: u64 = 0
+    for i in 0..400 {
+        if z[i * ZS + Z_FUSE] > 0.0 { lit += 1 }
+    }
+    assert lit > 45 && lit < 125
+    // a segunda leva: um só aceso como seco, no meio de secos resistentes
+    w[H_NZ] = 0.0
+    add_row(mut w, mut z, 40, 1.0, false)
+    for i in 0..40 { z[i * ZS + Z_HP] = 50000.0 }
+    z[Z_FUSE] = 0.001
+    z[Z_MARK] = MARK_DRY
+    run(mut w, mut z, mut g, idle(), 1)
+    let more: u64 = 0
+    for i in 0..40 {
+        if z[i * ZS + Z_FUSE] > 0.0 { more += 1 }
+    }
+    assert more == 0
+    assert z[ZS + Z_HP] < 50000.0
+}
+
+test "sem Mistura instavel nenhum seco acende" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 200, 0.05, false)
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 1.0)
+    let lit: u64 = 0
+    for i in 0..200 {
+        if z[i * ZS + Z_FUSE] > 0.0 { lit += 1 }
+    }
+    assert lit == 0
+}

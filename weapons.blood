@@ -1,0 +1,401 @@
+namespace zumbis
+
+// As armas: mísseis, galão e barril arremessados, poças, minas, drone e rastro.
+// Os números de cada nível estão na tabela de `data.blood`.
+
+const MISSILE_SPEED: f32 = 620.0
+const THROW_TIME: f32 = 0.55
+
+priv fn add_missile(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NB, B0, BS, MAX_B) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + 4] = 1.6
+    w[o + 5] = new_origin(mut w)
+}
+
+priv fn fire_missile(mut w: [f32], aim: f32) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    w[H_FIRE_CD] = stat(w, ITEM_MISSILE, 2) * cooldown_scale(w)
+    let a = aim + (rnd(mut w) - 0.5) * 0.06
+    let c = std.f32.cos(a)
+    let s = std.f32.sin(a)
+    add_missile(mut w, px + c * 16.0, py + s * 16.0, c * MISSILE_SPEED, s * MISSILE_SPEED)
+    burst(mut w, px + c * 16.0, py + s * 16.0, 4, 60.0, 0.5, 2.0, c * -40.0, s * -40.0)
+}
+
+/// Mísseis voam em linha reta e explodem ao tocar um zumbi ou barril, ou quando o combustível acaba.
+priv fn step_missiles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let radius = stat(w, ITEM_MISSILE, 0) * blast_scale(w)
+    let damage = stat(w, ITEM_MISSILE, 1)
+    let i: u64 = 0
+    while i < w[H_NB].to_u64() {
+        let o = B0 + i * BS
+        let vx = w[o + 2]
+        let vy = w[o + 3]
+        let x = w[o] + vx * dt
+        let y = w[o + 1] + vy * dt
+        w[o] = x
+        w[o + 1] = y
+        w[o + 4] -= dt
+        let origin = w[o + 5]
+        let boom = w[o + 4] <= 0.0
+        if !boom { boom = missile_hits_barrel(mut w, x, y, origin) }
+        if !boom { boom = missile_hits_zombie(z, g, x, y) }
+        if boom {
+            swap_remove(mut w, H_NB, B0, BS, i)
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+        } else {
+            add_particle(mut w, x, y, vx * -0.08, vy * -0.08, 0.16, 1.0)
+            i += 1
+        }
+    }
+}
+
+priv fn missile_hits_barrel(mut w: [f32], x: f32, y: f32, origin: f32) -> bool {
+    let nr = w[H_NR].to_u64()
+    for i in 0..nr {
+        let o = R0 + i * RS
+        let dx = w[o] - x
+        let dy = w[o + 1] - y
+        if dx * dx + dy * dy < 14.0 * 14.0 {
+            if w[o + 2] == 0.0 {
+                w[o + 2] = 0.01
+                w[o + 3] = origin
+            }
+            return true
+        }
+    }
+    false
+}
+
+/// Há um zumbi vivo cujo corpo, com `extra` de folga, cobre o ponto?
+priv fn touches_zombie(z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> bool {
+    let c = cells_around(x, y, 14.0 + extra)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                if z[q + Z_HP] > 0.0 {
+                    let dx = z[q] - x
+                    let dy = z[q + 1] - y
+                    let r = enemy_stat(z[q + Z_KIND].to_u64(), 3) + extra
+                    if dx * dx + dy * dy < r * r { return true }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    false
+}
+
+priv fn missile_hits_zombie(z: [f32], g: [i32], x: f32, y: f32) -> bool {
+    touches_zombie(z, g, x, y, 3.0)
+}
+
+pub fn add_barrel(mut w: [f32], x: f32, y: f32) {
+    put_barrel(mut w, x, y, BARREL_RADIUS, BARREL_DAMAGE)
+}
+
+priv fn put_barrel(mut w: [f32], x: f32, y: f32, radius: f32, damage: f32) {
+    if w[H_NR].to_u64() >= MAX_R { drop_farthest_barrel(mut w) }
+    let .Some(o) = alloc_slot(mut w, H_NR, R0, RS, MAX_R) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = 0.0
+    w[o + 3] = 0.0
+    w[o + 4] = radius
+    w[o + 5] = damage
+}
+
+/// Sem vaga para um barril novo, some o mais longe do jogador.
+priv fn drop_farthest_barrel(mut w: [f32]) {
+    let far: f32 = -1.0
+    let at: u64 = 0
+    for i in 0..w[H_NR].to_u64() {
+        let dx = w[R0 + i * RS] - w[H_PX]
+        let dy = w[R0 + i * RS + 1] - w[H_PY]
+        let d2 = dx * dx + dy * dy
+        if d2 > far {
+            far = d2
+            at = i
+        }
+    }
+    if far >= 0.0 { swap_remove(mut w, H_NR, R0, RS, at) }
+}
+
+priv fn step_barrels(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let scale = blast_scale(w)
+    let i: u64 = 0
+    while i < w[H_NR].to_u64() {
+        let o = R0 + i * RS
+        let fuse = w[o + 2]
+        if fuse > 0.0 && fuse - dt <= 0.0 {
+            let b = Blast {
+                x: w[o]
+                y: w[o + 1]
+                radius: w[o + 4] * scale
+                damage: w[o + 5]
+                hurt: BARREL_HURT
+                origin: w[o + 3]
+                wild: true
+            }
+            swap_remove(mut w, H_NR, R0, RS, i)
+            explode(mut w, mut z, g, b)
+        } else {
+            if fuse > 0.0 { w[o + 2] = fuse - dt }
+            i += 1
+        }
+    }
+}
+
+/// O preparador que o jogador tem na mão.
+pub fn current_preparer(w: [f32]) -> u64 {
+    if level_of(w, ITEM_BARREL) > 0 { ITEM_BARREL } else { ITEM_CAN }
+}
+
+/// Recarga do preparador atual, já com o Pavio rápido.
+pub fn preparer_cooldown(w: [f32]) -> f32 {
+    let id = current_preparer(w)
+    let column: u64 = if id == ITEM_CAN { 1 } else { 2 }
+    stat(w, id, column) * cooldown_scale(w)
+}
+
+/// Arremessa galão ou barril; ele cai exatamente em (tx, ty).
+priv fn throw_preparer(mut w: [f32], tx: f32, ty: f32) {
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let id = current_preparer(w)
+    let .Some(o) = alloc_slot(mut w, H_NCAN, CAN0, CANS, MAX_CAN) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = (tx - x) / THROW_TIME
+    w[o + 3] = (ty - y) / THROW_TIME
+    w[o + 4] = THROW_TIME
+    w[o + 5] = id.to_f32()
+}
+
+priv fn step_throws(mut w: [f32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NCAN].to_u64() {
+        let o = CAN0 + i * CANS
+        let k = std.f32.min(dt, w[o + 4])
+        w[o] += w[o + 2] * k
+        w[o + 1] += w[o + 3] * k
+        w[o + 4] -= dt
+        if w[o + 4] <= 0.0 {
+            let x = w[o]
+            let y = w[o + 1]
+            let id = w[o + 5].to_u64()
+            swap_remove(mut w, H_NCAN, CAN0, CANS, i)
+            // trocou de preparador com o arremesso no ar: vale o nível 1
+            let level = std.num.max(level_of(w, id), 1)
+            if id == ITEM_BARREL {
+                put_barrel(mut w, x, y, item_stat(id, level, 0), item_stat(id, level, 1))
+            } else {
+                add_puddle(mut w, x, y, item_stat(id, level, 0), item_stat(id, level, 2), PUDDLE_CAN)
+            }
+        } else {
+            i += 1
+        }
+    }
+}
+
+pub fn add_puddle(mut w: [f32], x: f32, y: f32, radius: f32, time: f32, kind: f32) {
+    let .Some(o) = alloc_slot(mut w, H_NPUD, PUD0, PUDS, MAX_PUD) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = time
+    w[o + 3] = radius
+    w[o + 4] = kind
+}
+
+/// Poças secam com o tempo e encharcam quem está em cima.
+priv fn step_puddles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NPUD].to_u64() {
+        let o = PUD0 + i * PUDS
+        w[o + 2] -= dt
+        if w[o + 2] <= 0.0 {
+            swap_remove(mut w, H_NPUD, PUD0, PUDS, i)
+        } else {
+            soak(mut z, g, w[o], w[o + 1], w[o + 3])
+            i += 1
+        }
+    }
+}
+
+priv fn soak(mut z: [f32], g: [i32], x: f32, y: f32, radius: f32) {
+    let c = cells_around(x, y, radius)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - x
+                let dy = z[o + 1] - y
+                if dx * dx + dy * dy < radius * radius && z[o + Z_FUSE] == 0.0 {
+                    z[o + Z_STATE] = STATE_OIL
+                    z[o + Z_STATE_T] = OIL_TIME
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+/// O rastro não atrasa quem o deixou; a poça do galão atrasa.
+priv fn in_can_puddle(w: [f32], x: f32, y: f32) -> bool {
+    for i in 0..w[H_NPUD].to_u64() {
+        let o = PUD0 + i * PUDS
+        if w[o + 4] == PUDDLE_CAN {
+            let dx = w[o] - x
+            let dy = w[o + 1] - y
+            if dx * dx + dy * dy < w[o + 3] * w[o + 3] { return true }
+        }
+    }
+    false
+}
+
+/// Rastro de óleo: uma poça pequena a cada tanto andado.
+priv fn step_trail(mut w: [f32], dt: f32) {
+    if level_of(w, ITEM_TRAIL) == 0 { return }
+    let vx = w[H_PVX]
+    let vy = w[H_PVY]
+    w[H_TRAIL_D] += std.f32.sqrt(vx * vx + vy * vy) * dt
+    if w[H_TRAIL_D] < stat(w, ITEM_TRAIL, 2) { return }
+    w[H_TRAIL_D] = 0.0
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let radius = stat(w, ITEM_TRAIL, 0)
+    let time = stat(w, ITEM_TRAIL, 1)
+    add_puddle(mut w, x, y, radius, time, PUDDLE_TRAIL)
+}
+
+const MINE_ARM: f32 = 0.5
+const MINE_LIFE: f32 = 30.0
+
+/// Planta uma mina atrás do jogador no ritmo do nível.
+priv fn step_mine_layer(mut w: [f32], dt: f32) {
+    if level_of(w, ITEM_MINES) == 0 { return }
+    w[H_MINE_T] -= dt
+    if w[H_MINE_T] > 0.0 { return }
+    w[H_MINE_T] = stat(w, ITEM_MINES, 2) * cooldown_scale(w)
+    let vx = w[H_PVX]
+    let vy = w[H_PVY]
+    let v = std.f32.sqrt(vx * vx + vy * vy)
+    // parado, "atrás" é o lado oposto à mira
+    let bx = if v > 1.0 { vx / v } else { std.f32.cos(w[H_AIM]) }
+    let by = if v > 1.0 { vy / v } else { std.f32.sin(w[H_AIM]) }
+    let x = w[H_PX] - bx * 22.0
+    let y = w[H_PY] - by * 22.0
+    if w[H_NMINE].to_u64() >= MAX_MINE { swap_remove(mut w, H_NMINE, MINE0, MINES, 0) }
+    let .Some(o) = alloc_slot(mut w, H_NMINE, MINE0, MINES, MAX_MINE) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = MINE_ARM
+    w[o + 3] = MINE_LIFE
+}
+
+/// Mina armada estoura quando um zumbi pisa nela. Cada uma é uma cadeia nova.
+priv fn step_mines(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let radius = stat(w, ITEM_MINES, 0) * blast_scale(w)
+    let damage = stat(w, ITEM_MINES, 1)
+    let i: u64 = 0
+    while i < w[H_NMINE].to_u64() {
+        let o = MINE0 + i * MINES
+        w[o + 2] = std.f32.max(w[o + 2] - dt, 0.0)
+        w[o + 3] -= dt
+        let x = w[o]
+        let y = w[o + 1]
+        if w[o + 2] <= 0.0 && touches_zombie(z, g, x, y, 6.0) {
+            swap_remove(mut w, H_NMINE, MINE0, MINES, i)
+            let origin = new_origin(mut w)
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+        } else if w[o + 3] <= 0.0 {
+            swap_remove(mut w, H_NMINE, MINE0, MINES, i)
+        } else {
+            i += 1
+        }
+    }
+}
+
+const DRONE_BLOCK: u64 = 4
+const DRONE_REACH: f32 = 440.0
+const BOMB_FALL: f32 = 0.45
+
+/// Centro do bloco de células mais cheio ao alcance do jogador.
+priv fn densest(w: [f32], z: [f32], g: [i32]) -> Option<Point> {
+    let c = cells_around(w[H_PX], w[H_PY], DRONE_REACH)
+    let best: f32 = 0.0
+    let at = Point { x: 0.0, y: 0.0 }
+    let by = c.y0
+    while by <= c.y1 {
+        let bx = c.x0
+        while bx <= c.x1 {
+            let n: f32 = 0.0
+            let sx: f32 = 0.0
+            let sy: f32 = 0.0
+            for yy in by..std.num.min(by + DRONE_BLOCK, GH) {
+                for xx in bx..std.num.min(bx + DRONE_BLOCK, GW) {
+                    let j = g[yy * GW + xx]
+                    while j >= 0 {
+                        let ju = j.to_u64()
+                        n += 1.0
+                        sx += z[ju * ZS]
+                        sy += z[ju * ZS + 1]
+                        j = g[NCELL + ju]
+                    }
+                }
+            }
+            if n > best {
+                best = n
+                at = Point { x: sx / n, y: sy / n }
+            }
+            bx += DRONE_BLOCK
+        }
+        by += DRONE_BLOCK
+    }
+    if best > 0.0 { .Some(at) } else { .None }
+}
+
+/// O drone gira em volta do jogador e solta uma bomba no maior aglomerado por perto.
+priv fn step_drone(mut w: [f32], z: [f32], g: [i32], dt: f32) {
+    if level_of(w, ITEM_DRONE) == 0 { return }
+    let t = w[H_TIME] * 1.6
+    w[H_DRONE_X] = w[H_PX] + std.f32.cos(t) * 46.0
+    w[H_DRONE_Y] = w[H_PY] + std.f32.sin(t) * 46.0
+    w[H_DRONE_T] -= dt
+    if w[H_DRONE_T] > 0.0 { return }
+    let .Some(at) = densest(w, z, g) else { return }
+    w[H_DRONE_T] = stat(w, ITEM_DRONE, 2) * cooldown_scale(w)
+    let .Some(o) = alloc_slot(mut w, H_NBOMB, BOMB0, BOMBS, MAX_BOMB) else { return }
+    w[o] = at.x
+    w[o + 1] = at.y
+    w[o + 2] = BOMB_FALL
+}
+
+priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let radius = stat(w, ITEM_DRONE, 0) * blast_scale(w)
+    let damage = stat(w, ITEM_DRONE, 1)
+    let i: u64 = 0
+    while i < w[H_NBOMB].to_u64() {
+        let o = BOMB0 + i * BOMBS
+        w[o + 2] -= dt
+        if w[o + 2] <= 0.0 {
+            let x = w[o]
+            let y = w[o + 1]
+            swap_remove(mut w, H_NBOMB, BOMB0, BOMBS, i)
+            let origin = new_origin(mut w)
+            explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true })
+        } else {
+            i += 1
+        }
+    }
+}

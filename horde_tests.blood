@@ -1,0 +1,200 @@
+namespace zumbis
+
+test "a horda nasce cada vez mais rapido" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    let z = zombies()
+    let g = grid()
+    init(mut w, 5)
+    w[H_HP] = 1.0e9
+    run(mut w, mut z, mut g, idle(), 600)
+    let early = w[H_SPAWNED]
+    run(mut w, mut z, mut g, idle(), 3000)
+    let before = w[H_SPAWNED]
+    run(mut w, mut z, mut g, idle(), 600)
+    assert w[H_SPAWNED] - before > early
+    assert spawn_rate(120.0) > spawn_rate(10.0)
+}
+
+test "o anel de nascimento fica fora da tela, dentro do mapa e em todos os lados" (seed: u64) {
+    let w = empty_world()
+    w[H_SEED] = (seed % 1000000).to_f32()
+    let sides: [u64; 4] = [0, 0, 0, 0]
+    let wrong: u64 = 0
+    for i in 0..400 {
+        // metade no centro do mapa, metade encostado no canto
+        if i == 200 {
+            w[H_PX] = 12.0
+            w[H_PY] = 3988.0
+        }
+        let p = ring_point(mut w)
+        let dx = p.x - w[H_PX]
+        let dy = p.y - w[H_PY]
+        let hidden = std.f32.abs(dx) > VIEW_W * 0.5 || std.f32.abs(dy) > VIEW_H * 0.5
+        let inside = p.x >= 0.0 && p.y >= 0.0 && p.x <= WORLD_W && p.y <= WORLD_H
+        if !hidden || !inside { wrong += 1 }
+        if i < 200 {
+            if dx < -VIEW_W * 0.5 { sides[0] += 1 }
+            if dx > VIEW_W * 0.5 { sides[1] += 1 }
+            if dy < -VIEW_H * 0.5 { sides[2] += 1 }
+            if dy > VIEW_H * 0.5 { sides[3] += 1 }
+        }
+    }
+    assert wrong == 0
+    assert sides[0] > 10 && sides[1] > 10 && sides[2] > 10 && sides[3] > 10
+}
+
+test "zumbi que fica para tras volta para o anel, e o aceso nao" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let near = put(mut w, mut z, 2600.0, 2000.0, KIND_WALKER)
+    let far = put(mut w, mut z, 300.0, 300.0, KIND_WALKER)
+    let lit = put(mut w, mut z, 3900.0, 3900.0, KIND_WALKER)
+    z[far + Z_AGE] = 25.0
+    z[lit + Z_FUSE] = 5.0
+    run(mut w, mut z, mut g, idle(), 1)
+    let dx = std.f32.abs(z[far] - w[H_PX])
+    let dy = std.f32.abs(z[far + 1] - w[H_PY])
+    assert dx < FAR_X && dy < FAR_Y
+    assert dx > VIEW_W * 0.5 || dy > VIEW_H * 0.5
+    // a idade continua: fugir não zera a fúria
+    assert z[far + Z_AGE] > 25.0
+    assert z[near] == 2600.0
+    assert z[lit] == 3900.0
+    assert w[H_RECYCLED] == 1.0
+}
+
+test "cada inimigo entra no seu tempo" {
+    let seen: [u64; 4] = [0, 0, 0, 0]
+    for i in 0..1000 { seen[pick_kind(119.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    assert seen[1] > 100 && seen[2] == 0 && seen[3] == 0
+    for i in 0..1000 { seen[pick_kind(121.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    assert seen[2] > 40 && seen[3] == 0
+    for i in 0..1000 { seen[pick_kind(181.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    assert seen[3] > 30
+    assert seen[0] > 2000
+}
+
+test "quem nasce mais tarde tem mais vida" {
+    let w = empty_world()
+    let z = zombies()
+    add_zombie(mut w, mut z, FX, FY, KIND_WALKER)
+    w[H_TIME] = 120.0
+    add_zombie(mut w, mut z, FX, FY, KIND_WALKER)
+    assert z[Z_HP] == 70.0
+    assert z[ZS + Z_HP] > 140.0
+}
+
+test "o Andarilho anda reto ate o jogador" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_zombie(mut w, mut z, 1500.0, 2000.0, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 120)
+    assert std.f32.abs(z[1] - 2000.0) < 0.01
+    assert std.f32.abs(z[0] - 1500.0 - z[Z_SPEED] * 2.0) < 1.0
+}
+
+test "o Corredor e bem mais rapido e vem em zigue-zague" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_zombie(mut w, mut z, 1300.0, 2000.0, KIND_RUNNER)
+    let up: f32 = 0.0
+    let down: f32 = 0.0
+    for _ in 0..180 {
+        run(mut w, mut z, mut g, idle(), 1)
+        up = std.f32.max(up, z[1] - 2000.0)
+        down = std.f32.min(down, z[1] - 2000.0)
+    }
+    assert z[0] > 1300.0 + 2.5 * 100.0
+    assert up - down > 25.0
+}
+
+test "o Inflado estoura ao morrer: fere o jogador e a horda, na mesma cadeia" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let x = w[H_PX] + 30.0
+    let y = w[H_PY]
+    put(mut w, mut z, x, y, KIND_BLOATED)
+    put(mut w, mut z, x + 35.0, y, KIND_WALKER)
+    // explosão pequena, que só alcança o inflado
+    boom(mut w, mut z, mut g, x, y, 10.0, 400.0)
+    assert z[Z_FUSE] > 0.0
+    run(mut w, mut z, mut g, idle(), 12)
+    let hp = w[H_HP]
+    assert hp < 100.0 && hp > 100.0 - BLOATED_HURT
+    assert z[Z_KIND] == KIND_WALKER || w[H_NZ] == 0.0
+    // outra explosão termina o andarilho ferido; o inflado não estoura de novo
+    assert w[H_KILLS] >= 1.0
+    run(mut w, mut z, mut g, idle(), 30)
+    assert w[H_HP] == hp
+    assert w[H_PENDING] == 0.0
+}
+
+test "o Cuspidor para a distancia e o cuspe fere" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_zombie(mut w, mut z, 1650.0, 2000.0, KIND_SPITTER)
+    run(mut w, mut z, mut g, idle(), 240)
+    let d = w[H_PX] - z[0]
+    assert d < SPITTER_RANGE && d > SPITTER_RANGE - 10.0
+    assert w[H_HP] == 100.0
+    run(mut w, mut z, mut g, idle(), 180)
+    assert w[H_HP] == 100.0 - SPIT_DAMAGE
+    assert w[H_PX] - z[0] == d
+}
+
+test "a furia acelera em 60% quem esta vivo ha mais de 40 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_zombie(mut w, mut z, px - 400.0, py, KIND_WALKER)
+    add_zombie(mut w, mut z, px + 400.0, py, KIND_WALKER)
+    z[Z_SPEED] = 20.0
+    z[ZS + Z_SPEED] = 20.0
+    z[Z_AGE] = FURY_AGE + 0.1
+    run(mut w, mut z, mut g, idle(), 60)
+    assert std.f32.abs(px + 400.0 - z[ZS] - 20.0) < 0.1
+    assert std.f32.abs(z[0] - px + 400.0 - 32.0) < 0.1
+}
+
+test "a isca atrai quem esta na area por 4 s, com recarga de 8 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    // dentro da área, do lado oposto ao jogador; e outro bem fora dela
+    add_zombie(mut w, mut z, 1900.0, 1700.0, KIND_WALKER)
+    add_zombie(mut w, mut z, 2600.0, 2000.0, KIND_WALKER)
+    let bait = Input { mx: 1700.0, my: 1700.0, bait: true, ..idle() }
+    run(mut w, mut z, mut g, bait, 1)
+    assert w[H_BAIT_X] == 1700.0
+    run(mut w, mut z, mut g, idle(), 60)
+    // foi para a esquerda, para a isca, e não para baixo, para o jogador
+    assert z[0] < 1870.0
+    assert std.f32.abs(z[1] - 1700.0) < 1.0
+    assert z[ZS] < 2570.0
+    run(mut w, mut z, mut g, idle(), 185)
+    assert w[H_BAIT_T] == 0.0
+    let y = z[1]
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[1] > y + 5.0
+    // antes dos 8 s o pedido é ignorado
+    run(mut w, mut z, mut g, bait, 1)
+    assert w[H_BAIT_T] == 0.0
+    run(mut w, mut z, mut g, idle(), 210)
+    run(mut w, mut z, mut g, bait, 1)
+    assert w[H_BAIT_T] > 3.9
+}
+
+test "a isca tem alcance maximo" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    run(mut w, mut z, mut g, Input { mx: 3900.0, my: 2000.0, bait: true, ..idle() }, 1)
+    assert std.f32.abs(w[H_BAIT_X] - w[H_PX] - BAIT_RANGE) < 0.5
+}

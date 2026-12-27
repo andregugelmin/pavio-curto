@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pavio Curto: demonstração dos menus</title>
+<link rel="stylesheet" href="menus.css">
+<style>
+  body { margin: 0; min-height: 100vh; background: #22271c; color: #eef0e8; font: 500 16px/1.45 system-ui, sans-serif; }
+  #match { max-width: 880px; margin: 0 auto; padding: 40px; }
+  #match button { font: inherit; font-weight: 600; padding: 12px 18px; margin: 0 8px 8px 0; border: 0; border-radius: 4px; background: #ff8a2b; color: #0b0d0a; cursor: pointer; }
+  #match button:focus-visible { outline: 3px solid #eef0e8; outline-offset: 2px; }
+  pre { padding: 16px; background: #0b0d0a; border-radius: 4px; font-size: 14px; white-space: pre-wrap; user-select: text; }
+</style>
+</head>
+<body>
+<section id="match" hidden>
+  <h1>Partida simulada</h1>
+  <p>Aqui entraria o jogo. Escolha como a partida termina:</p>
+  <div id="endings"></div>
+  <h2>Configuração recebida</h2>
+  <pre id="config"></pre>
+</section>
+<div id="menus"></div>
+<script type="module">
+import { SaveStore } from './save.mjs';
+import { createMenus } from './screens.mjs';
+
+const $ = id => document.getElementById(id);
+const ENDINGS = {
+  'Vencer': { won: true, time: 947, kills: 104320, bestChain: 540, level: 41, bosses: ['acougueiro', 'colmeia', 'colosso'] },
+  'Morrer aos 4 min': { won: false, time: 243, kills: 9480, bestChain: 118, level: 15, bosses: [] },
+  'Cadeia de 400': { won: false, time: 512, kills: 38240, bestChain: 400, level: 24, bosses: ['acougueiro'] },
+};
+
+// a demonstração tem salvamento próprio, para não mexer no progresso de verdade
+const own = {
+  getItem: k => localStorage.getItem(`demo.${k}`),
+  setItem: (k, v) => localStorage.setItem(`demo.${k}`, v),
+  removeItem: k => localStorage.removeItem(`demo.${k}`),
+};
+const store = new SaveStore(own);
+let config;
+const menus = createMenus({
+  root: $('menus'), store,
+  onPlay(c) {
+    config = c;
+    $('config').textContent = JSON.stringify(c, null, 2);
+    $('match').hidden = false;
+    $('endings').firstChild.focus();
+  },
+});
+for (const [label, ending] of Object.entries(ENDINGS)) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => {
+    $('match').hidden = true;
+    menus.finish({ character: config.character, threat: config.threat, ...ending });
+  };
+  $('endings').append(b);
+}
+menus.open();
+</script>
+</body>
+</html>

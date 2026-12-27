@@ -1,0 +1,258 @@
+namespace zumbis
+
+// Formato dos buffers. A simulação vive em três, que o host (navegador ou robô) aloca:
+// `w` guarda o mundo em f32, `z` guarda os zumbis e `g` a grade espacial em i32.
+// `z` não tem tamanho fixo: o host aumenta o buffer quando a horda cresce,
+// então não existe teto de zumbis. O cabeçalho de `w` diz onde cada seção começa.
+// `web/sim.mjs` repete estas posições: mudou aqui, mude lá.
+
+pub const WORLD_W: f32 = 4000.0
+pub const WORLD_H: f32 = 4000.0
+// o que a tela mostra, no máximo, em volta do jogador; o anel de nascimento fica logo fora disso
+pub const VIEW_W: f32 = 1600.0
+pub const VIEW_H: f32 = 900.0
+/// A simulação só anda em passos deste tamanho.
+pub const STEP: f32 = 1.0 / 60.0
+
+pub const H_PX: u64 = 0
+pub const H_PY: u64 = 1
+pub const H_HP: u64 = 2
+pub const H_KILLS: u64 = 3
+pub const H_SPAWNED: u64 = 4
+pub const H_TIME: u64 = 5
+pub const H_RNG: u64 = 6
+pub const H_NZ: u64 = 7
+pub const H_NB: u64 = 8
+pub const H_NP: u64 = 9
+pub const H_NR: u64 = 10
+pub const H_NCAN: u64 = 11
+pub const H_NX: u64 = 12
+pub const H_FIRE_CD: u64 = 13
+pub const H_PREP_CD: u64 = 14
+pub const H_SPAWN_ACC: u64 = 15
+pub const H_SPAWN_ON: u64 = 16
+pub const H_BARREL_T: u64 = 17
+pub const H_SHAKE: u64 = 18
+pub const H_OVER: u64 = 19
+pub const H_AIM: u64 = 20
+// XP recolhido na partida
+pub const H_XP: u64 = 21
+// maior cadeia em curso agora (0 quando nenhuma corre) e o multiplicador dela
+pub const H_CHAIN: u64 = 22
+pub const H_MULT: u64 = 23
+pub const H_BEST: u64 = 24
+pub const H_NPUD: u64 = 25
+pub const H_NCH: u64 = 26
+pub const H_SEQ: u64 = 27
+// zumbis acesos esperando a vez de estourar
+pub const H_PENDING: u64 = 28
+pub const H_SEED: u64 = 29
+pub const H_HP_MAX: u64 = 30
+pub const H_LEVEL: u64 = 31
+// XP dentro do nível atual e quanto falta no total para o próximo
+pub const H_XP_CUR: u64 = 32
+pub const H_XP_NEED: u64 = 33
+// 1 enquanto a simulação espera a escolha de uma carta
+pub const H_CHOOSING: u64 = 34
+pub const H_REROLLS: u64 = 35
+// três cartas de três números: item, nível que ele terá, tipo da carta (CARD_*)
+pub const H_CARDS: u64 = 36
+pub const H_NORB: u64 = 45
+pub const H_NPICK: u64 = 46
+pub const H_NMINE: u64 = 47
+pub const H_NBOMB: u64 = 48
+pub const H_NSPIT: u64 = 49
+pub const H_BAIT_X: u64 = 50
+pub const H_BAIT_Y: u64 = 51
+pub const H_BAIT_T: u64 = 52
+pub const H_BAIT_CD: u64 = 53
+// velocidade do jogador no último passo
+pub const H_PVX: u64 = 54
+pub const H_PVY: u64 = 55
+pub const H_MINE_T: u64 = 56
+pub const H_DRONE_T: u64 = 57
+pub const H_DRONE_X: u64 = 58
+pub const H_DRONE_Y: u64 = 59
+pub const H_TRAIL_D: u64 = 60
+pub const H_KIT_T: u64 = 61
+pub const H_MAGNET_T: u64 = 62
+// recarga cheia do preparador atual, para a página desenhar a barra
+pub const H_PREP_MAX: u64 = 63
+pub const H_IN_OIL: u64 = 64
+// segundos restantes do aviso de dano
+pub const H_HURT: u64 = 65
+// XP solto pelos mortos, recolhido ou não
+pub const H_XP_DROPPED: u64 = 66
+pub const H_SPITTERS: u64 = 67
+pub const H_RECYCLED: u64 = 68
+pub const H_RNG_LAP: u64 = 69
+// nível de cada item (0 = não tem), na ordem de ITEM_*
+pub const H_ITEMS: u64 = 70
+// passos simulados
+pub const H_STEPS: u64 = 82
+pub const H_LAYOUT: u64 = 96
+
+// zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade, estado,
+// tempo restante do estado, idade, origem da cadeia, pavio (0 = apagado),
+// fase (sorteio fixo de 0 a 1), recarga do cuspe, marca (MARK_*), reservado
+pub const ZS: u64 = 16
+pub const Z_KX: u64 = 2
+pub const Z_KY: u64 = 3
+pub const Z_HP: u64 = 4
+pub const Z_KIND: u64 = 5
+pub const Z_SPEED: u64 = 6
+pub const Z_STATE: u64 = 7
+pub const Z_STATE_T: u64 = 8
+pub const Z_AGE: u64 = 9
+pub const Z_ORIGIN: u64 = 10
+pub const Z_FUSE: u64 = 11
+pub const Z_PHASE: u64 = 12
+pub const Z_CD: u64 = 13
+pub const Z_MARK: u64 = 14
+pub const STATE_NONE: f32 = 0.0
+pub const STATE_OIL: f32 = 1.0
+pub const MARK_NONE: f32 = 0.0
+// aceso seco, pela Mistura instável: não acende outros secos
+pub const MARK_DRY: f32 = 1.0
+// inflado que já estourou
+pub const MARK_BURST: f32 = 2.0
+
+// míssil: x, y, vx, vy, vida, origem da cadeia
+pub const MAX_B: u64 = 300
+pub const BS: u64 = 6
+pub const B0: u64 = 160
+// partícula: x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca)
+pub const MAX_P: u64 = 6000
+pub const PS: u64 = 7
+pub const P0: u64 = B0 + MAX_B * BS
+// barril: x, y, pavio (0 = apagado), origem da cadeia, raio, dano
+pub const MAX_R: u64 = 128
+pub const RS: u64 = 6
+pub const R0: u64 = P0 + MAX_P * PS
+// arremesso no ar: x, y, vx, vy, tempo até cair, item (ITEM_CAN ou ITEM_BARREL)
+pub const MAX_CAN: u64 = 16
+pub const CANS: u64 = 6
+pub const CAN0: u64 = R0 + MAX_R * RS
+// clarão de explosão: x, y, idade, raio
+pub const MAX_X: u64 = 256
+pub const XS: u64 = 4
+pub const X0: u64 = CAN0 + MAX_CAN * CANS
+// poça de óleo: x, y, tempo restante, raio, tipo (PUDDLE_*)
+pub const MAX_PUD: u64 = 128
+pub const PUDS: u64 = 5
+pub const PUD0: u64 = X0 + MAX_X * XS
+pub const PUDDLE_CAN: f32 = 0.0
+pub const PUDDLE_TRAIL: f32 = 1.0
+// cadeia em curso: origem, abates, tempo sem abate
+pub const MAX_CH: u64 = 64
+pub const CHS: u64 = 3
+pub const CH0: u64 = PUD0 + MAX_PUD * PUDS
+// fragmento de XP: x, y, valor, velocidade de atração (0 = parado)
+pub const MAX_ORB: u64 = 512
+pub const ORBS: u64 = 4
+pub const ORB0: u64 = CH0 + MAX_CH * CHS
+// item no chão: x, y, tipo (PICK_*)
+pub const MAX_PICK: u64 = 32
+pub const PICKS: u64 = 3
+pub const PICK0: u64 = ORB0 + MAX_ORB * ORBS
+pub const PICK_KIT: f32 = 0.0
+pub const PICK_MAGNET: f32 = 1.0
+// mina: x, y, tempo até armar, vida
+pub const MAX_MINE: u64 = 64
+pub const MINES: u64 = 4
+pub const MINE0: u64 = PICK0 + MAX_PICK * PICKS
+// bomba do drone: x, y, tempo até estourar
+pub const MAX_BOMB: u64 = 16
+pub const BOMBS: u64 = 3
+pub const BOMB0: u64 = MINE0 + MAX_MINE * MINES
+// cuspe: x, y, vx, vy, vida
+pub const MAX_SPIT: u64 = 128
+pub const SPITS: u64 = 5
+pub const SPIT0: u64 = BOMB0 + MAX_BOMB * BOMBS
+pub const WORLD_LEN: u64 = SPIT0 + MAX_SPIT * SPITS
+
+// grade espacial: células de 32 cobrindo o mapa todo
+pub const CELL: f32 = 32.0
+pub const GW: u64 = 125
+pub const GH: u64 = 125
+pub const NCELL: u64 = 15625
+
+/// Publica no cabeçalho onde cada seção começa e o passo dela, para o host não adivinhar.
+priv fn write_layout(mut w: [f32]) {
+    let t = H_LAYOUT
+    w[t] = B0.to_f32()
+    w[t + 1] = BS.to_f32()
+    w[t + 2] = P0.to_f32()
+    w[t + 3] = PS.to_f32()
+    w[t + 4] = R0.to_f32()
+    w[t + 5] = RS.to_f32()
+    w[t + 6] = CAN0.to_f32()
+    w[t + 7] = CANS.to_f32()
+    w[t + 8] = X0.to_f32()
+    w[t + 9] = XS.to_f32()
+    w[t + 10] = PUD0.to_f32()
+    w[t + 11] = PUDS.to_f32()
+    w[t + 12] = ORB0.to_f32()
+    w[t + 13] = ORBS.to_f32()
+    w[t + 14] = PICK0.to_f32()
+    w[t + 15] = PICKS.to_f32()
+    w[t + 16] = MINE0.to_f32()
+    w[t + 17] = MINES.to_f32()
+    w[t + 18] = BOMB0.to_f32()
+    w[t + 19] = BOMBS.to_f32()
+    w[t + 20] = SPIT0.to_f32()
+    w[t + 21] = SPITS.to_f32()
+    w[t + 22] = WORLD_W
+    w[t + 23] = WORLD_H
+    w[t + 24] = VIEW_W
+    w[t + 25] = VIEW_H
+    w[t + 26] = FURY_AGE
+    w[t + 27] = BAIT_COOLDOWN
+    w[t + 28] = BAIT_TIME
+    w[t + 29] = BAIT_RADIUS
+}
+
+@overflow(wrap)
+priv fn hash(n: u32) -> u32 {
+    let x: u32 = n * 747796405 + 2891336453
+    x = ((x >> ((x >> 28) + 4)) ^ x) * 277803737
+    (x >> 22) ^ x
+}
+
+@overflow(wrap)
+priv fn stream(seed: u32, lap: u32, count: u32) -> u32 {
+    hash(hash(seed + lap * 2654435769) + count)
+}
+
+/// Número pseudoaleatório em [0, 1). Semente e contador ficam no cabeçalho do mundo.
+pub fn rnd(mut w: [f32]) -> f32 {
+    let c: f32 = w[H_RNG] + 1.0
+    // um f32 conta exato até 16 milhões; ao dar a volta, outra sequência começa
+    if c > 16000000.0 {
+        c = 0.0
+        w[H_RNG_LAP] += 1.0
+    }
+    w[H_RNG] = c
+    let bits = stream(w[H_SEED].to_u32(), w[H_RNG_LAP].to_u32(), c.to_u32())
+    (bits >> 8).to_f32() / 16777216.0
+}
+
+/// Reserva o próximo espaço livre de uma seção e devolve onde ele começa.
+priv fn alloc_slot(mut w: [f32], count: u64, base: u64, stride: u64, cap: u64) -> Option<u64> {
+    let n = w[count].to_u64()
+    if n >= cap { return .None }
+    w[count] = (n + 1).to_f32()
+    .Some(base + n * stride)
+}
+
+/// Remove o item `i` de uma seção, trazendo o último para o lugar dele.
+priv fn swap_remove(mut w: [f32], count: u64, base: u64, stride: u64, i: u64) {
+    let last = w[count].to_u64() - 1
+    let src = base + last * stride
+    let dst = base + i * stride
+    for k in 0..stride {
+        let v = w[src + k]
+        w[dst + k] = v
+    }
+    w[count] = last.to_f32()
+}
