@@ -357,7 +357,7 @@ priv fn reap(mut w: [f32], mut z: [f32]) {
                 drop_item(mut w, x, y)
             } else {
                 drop_xp(mut w, x, y, xp + ELITE_XP)
-                add_pickup(mut w, x, y, PICK_CHEST)
+                add_chest(mut w, x, y, false)
                 emit(mut w, EV_ELITE_DEATH, x, y, elite, kind)
             }
         } else {

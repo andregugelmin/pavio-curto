@@ -3,22 +3,29 @@
 
 /// Aparência de cada tipo. `looks` são as figuras de tools/ (uma é sorteada por zumbi); `rate`, passos por segundo;
 /// `shadow`, raio da sombra. `radius` é o do corpo na simulação, para quem só quer enquadrar.
+/// `top`, `under` e `wide`: até onde a figura vai acima dos pés, abaixo deles e para os lados, medido nas folhas de arte; a mira usa.
 export const KINDS = {
-  walker: { looks: ['walkerA', 'walkerB', 'walkerC'], radius: 8, rate: 1.05, shadow: 8.5 },
-  runner: { looks: ['runnerA', 'runnerB'], radius: 7, rate: 2.1, shadow: 8 },
-  bloated: { looks: ['bloated'], radius: 12, rate: 0.9, shadow: 12.5 },
-  spitter: { looks: ['spitter'], radius: 9, rate: 1, shadow: 9 },
-  fat: { looks: ['fat'], radius: 17, rate: 0.75, shadow: 17 },
-  howler: { looks: ['howler'], radius: 11, rate: 0.9, shadow: 8.5 },
-  armored: { looks: ['armored'], radius: 12, rate: 0.9, shadow: 11.5 },
-  cleaner: { looks: ['cleaner'], radius: 11, rate: 1, shadow: 10 },
-  digger: { looks: ['digger'], radius: 11, rate: 1.3, shadow: 11 },
-  nest: { looks: ['nest'], radius: 26, rate: 0.6, shadow: 30, still: true },
-  butcher: { looks: ['butcher'], radius: 35, rate: 0.85, shadow: 30, boss: true },
-  hive: { looks: ['hive'], radius: 46, rate: 0.7, shadow: 46, boss: true },
-  colossus: { looks: ['colossus'], radius: 53, rate: 0.55, shadow: 44, boss: true },
-  hiveling: { looks: ['hive'], radius: 28, rate: 1.1, shadow: 28, size: 0.62, boss: true },
+  walker: { looks: ['walkerA', 'walkerB', 'walkerC'], radius: 8, top: 33, under: 4, wide: 16, rate: 1.05, shadow: 8.5 },
+  runner: { looks: ['runnerA', 'runnerB'], radius: 7, top: 27, under: 4, wide: 15, rate: 2.1, shadow: 8 },
+  bloated: { looks: ['bloated'], radius: 12, top: 29, under: 5, wide: 18, rate: 0.9, shadow: 12.5 },
+  spitter: { looks: ['spitter'], radius: 9, top: 37, under: 4, wide: 17, rate: 1, shadow: 9 },
+  fat: { looks: ['fat'], radius: 17, top: 40, under: 7, wide: 26, rate: 0.75, shadow: 17 },
+  howler: { looks: ['howler'], radius: 11, top: 40, under: 4, wide: 17, rate: 0.9, shadow: 8.5 },
+  armored: { looks: ['armored'], radius: 12, top: 40, under: 4, wide: 18, rate: 0.9, shadow: 11.5 },
+  cleaner: { looks: ['cleaner'], radius: 11, top: 36, under: 11, wide: 21, rate: 1, shadow: 10 },
+  digger: { looks: ['digger'], radius: 11, top: 31, under: 5, wide: 23, rate: 1.3, shadow: 11 },
+  nest: { looks: ['nest'], radius: 26, top: 26, under: 19, wide: 31, rate: 0.6, shadow: 30, still: true },
+  butcher: { looks: ['butcher'], radius: 35, top: 82, under: 9, wide: 62, rate: 0.85, shadow: 30, boss: true },
+  hive: { looks: ['hive'], radius: 46, top: 76, under: 28, wide: 55, rate: 0.7, shadow: 46, boss: true },
+  colossus: { looks: ['colossus'], radius: 53, top: 100, under: 13, wide: 72, rate: 0.55, shadow: 44, boss: true },
+  hiveling: { looks: ['hive'], radius: 28, top: 76, under: 28, wide: 55, rate: 1.1, shadow: 28, size: 0.62, boss: true },
 };
+/// Parte fracionária. O resto da divisão (%) em números quebrados custa dezenas de vezes mais.
+const part = v => v - Math.floor(v);
+/// Altura em que o tiro reto é desenhado: o meio do corpo de um andarilho.
+export const SHOT_HEIGHT = 14;
+/// Tamanho com que o inimigo é desenhado; `phase` é o sorteio dele.
+export const sizeOf = (def, elite, phase, eliteSize) => (def.size ?? 1) * (elite > 0 && !def.boss ? eliteSize : 1) * (def.boss ? 1 : 0.93 + 0.16 * part(phase * 131));
 /// Número de cada estado para o shader; os que começam por `fuse` são pavio aceso.
 export const LOOKS = ['none', 'oil', 'fire', 'ice', 'shock', 'fury', 'fuse', 'tar', 'stun', 'fuseIce', 'fusePlasma', 'fuseShort', 'char', 'hero', 'oilFury'];
 const OIL = 1, FURY = 5, OIL_FURY = 14, FUSE = 6, ICE = 3, STUN = 8, TAR = 7;
@@ -27,9 +34,6 @@ const NEAR = 0.41421, FAR = 2.41421, ROWS = 1024, MARGIN = 150;
 /// Números por sprite: x, y, altura, tamanho; quadro, giro, estado, fase; golpe, elite, opacidade, cor da roupa.
 export const SPRITE = [4, 4, 4];
 const S = 12;
-
-/// Parte fracionária. O resto da divisão (%) em números quebrados custa dezenas de vezes mais.
-const part = v => v - Math.floor(v);
 
 /// Direção (0 de frente a 4 de costas) e se é espelhada. Sem arco tangente: isto roda por zumbi.
 function facing(dx, dy) {
@@ -96,7 +100,7 @@ export class HordeFeed {
       const elite = a.elite === undefined ? 0 : data[o + a.elite], kind = data[o + a.kind] | 0, def = this.#kinds[kind] ?? this.#kinds[0];
       P[i] = p; KIND[i] = kind;
       this.#look[i] = def.looks.length > 1 ? part(p * 7919) * def.looks.length | 0 : 0;
-      this.#size[i] = def.size * (elite > 0 && !def.boss ? this.#o.eliteSize : 1) * (def.boss ? 1 : 0.93 + 0.16 * part(p * 131));
+      this.#size[i] = sizeOf(def, elite, p, this.#o.eliteSize);
     }
     this.#n = n;
   }

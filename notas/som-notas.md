@@ -2,6 +2,23 @@
 
 Todo o som é sintetizado com Web Audio, sem arquivos. Demonstração e verificação: `http://localhost:5173/audio/demo.html`.
 
+## Sons do baú
+
+Os nomes são os que a página já usa (`bau-notas.md`):
+
+| Nome | Opções | O que soa |
+|---|---|---|
+| `chest` | `size`: 1 elite (padrão), 2 chefe | tranca e tampa, no tempo da tela; o de chefe é maior |
+| `lootSpin` | `seconds` até a última parar | estalos que aceleram e se espaçam; `columns` é aceito e ignorado |
+| `lootStop` | `step` de 0 a 4, `rarity` de 0 a 3 | a parada, que sobe a cada coluna, já com o peso do prêmio |
+| `lootEvolve` | | fanfarra do destaque, 0,35 s depois da parada |
+| `lootEnd` | `rarity`, a maior do baú | resumo; cala antes o que sobrou do sorteio |
+
+- **Pular:** basta `lootEnd`, como a página já faz. Fechar a tela (`audio.pause(false)`) também cala tudo.
+- **Música:** abaixa em `chest` e volta 0,9 s depois de `lootEnd`, ou quando o jogo sai da pausa.
+- **Falta na página:** em `chest.mjs`, trocar `play('chest')` por `play('chest', { size: chest.boss ? 2 : 1 })`. Sem isso, o baú de chefe abre com o som do de elite. `SPARE`, em `game.mjs`, já pode sair.
+- **Tom:** Lá, Dó, Ré, Mi e Lá, de 880 a 1.760 Hz. É a tonalidade da trilha, uma oitava acima da cadeia. O resumo descansa em Dó maior, e a evolução abre em Lá maior.
+
 | Arquivo em `web/audio/` | O que é |
 |---|---|
 | `audio.mjs` | **o único que o jogo importa**: liga no gesto, volumes, mudo e a API abaixo |
@@ -81,7 +98,7 @@ Armas que ficam ligadas (Serra, Feixe, Brasas, Aspersor, Nuvem, Cerca, Aura) sã
 - **Nota que sobe em escada é só da cadeia.** Lá menor: 220 Hz (1×), 262, 330, 440, 523 e 659 Hz (5×). Os estouros ocupam sobretudo os graves e os agudos, e se abaixam por um instante a cada degrau. A coleta de XP tem altura quase fixa, para não imitar a cadeia.
 - **Os degraus entram em fila, a 0,1 s um do outro.** Na simulação real, uma cadeia de 1.274 passou de 10 a 400 abates em cerca de 0,15 s; sem fila, as cinco notas viram um borrão. O custo: numa cadeia enorme a nota do 5× chega até 0,4 s depois do número na tela.
 - **O prêmio resolve em Dó maior**, com uma nota, mais corpo e mais cauda a cada faixa (0,5 a 1,6 s).
-- **Cada grupo de sons tem suas vozes** (47 no total) e só rouba de si mesmo: cadeia 12, sons miúdos 8, explosões 7, estouros 6, avisos 6, armas automáticas 5, interface 3. Dentro do grupo, a prioridade (`pri`, de 0 a 3) decide quem cede.
+- **Cada grupo de sons tem suas vozes** (57 no total) e só rouba de si mesmo: cadeia 12, sons miúdos 8, explosões 7, estouros 6, avisos 6, baú 10, armas automáticas 5, interface 3. Dentro do grupo, a prioridade (`pri`, de 0 a 3) decide quem cede.
 - **Armas automáticas ficam atrás:** volume menor, no máximo 5 vozes e 35 ms entre um disparo e outro. Explosões e avisos ainda as abaixam por um instante.
 - **Eventos iguais muito próximos viram um só**, mais cheio conforme a quantidade.
 - **Saída:** compressor e, depois, uma curva que impede passar de -1 dBFS.
@@ -101,16 +118,16 @@ O peso estava em montar osciladores e filtros a cada som, e em sons contínuos q
 
 | Estresse montado aos poucos, como no jogo | Antes, sem música | Agora, com música |
 |---|---|---|
-| Média | 26 a 28% | 3,6% |
-| Pior segundo | não medido | 6,0% (cinco medidas: 6,0 a 10,5%) |
+| Média | 26 a 28% | 3,3% |
+| Pior segundo | não medido | 4,9% (cinco medidas: 4,9 a 6,2%) |
 
-São % de um núcleo desta máquina. Com ela ocupada, o pior segundo já deu de 10,6 a 20,7%, em versões anteriores à final. Os 70% da nota antiga vinham de um teste que montava tudo de uma vez.
+São % de um núcleo desta máquina. Com outros programas ocupando vários núcleos, a melhor das cinco medidas foi de 11,5 a 18,4%, e a pior chegou a 28%. Os 70% da nota antiga vinham de um teste que montava tudo de uma vez.
 
-As amostras ocupam 45 MB e levam cerca de 1 s para ficar prontas depois do primeiro gesto. Um som pedido antes disso, ou numa medida ainda sem amostra, é calculado na hora, uma vez.
+As amostras ocupam 52 MB e levam cerca de 1 s para ficar prontas depois do primeiro gesto. Um som pedido antes disso, ou numa medida ainda sem amostra, é calculado na hora, uma vez.
 
 ## Verificação
 
-Botão na página, ou `await verificar()` no console. Leva uns 12 s e devolve `{ ok, rows }`. Em 28/12, 104 de 104 passaram:
+Botão na página, ou `await verificar()` no console. Leva de 12 a 30 s e devolve `{ ok, rows }`. Em 28/12, 117 de 117 passaram:
 
 - **Estresse:** pico de -5,3 dBFS (sem limitador, +7,3). 1.565 chamadas viraram 257 vozes, no máximo 33 juntas.
 - **Cadeia:** 262, 330, 441, 524 e 660 Hz, pelo menos 19 dB acima do meio da faixa. Eram 22 a 24 dB antes da música.
@@ -118,9 +135,15 @@ Botão na página, ou `await verificar()` no console. Leva uns 12 s e devolve `{
 - **Música sozinha, no volume máximo:** médias de -21,4 a -16,6 dBFS conforme o tema, pico de -6,8. Aos 0:20, 3:00, 7:00 e 13:00 tocam 3, 5, 7 e 8 camadas.
 - **Variação:** 48 partes de 8 compassos, todas diferentes. Seis trocas de tema sem buraco.
 
-Seis defeitos plantados na música e na mistura foram todos acusados.
+- **Baú, paradas:** 882, 1.049, 1.177, 1.321 e 1.764 Hz, pelo menos 18 dB acima do resto com o giro por baixo.
+- **Baú, prêmios:** em energia, item novo 6,6 dB acima de nível a mais, nível máximo 5,6 acima do novo, evolução 6,3 acima do máximo. Duram 0,19, 0,49, 0,96 e 2,17 s.
+- **Baú, giro de 4 s:** 10, 20, 18, 12 e 6 estalos em cada quinto. A abertura do chefe tem 5,0 dB a mais que a de elite.
+- **Baú, música:** 13,5 dB mais baixa durante o sorteio, igual à de sempre depois.
+- **Baú, pular ou fechar:** 60 ms depois não sobra nada do sorteio, e não há estalo no corte.
 
-**No jogo de verdade**, em partidas de teste, com chefes e fim forçados pelo console: menu, partida, os três chefes, derrota, volta ao menu e vitória tocaram o tema certo. O painel estava oculto, e os quadros andaram por um temporizador trocado na aba, não no ritmo normal da tela.
+Defeitos plantados na música, na mistura e no baú foram acusados. O abaixamento da música no baú foi o único teste novo sem defeito plantado.
+
+**No jogo de verdade**, em partidas de teste, com chefes e fim forçados pelo console: menu, partida, os três chefes, derrota, volta ao menu e vitória tocaram o tema certo. O painel estava oculto, e os quadros andaram por um temporizador trocado na aba, não no ritmo normal da tela. Do mesmo jeito, um baú de chefe com evolução tocou os cinco eventos, e pular e fechar funcionaram.
 
 ## Pendente
 
@@ -129,4 +152,5 @@ Seis defeitos plantados na música e na mistura foram todos acusados.
 - Não foram vistas no jogo: uma partida inteira sem atalhos, nem as camadas do chefe entrando conforme ele perde vida.
 - O custo não foi medido dentro do jogo nem em máquina fraca.
 - Testado só no navegador embutido do app (Chromium). Falta Firefox e Safari.
-- Os sons de baú, tambor, evolução, vitória, Uivador, Escavador e chefes chegaram nos marcos 2 e 3.
+- O som de abertura do baú de chefe não foi visto no jogo, porque a página ainda não manda `size`.
+- Os sons de tambor, evolução, vitória, Uivador, Escavador e chefes chegaram nos marcos 2 e 3.

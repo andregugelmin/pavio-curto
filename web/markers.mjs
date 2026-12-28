@@ -23,8 +23,8 @@ const arc = (name, from) => {
 
 export function createMarkers() {
   const root = $('marcas');
-  root.innerHTML = `<svg id="mira" viewBox="-28 -28 56 56">${arc('fogo', 160)}${arc('preparo', -80)}${arc('isca', 40)}</svg><div id="alvo" hidden></div>`;
-  const aim = $('mira'), goal = $('alvo'), arcs = ['fogo', 'preparo', 'isca'].map(c => ({ el: aim.querySelector(`.${c}`), max: 1, was: 0, shown: -1 }));
+  root.innerHTML = `<svg id="mira" viewBox="-28 -28 56 56">${arc('fogo', 160)}${arc('preparo', -80)}${arc('isca', 40)}<circle class="ponto" r="2.6"/></svg><div id="alvo" hidden></div><div id="pes" hidden></div>`;
+  const aim = $('mira'), feet = $('pes'), goal = $('alvo'), arcs = ['fogo', 'preparo', 'isca'].map(c => ({ el: aim.querySelector(`.${c}`), max: 1, was: 0, shown: -1 }));
   const pool = [], bars = [];
 
   function recharge(i, left) {
@@ -78,9 +78,17 @@ export function createMarkers() {
     reset() { for (const a of arcs) Object.assign(a, { max: 1, was: 0, shown: -1 }); goal.hidden = true; },
 
     /// `scale`: pixels de CSS por unidade do mapa. `things`: [{ kind, x, y }] no mapa. `target`: { x, y, r } ou null.
-    update(sim, { scale, camera, mouse, things, target }) {
+    /// `aimed`: o ponto do chão sob a mira (aim.mjs); sobre um corpo, um anel nos pés dele diz quem vai levar o tiro.
+    update(sim, { scale, camera, mouse, aimed, things, target }) {
       const { w } = sim, W = innerWidth, HH = innerHeight;
       aim.style.transform = `translate(${mouse.sx - 28}px, ${mouse.sy - 28}px)`;
+      aim.classList.toggle('travada', !!aimed?.body);
+      feet.hidden = !aimed?.body;
+      if (aimed?.body) {
+        const r = (aimed.radius + 5) * scale, x = W / 2 + (aimed.x - camera.x) * scale, y = HH / 2 + (aimed.y - camera.y) * scale;
+        feet.style.width = `${(r * 2).toFixed(0)}px`; feet.style.height = `${(r * 1.24).toFixed(0)}px`;
+        feet.style.transform = `translate(${(x - r).toFixed(1)}px, ${(y - r * 0.62).toFixed(1)}px)`;
+      }
       recharge(0, w[H.fireCd]); recharge(1, w[H.prepCd]); recharge(2, w[H.baitCd]);
 
       const panels = things.length ? [$('esquerda'), $('direita')].map(el => el.getBoundingClientRect()) : [];

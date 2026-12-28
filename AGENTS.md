@@ -17,8 +17,8 @@ Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1
 | checar tipos e ownership | `blood check` |
 | testar | `blood test` |
 | compilar para o navegador | `blood build zumbis --target wasm32-unknown-unknown --emit cdylib -o web\zumbis.wasm` |
-| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (de 1 a 2 minutos; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`; configuração: `--personagem geada --ameaca 10`; outro binário: `--wasm arquivo`) |
-| medir a partida de 15 minutos | `node web/smoke.mjs --marco3` (critérios nas ameaças 1, 5 e 10; minutos, em segundo plano), `--por-ameaca` (estatísticas de 1 a 10), `--ameacas 5,10` (só estas, nas duas anteriores), `--regra bossHp=2` (experimenta uma regra de ameaça), `--sozinhas` (cada arma sem mais nada), `--medir-itens [ids]` (quanto um item muda a taxa de vitória), `--cheia` (só o robô; aceita `--so`, `--construcoes`, `--ameaca`, `--sem item`, `--itens livres`, `--oficina 5`) |
+| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (uns 7 minutos, com 100 sementes, em segundo plano; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`; configuração: `--personagem geada --ameaca 10`; outro binário: `--wasm arquivo`) |
+| medir a partida de 15 minutos | `node web/smoke.mjs --marco3` (critérios nas ameaças 1, 5 e 10; minutos, em segundo plano), `--por-ameaca` (estatísticas de 1 a 10), `--ameacas 5,10` (só estas, nas duas anteriores), `--regra bossHp=2` (experimenta uma regra de ameaça), `--sozinhas` (cada arma sem mais nada), `--montagem` (montar com critério contra pegar cartas ao acaso; falha abaixo de 20 pontos), `--variedade` (o que sai, é escolhido e evolui), `--maos` (o que a cadeia do Sapador perde sem as mãos), `--perigo` (vida mínima por minuto no começo), `--sorteados 250` (baralhos sorteados, uma linha por partida, para regressão: mede os 50 itens de uma vez), `--medir-itens [ids]` (quanto um item muda a taxa de vitória), `--cheia` (só o robô; aceita `--so`, `--construcoes`, `--ameaca`, `--sem item`, `--itens livres`, `--oficina 5`) |
 | servir a página | `node web/server.mjs` (porta 5173; pode já estar no ar) |
 
 ## Referência de Blood
@@ -59,7 +59,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | Arquivo em `web/` | O que tem |
 |---|---|
 | `game.mjs`, `game.css` | entrada, passo fixo, cartas, baú, pausa, vitória, modo sem fim, começo e fim da partida, console `jogo` |
-| `hud.mjs` | painel, contador da cadeia, barras dos chefes, textos das cartas, do baú e das evoluções |
+| `hud.mjs` | painel, contador da cadeia, barras dos chefes, textos das cartas e das evoluções |
 | `markers.mjs` | setas na borda, vida dos elites, recargas no cursor |
 | `guide.mjs`, `novato.mjs` | a primeira partida guiada e o jogador simulado que a testa |
 | `tips.mjs`, `discover.mjs` | dicas de primeira vez; o que cada partida revela na enciclopédia |
@@ -67,6 +67,9 @@ O código existente é o melhor exemplo do estilo que compila.
 | `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
 | `showcase.mjs` | o fundo do menu: a partida de verdade, jogada por um robô |
 | `fps.mjs` | medidor de FPS no canto; F3 ou clique abre os detalhes. Cronometra `sim.step`, `draw` e `stamp` por fora (`notas/fps-notas.md`) |
+| `chest.mjs`, `loot.mjs` | a tela de sorteio do baú; o que saiu, a raridade e o ritmo (`notas/bau-notas.md`) |
+| `gate.mjs` | a trava das telas que abrem no meio da ação: clique ou tecla de quem estava jogando não escolhe nada (`notas/bau-notas.md`) |
+| `aim.mjs` | do cursor para o ponto do chão: mirar em qualquer parte do corpo desenhado vale pelos pés (`notas/mira-notas.md`) |
 | `quality.mjs` | baixa a qualidade do desenho quando a placa não dá conta e a devolve depois (`notas/polimento-notas.md`) |
 | `result.mjs` | o resultado da partida com o que a simulação não soma: baús abertos e armas evoluídas |
 | `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons e os laços das armas que ficam ligadas |
@@ -96,7 +99,7 @@ O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamad
 
 | Função | Para quê |
 |---|---|
-| `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (18), células da grade |
+| `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (19), células da grade |
 | `zb_init(w, semente)` | começa uma partida com a configuração neutra |
 | `zb_default_config(w)`, `zb_config_base()`, `zb_begin(w, semente)` | começa com configuração: escreve a neutra, diz onde ela fica para o host mudar, começa |
 | `zb_tick(w, z, g, ax, ay, mx, my, botões)` | um passo de 1/60 s; mira em coordenadas do mapa; botões: 1 detonador, 2 preparador, 4 isca |
@@ -107,7 +110,7 @@ O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamad
 | `zb_item_stat(item, nível, coluna)` | número da tabela de itens |
 
 - **`w`** (f32): cabeçalho de 400 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
-- **`z`** (f32): 18 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado, tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe (nos outros, segundos sem alvo), marca, elite, segundos acelerado por um Uivador, e um número de cada tipo (fase do Escavador, vida cheia do chefe). Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
+- **`z`** (f32): 19 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado, tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe (nos outros, segundos sem alvo), marca, elite, segundos acelerado por um Uivador, e um número de cada tipo (fase do Escavador, vida cheia do chefe), segundos até o Regenerador ferido voltar a se curar. Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
 - **`g`** (i32): 15625 células mais uma posição por zumbi que cabe em `z`. Só a simulação usa.
 
 Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de `H.layout`; em JavaScript, `sim.sections.nome` traz `count`, `base` e `stride`.
@@ -121,7 +124,7 @@ Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de
 | `flashes` | 256 | x, y, idade (some aos 0,4 s), raio |
 | `puddles` | 224 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro, 2 fogo no chão, 3 gelo, 4 gosma), origem, 1 se não fere nem atrasa o jogador |
 | `orbs` | 512 | x, y, valor, velocidade de atração |
-| `picks` | 32 | x, y, tipo (0 kit, 1 ímã, 2 tambor, 3 baú) |
+| `picks` | 32 | x, y, tipo (0 kit, 1 ímã, 2 tambor, 3 baú), 1 se é baú de chefe |
 | `mines` | 64 | x, y, tempo até armar, vida |
 | `bombs` | 16 | x, y, tempo até estourar |
 | `spits` | 128 | x, y, vx, vy, vida |
@@ -130,6 +133,7 @@ Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de
 | `elites` | 32 | x, y, vida, vida cheia, inimigo, modificador; refeita a cada passo |
 | `bosses` | 8 | x, y, vida, vida cheia, inimigo, fase, segundos da fase, ângulo, placas; refeita a cada passo |
 | `arms` | 512 | ver "Arsenal: o que há de novo" |
+| `loot` | 160 | item, nível de antes, nível de depois, 1 se evoluiu; ver "Baús" |
 
 Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete, 12 Lança-chamas, 13 Rifle Tesla, 14 Morteiro, 15 Granada criogênica, 16 Carga de demolição, 17 Bobina, 18 Pulso criogênico, 19 Coquetéis, 20 Sangue frio, 21 Capacitor, 22 Estilhaços, 23 Ganância. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor. De 24 a 49, o arsenal novo, na ordem de `ITEM_IDS`.
 
@@ -151,7 +155,7 @@ Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVEN
 | `stun` | 6 | atordoado pelo curto-circuito: parado, não fere |
 | `shattering`, `plasma`, `shorting` | 8, 9, 10 | pavio aceso; o número diz a reação que vem. Com pavio aceso e estado 0, é deflagração |
 
-- **`Z.elite`** (posição 15): 0 é zumbi comum; 1 Veloz, 2 Regenerador, 3 Explosivo, 4 Isolante, 5 Escoltado. Corpo `info.eliteSize` vezes maior.
+- **`Z.elite`** (posição 15): 0 é zumbi comum; 1 Veloz, 2 Regenerador, 3 Explosivo, 4 Isolante, 5 Escoltado. Corpo `info.eliteSize` vezes maior. O Regenerador só se cura sem estado nenhum e depois de 3 s sem apanhar (`REGEN_WAIT`); `Z.sore` maior que 0 é essa espera.
 - **`Z.cd` maior que 0**, em quem não é Cuspidor: perdido no vapor, anda sem rumo.
 - **Seções novas:** `clouds`, `shards` e `elites`. Para barra de vida e seta de elite, use `elites`, sem percorrer a horda.
 - **Seções que mudaram:** `barrels` ganhou o tipo (1 é a carga), `puddles` ganhou o tipo 2 (fogo no chão) e a origem, `picks` ganhou tambor (2) e baú (3), e `throws` leva o Morteiro e os Coquetéis.
@@ -179,7 +183,7 @@ Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVEN
 | `eliteWarning` | jogador, 3 s antes | modificador; segundos | `eliteWarning` |
 | `elite` | onde nasceu | modificador; inimigo | nenhum |
 | `eliteDeath` | elite | modificador; inimigo | nenhum |
-| `chest` | baú aberto | item; nível novo (item 50 e nível 0: curou) | `levelUp` ou um novo |
+| `chest` | cada item de um baú, menos a evolução | item; nível novo (item 50 e nível 0: curou) | `levelUp` ou um novo |
 | `drum` | tambor | quantos encharcou | `oilPool` |
 
 O elite Explosivo estoura com `bloatedBlast` de raio 150. O Tambor só cai de zumbi que reagiu pelo próprio estado.
@@ -231,7 +235,7 @@ O personagem começa com o par dele, que o jogador mira. **Todo o resto entra po
 - **`about(s)` agora também lê `s(3)`, o próprio nível**, para dizer o que muda nos níveis 3 e 5. Quem chama com `k => sim.stat(item, nivel, k)` não precisa mudar nada.
 - **`H.items` tem 50 posições e `H.evolved` foi para 264.** `throws` passou a 128 vagas e 8 campos: o último é quantas vezes já quicou ou respingou. `puddles` tem 7: o último é 1 quando a poça não fere nem atrasa o jogador.
 - **O óleo e o fogo que caem sozinhos não atrapalham o jogador.** Só a poça que ele mirou o atrasa, e só o Napalm o queima.
-- **Regra nova de ameaça:** `hordeHp`, que os menus ainda não usam. Proposta para `THREATS`: `hordeHp: 1.2` na ameaça 5 e `hordeHp: 1.5` na 8, junto do que já está lá. O `smoke.mjs` já mede com ela.
+- **Regra de ameaça `hordeHp`:** os menus já a usam, com 1,2 na ameaça 5 e 1,5 na 8. Com o equilíbrio novo é pouco. ZZPROPOSTA
 - **Desenhe diferente a poça que não faz mal** (último campo de `puddles` igual a 1), senão o jogador desvia dela à toa.
 - **`ARSENAL`**, em `sim.mjs`, traz a família de cada item novo e se ele já vem liberado. Os menus ainda não os conhecem: **enquanto não entrarem em `meta/data.mjs`, nenhum deles sai nas cartas**, porque `buildConfig` não os põe em `pool`.
 
@@ -321,7 +325,39 @@ Os níveis 2 e 4 aumentam os números; os níveis 3 e 5 mudam o comportamento. O
 
 **Passivas novas:** Carregador (`loader`, projéteis a mais), Luneta (`scope`, alcance e tamanho do que não explode), Olho clínico (`crit`, golpe direto triplo), Soro (`regen`), Couraça (`armor`), Fita isolante (`tape`, duração do que fica no chão), Combustível (`fuel`, dano das reações), Quebra-gelo (`icebreaker`, dano em quem está preso por gelo, piche ou choque), Trevo (`luck`, itens e baús) e Eco (`echo`, a arma dispara de novo).
 
+### Regras do equilíbrio
+
+Nenhuma muda o formato do buffer nem a lista de eventos. O que importa para quem mexer nas armas ou na página:
+
+- **Cerco** (`step_siege`, em `horde.blood`): a partir de 1:15, a cada 45 s, avisa com o evento `surge` que já existia, com 6 no `valor`; o surto depois de uma cadeia usa o mesmo evento, com 5. Um aviso na tela ajudaria: hoje o evento não tem som.
+- **Golpe direto fere o dobro** em quem tem estado (`READY_FACTOR`).
+- **Blindado** só resiste à explosão sem estado e sem pavio. **Corredor encharcado** anda a 45% (`SLIP`).
+- **Arma evoluída** recarrega na metade do tempo; Serra e Feixe ferem o dobro (`EVOLVED_RECHARGE`, `EVOLVED_POWER`).
+- **Cartas:** a metade que falta de uma evolução pesa 3, um nível do que já se tem, 1,2 (`PAIR_WEIGHT`, `OWNED_WEIGHT`). **Ajudar mais por aqui, ou pelo baú, tira o valor de escolher bem:** meça com `--montagem` antes.
+- **Automáticas de personagem** têm um fator de recarga cada uma (`FLAME_SLOW`, `TESLA_SLOW` e vizinhas, em `arms.blood`): mexer nele não muda a arma na mão.
+- **Textos mudados em `ITEMS`:** Sangue frio, Combustível e Fita isolante ganharam um segundo efeito.
+
 **Liberados e prêmios:** dos 26 novos, 18 já vêm liberados. Ficam para conquistas: `storm`, `laser`, `swarm`, `timebomb`, `crit`, `fuel`, `luck` e `echo`.
+
+## Baús
+
+O baú de elite dá 3 itens e o de chefe, 5 (`CHEST_ELITE` e `CHEST_BOSS`, em `progress.blood`). Cada item é sorteado depois de aplicar o anterior, então o mesmo pode subir duas vezes no mesmo baú, e um item pode deixar a arma pronta para o seguinte evoluir. A ordem de decisão de cada um:
+
+1. **Evolução**, se há arma pronta e o baú ainda não evoluiu nenhuma. No máximo uma por baú; a outra pronta fica para o próximo.
+2. **Nível a mais** em algo que o jogador tem ou, em um de cada cinco (`CHEST_FRESH`), **item novo**, se houver espaço e a partida o libera. O novo é sorteado sem preferência por quem completa um par.
+3. **Cura** de 30, se não há mais nada a dar.
+
+Para ler, chame `sim.chests()` depois de cada `step`. Devolve os baús abertos naquele passo, já no formato de `readChests` e de `planLoot`, com os itens na ordem em que saíram:
+
+```js
+[{ x, y, boss: true, drops: [{ item: 0, from: 5, to: 5, evolved: true }, { item: 32, from: 2, to: 3, evolved: false }] }]
+```
+
+`item` é a posição em `ITEMS` (50, igual a `ITEMS.length`, é cura, com `from` e `to` 0); `from` 0 é item novo; o Trevo pode fazer `to` ser `from + 2`.
+
+- **Evento `loot`**, um por baú: `valor` é quantos itens, `extra` é 1 se era de chefe. **Conte baús por ele.** Os itens ficam na seção `loot`, na ordem dos eventos, e somem no passo seguinte.
+- **`chest` e `evolve` continuam**, com os mesmos campos, um para cada item. Quem contava baús por `chest` passa a contar itens.
+- **No chão**, o quarto campo de `picks` diz se o baú é de chefe; o tipo continua 3 nos dois.
 
 ## Eventos e configuração da partida
 

@@ -66,6 +66,10 @@
   </div>
   <p id="camadas">nenhuma camada tocando</p>
 
+  <h2>Sorteio do baú</h2>
+  <p>A sequência inteira, com prêmios sorteados. Escolha um tema acima para ouvir a música abaixar.</p>
+  <div class="linha"><button id="bau-elite">Baú de elite</button><button id="bau-chefe">Baú de chefe</button><button id="bau-pular">Pular</button><span id="bau-saiu"></span></div>
+
   <h2>Eventos</h2>
   <div class="linha">
     <label>Posição X <input type="range" id="dx" min="-1000" max="1000" step="20" value="0"> <output id="dx-valor">0</output></label>
@@ -82,7 +86,7 @@
 <script type="module">
 import { createAudio, EVENTS, TIERS } from './audio.mjs';
 import { makeWave } from './wave.mjs';
-import { verify, stressScript } from './verify.mjs';
+import { verify, stressScript, chestScript } from './verify.mjs';
 
 const $ = id => document.getElementById(id);
 const audio = createAudio();
@@ -110,7 +114,7 @@ for (const [name, def] of Object.entries(EVENTS)) {
 
 // ---- roteiro ao vivo: cada passo toca no quadro em que cairia no jogo ----
 let queue = [], count = 0, mult = 1, forced;
-const player = { play: audio.play, chain(n, m) { count = n; mult = m ?? TIERS.findLast(t => n >= t.from).mult; } };
+const player = { play: audio.play, pause: audio.pause, chain(n, m) { count = n; mult = m ?? TIERS.findLast(t => n >= t.from).mult; } };
 const run = script => {
   const t0 = performance.now() / 1000;
   script((at, go) => queue.push({ at: t0 + at, go }));
@@ -134,6 +138,20 @@ $('estresse').onclick = async () => {
   await audio.unlock();
   queue = []; count = 0; audio.chain(0); forced = 10000;
   run(add => { stressScript(add); add(4, () => { forced = undefined; }); });
+};
+
+const RARITIES = ['nível a mais', 'item novo', 'nível máximo', 'evolução'];
+for (const [id, n, size] of [['bau-elite', 3, 1], ['bau-chefe', 5, 2]]) $(id).onclick = async () => {
+  await audio.unlock();
+  queue = []; count = 0; audio.chain(0); audio.pause(false);
+  const got = Array.from({ length: n }, () => { const x = Math.random(); return x < 0.12 ? 3 : x < 0.25 ? 2 : x < 0.55 ? 1 : 0; }).sort((a, b) => (a === 3) - (b === 3));
+  $('bau-saiu').textContent = got.map(r => RARITIES[r]).join(', ');
+  run(add => chestScript(add, got, { at: 0, size }));
+};
+$('bau-pular').onclick = () => {
+  if (!queue.length) return;
+  queue = []; audio.play('lootEnd');
+  run(add => add(2, e => e.pause(false)));
 };
 
 let samples, meter, level = 0;

@@ -152,6 +152,8 @@ pub const H_LASER_A: u64 = 194
 pub const H_DIGGERS: u64 = 195
 // segundos que faltam do cerco em curso
 pub const H_SIEGE_T: u64 = 196
+// itens que saíram dos baús abertos neste passo
+pub const H_NLOOT: u64 = 197
 // nível de cada item (0 = não tem), na ordem de ITEM_*
 pub const H_ITEMS: u64 = 200
 // 1 se a arma evoluiu, na ordem de ITEM_*
@@ -162,8 +164,8 @@ pub const H_WT: u64 = 328
 // zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade, estado,
 // tempo restante do estado, idade, origem da cadeia, pavio (0 = apagado),
 // fase (sorteio fixo de 0 a 1), recarga do cuspe ou tempo sem alvo, marca (MARK_*), elite (ELITE_*),
-// segundos acelerado por um Uivador, e um número de cada tipo (Z_AUX)
-pub const ZS: u64 = 18
+// segundos acelerado por um Uivador, um número de cada tipo (Z_AUX), segundos sem se curar (Z_SORE)
+pub const ZS: u64 = 19
 pub const Z_KX: u64 = 2
 pub const Z_KY: u64 = 3
 pub const Z_HP: u64 = 4
@@ -182,6 +184,8 @@ pub const Z_ELITE: u64 = 15
 pub const Z_HASTE: u64 = 16
 // Escavador: DIG_*. Chefe: vida cheia
 pub const Z_AUX: u64 = 17
+// Regenerador ferido há pouco: segundos até voltar a se curar
+pub const Z_SORE: u64 = 18
 pub const DIG_OUT: f32 = 0.0
 pub const DIG_UNDER: f32 = 1.0
 pub const DIG_RISING: f32 = 2.0
@@ -242,9 +246,9 @@ pub const CH0: u64 = PUD0 + MAX_PUD * PUDS
 pub const MAX_ORB: u64 = 512
 pub const ORBS: u64 = 4
 pub const ORB0: u64 = CH0 + MAX_CH * CHS
-// item no chão: x, y, tipo (PICK_*)
+// item no chão: x, y, tipo (PICK_*), 1 se é baú de chefe
 pub const MAX_PICK: u64 = 32
-pub const PICKS: u64 = 3
+pub const PICKS: u64 = 4
 pub const PICK0: u64 = ORB0 + MAX_ORB * ORBS
 pub const PICK_KIT: f32 = 0.0
 pub const PICK_MAGNET: f32 = 1.0
@@ -301,8 +305,13 @@ pub const A_AUX: u64 = 9
 pub const A_PART: u64 = 10
 pub const ARM_BODY: f32 = 0.0
 pub const ARM_SHOT: f32 = 1.0
+// o que saiu dos baús abertos neste passo, na ordem: item (CARD_HEAL_ID = cura), nível de antes, nível de depois,
+// 1 se evoluiu. Cada EV_LOOT diz quantos destes são dele
+pub const MAX_LOOT: u64 = 160
+pub const LOOTS: u64 = 4
+pub const LOOT0: u64 = ARM0 + MAX_ARM * ARMS
 // configuração da partida (CFG_*). É a última seção: `begin` limpa tudo antes dela
-pub const CFG0: u64 = ARM0 + MAX_ARM * ARMS
+pub const CFG0: u64 = LOOT0 + MAX_LOOT * LOOTS
 pub const WORLD_LEN: u64 = CFG0 + CFG_LEN
 
 // grade espacial: células de 32 cobrindo o mapa todo
@@ -363,6 +372,8 @@ priv fn write_layout(mut w: [f32]) {
     w[t + 46] = BOSS_EVERY
     w[t + 47] = ARM0.to_f32()
     w[t + 48] = ARMS.to_f32()
+    w[t + 49] = LOOT0.to_f32()
+    w[t + 50] = LOOTS.to_f32()
 }
 
 @overflow(wrap)

@@ -17,6 +17,20 @@ function blast(v, radius, n) {
   v.noise({ type: 'highpass', f: 2200, a: 0.001, d: 0.05, g: 0.3 * loud });
 }
 
+/// Notas das paradas do sorteio: Lá menor uma oitava acima da cadeia, para não se passar por ela.
+export const REEL = [880, 1047, 1175, 1319, 1760];
+
+/// Instantes dos estalos do giro, em segundos: aceleram no começo e vão se espaçando até a última parada.
+export function spinTicks(seconds) {
+  const out = [];
+  for (let t = 0; t < seconds - 0.05;) {
+    const x = t / seconds, speed = Math.min(1, x / 0.2, (1 - x) / 0.55);
+    out.push([t, speed]);
+    t += 1 / (5 + 19 * speed);
+  }
+  return out;
+}
+
 export const EVENTS = {
   // ---- detonar e preparar ----
   missile: { label: 'Disparo de míssil', group: 'arms', gap: 0.05, level: 1.5, pri: 2, make(v) {
@@ -180,13 +194,6 @@ export const EVENTS = {
     v.osc({ type: 'triangle', f: 1660, to: 1580, a: 0.001, d: 0.3, g: 0.1 });
     v.noise({ type: 'lowpass', f: 1300, to: 170, at: 0.06, a: 0.08, d: 0.65, g: 0.5 });
   } },
-  chest: { label: 'Baú aberto', group: 'alert', gap: 0.5, flat: true, make(v) {
-    // tranca, tampa e um acorde aberto só, para não lembrar a escada da cadeia
-    v.noise({ f: 2600, q: 2, a: 0.001, d: 0.04, g: 0.4 });
-    v.osc({ type: 'sawtooth', f: 84, to: 128, lp: 700, at: 0.05, a: 0.05, d: 0.3, g: 0.26, am: { rate: 24, depth: 0.7 } });
-    for (const f of [784, 988, 1175, 1568]) v.osc({ type: 'triangle', f, at: 0.45, a: 0.01, hold: 0.1, d: 0.8, g: 0.12 });
-    v.noise({ type: 'highpass', f: 5000, to: 9000, at: 0.45, a: 0.02, d: 0.6, g: 0.08 });
-  } },
   eliteDeath: { label: 'Elite derrotado', group: 'alert', gap: 0.3, make(v) {
     v.osc({ type: 'sawtooth', f: 180, to: 38, lp: 800, a: 0.005, d: 0.7, g: 0.45, am: { rate: 19, depth: 0.5 } });
     v.noise({ type: 'lowpass', f: 1600, to: 90, a: 0.003, d: 0.5, g: 0.5 });
@@ -239,6 +246,65 @@ export const EVENTS = {
       v.osc({ f: notes[0] / 2, at, a: 0.004, d, g: 0.4 });
     });
     v.noise({ type: 'highpass', f: 4000, to: 9000, at: 1, a: 0.01, d: 1.4, g: 0.14 });
+  } },
+
+  // ---- sorteio do baú (tela em web/chest.mjs): toca com o jogo pausado ----
+  // `size`: 1 no baú de elite, 2 no de chefe. `rarity`: 0 nível a mais, 1 item novo, 2 nível máximo, 3 evolução.
+  // `warm`: as medidas que ficam prontas de antemão.
+  chest: { label: 'Baú: abrindo', group: 'chest', gap: 0.3, pri: 2, flat: true, warm: [{ size: 1 }, { size: 2 }], make(v, { size = 1 }) {
+    const big = size > 1, at = big ? 0.88 : 0.55;   // a hora em que a tampa abre na tela
+    v.noise({ f: 2600, q: 2, a: 0.001, d: 0.04, g: 0.4 });
+    if (big) { v.noise({ f: 1900, q: 2, at: 0.3, a: 0.001, d: 0.05, g: 0.45 }); v.osc({ f: 82, to: 41, a: 0.003, d: 0.5, g: 0.5 }); }
+    v.osc({ type: 'sawtooth', f: 84, to: big ? 165 : 128, lp: 700, at: 0.05, a: at * 0.7, d: at * 0.4, g: 0.26, am: { rate: 24, depth: 0.7 } });
+    // quinta aberta, sem dizer ainda se é alegre: a resposta vem do sorteio
+    for (const f of big ? [110, 165, 880, 1319, 1760] : [880, 1319]) v.osc({ type: f < 200 ? 'sawtooth' : 'triangle', f, lp: f < 200 ? 800 : undefined, at, a: 0.012, hold: 0.08, d: big ? 1 : 0.55, g: f < 200 ? 0.2 : 0.13 });
+    v.noise({ type: 'highpass', f: 4500, to: 9000, at, a: 0.03, d: big ? 0.9 : 0.45, g: big ? 0.12 : 0.07 });
+    if (big) v.osc({ f: 73, to: 36, at, a: 0.004, d: 0.8, g: 0.6 });
+  } },
+  // `seconds`: até a última coluna parar
+  lootSpin: { label: 'Baú: colunas girando', group: 'chest', gap: 0.3, pri: 3, flat: true, fit: true, warm: [2, 2.75, 3.5, 4.5].map(seconds => ({ seconds })), make(v, { seconds = 3 }) {
+    for (const [at, speed] of spinTicks(seconds)) v.noise({ f: 1500 + 1100 * speed, q: 5, at, a: 0.001, d: 0.022, g: 0.5 });
+    v.noise({ f: 380, to: 900, q: 1.2, a: seconds * 0.2, hold: seconds * 0.25, d: seconds * 0.5, sweep: seconds * 0.25, g: 0.1 });
+  } },
+  // `step`: a coluna, de 0 a 4. O prêmio soa junto da parada, e o peso dele diz o que saiu
+  lootStop: { label: 'Baú: coluna parou', group: 'chest', gap: 0.03, pri: 2, flat: true, warm: REEL.flatMap((_, step) => [0, 1, 2, 3].map(rarity => ({ step, rarity }))), make(v, { step = 0, rarity = 0 }) {
+    const f = REEL[step];
+    v.osc({ f: 150, to: 62, a: 0.001, d: 0.09 + 0.03 * rarity, g: 0.2 + 0.16 * rarity });
+    v.noise({ f: 1900, q: 1.5, a: 0.001, d: 0.03, g: 0.3 });
+    v.osc({ type: 'triangle', f, a: 0.002, d: 0.24 + 0.1 * rarity, g: rarity ? 0.24 : 0.17 });
+    v.osc({ f: f * 2, a: 0.002, d: 0.2, g: 0.07 });
+    if (rarity === 1) {
+      for (const [k, at] of [[1.5, 0.06], [2, 0.12]]) v.osc({ type: 'triangle', f: f * k, at, a: 0.003, d: 0.45, g: 0.13 });
+      v.osc({ type: 'triangle', f: f / 4, at: 0.03, a: 0.01, d: 0.5, g: 0.2 });
+    }
+    if (rarity === 2) {
+      for (const [k, at] of [[1.5, 0.05], [2, 0.1], [3, 0.15], [4, 0.2]]) v.osc({ type: 'triangle', f: f * k, at, a: 0.003, d: 0.7, g: 0.16 });
+      for (const k of [0.25, 0.375, 0.5]) v.osc({ type: 'sawtooth', f: f * k, lp: 1500, at: 0.03, a: 0.01, hold: 0.22, d: 0.75, g: 0.22 });
+      v.noise({ type: 'highpass', f: 5000, to: 8500, at: 0.1, a: 0.02, d: 0.45, g: 0.08 });
+    }
+    // evolução: a pancada e uma subida que prende a respiração até `lootEvolve`, 0,35 s depois
+    if (rarity === 3) {
+      v.osc({ f: 110, to: 32, a: 0.002, d: 0.6, g: 0.6 });
+      v.noise({ f: 500, to: 5200, q: 2, at: 0.04, a: 0.28, d: 0.08, sweep: 0.3, g: 0.5 });
+    }
+  } },
+  lootEvolve: { label: 'Baú: evolução em destaque', group: 'chest', gap: 0.3, pri: 3, flat: true, make(v) {
+    // Fá, Sol e Lá maior: o brilho que a trilha, em Lá menor, nunca dá
+    v.osc({ f: 110, to: 32, a: 0.002, d: 0.9, g: 0.8 });
+    v.noise({ type: 'lowpass', f: 2400, to: 90, a: 0.002, d: 0.4, g: 0.45 });
+    [[[349, 698, 880, 1047], 0, 0.1, 0.12], [[392, 784, 988, 1175], 0.17, 0.1, 0.12], [[220, 554, 880, 1109, 1319, 1760], 0.34, 0.35, 1.2]].forEach(([notes, at, hold, d]) => {
+      for (const f of notes) v.osc({ type: 'sawtooth', f, lp: 3000, at, a: 0.008, hold, d, g: 0.13 });
+    });
+    v.osc({ f: 55, at: 0.34, a: 0.004, hold: 0.2, d: 1, g: 0.6 });
+    for (let i = 0; i < 8; i++) v.osc({ type: 'triangle', f: [1760, 2217, 2637, 3520][i & 3] * (i > 3 ? 1.5 : 1), at: 0.41 + i * 0.07, a: 0.001, d: 0.4, g: 0.07 });
+    v.noise({ type: 'highpass', f: 5000, to: 9500, at: 0.34, a: 0.01, d: 1.2, g: 0.14 });
+  } },
+  // cala o que sobrou do sorteio e fecha: é também o som de quem pulou. `rarity`: a do melhor item
+  lootEnd: { label: 'Baú: resumo', group: 'chest', gap: 0.3, pri: 3, flat: true, warm: [0, 1, 2, 3].map(rarity => ({ rarity })), make(v, { rarity = 0 }) {
+    // Sol e Dó maior, onde a cadeia também descansa
+    for (const f of [392, 587, 784]) v.osc({ type: 'triangle', f, a: 0.006, d: 0.22, g: 0.13 });
+    for (const f of [523, 784, 1047, 262, 1568].slice(0, 3 + Math.min(2, rarity))) v.osc({ type: 'triangle', f, at: 0.16, a: 0.006, hold: 0.06, d: 0.7 + 0.25 * rarity, g: 0.13 });
+    v.osc({ f: 131, to: 65, at: 0.16, a: 0.005, d: 0.5, g: 0.25 + 0.08 * rarity });
   } },
 
   // ---- arsenal: um som por forma de ataque ----

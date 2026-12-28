@@ -12,11 +12,11 @@ export const H = {
   norb: 45, npick: 46, nmine: 47, nbomb: 48, nspit: 49, baitX: 50, baitY: 51, baitT: 52, baitCd: 53,
   pvx: 54, pvy: 55, droneX: 58, droneY: 59, prepMax: 63, inOil: 64, hurt: 65, xpDropped: 66, recycled: 68, items: 200,
   nev: 83, surgeT: 84, ncloud: 85, nfrag: 86, nelite: 87, eliteT: 88, eliteMod: 89, flameOn: 94, inFire: 95, layout: 96,
-  won: 162, endless: 163, nboss: 164, bossDead: 165, bossCalls: 168, plates: 175, nests: 180, inGoo: 185, fireItem: 188, prepItem: 189, narm: 190, evolved: 264,
+  won: 162, endless: 163, nboss: 164, bossDead: 165, bossCalls: 168, plates: 175, nests: 180, inGoo: 185, fireItem: 188, prepItem: 189, narm: 190, nloot: 197, evolved: 264,
 };
 
 /// Campos do zumbi em `z` (layout.blood, Z_*).
-export const Z = { x: 0, y: 1, kx: 2, ky: 3, hp: 4, kind: 5, speed: 6, state: 7, stateT: 8, age: 9, origin: 10, fuse: 11, phase: 12, cd: 13, mark: 14, elite: 15, haste: 16, aux: 17 };
+export const Z = { x: 0, y: 1, kx: 2, ky: 3, hp: 4, kind: 5, speed: 6, state: 7, stateT: 8, age: 9, origin: 10, fuse: 11, phase: 12, cd: 13, mark: 14, elite: 15, haste: 16, aux: 17, sore: 18 };
 
 /// Valores de Z.state. De 8 em diante o pavio está aceso e o número diz qual reação vem.
 export const STATE = { none: 0, oil: 1, fire: 2, ice: 3, shock: 4, tar: 5, stun: 6, shattering: 8, plasma: 9, shorting: 10 };
@@ -112,7 +112,7 @@ export const EVENT_NAMES = ['missile', 'throw', 'oilPool', 'missileBlast', 'barr
   'superconductor', 'shatter', 'firePool', 'eliteWarning', 'elite', 'eliteDeath', 'chest', 'drum',
   'bossWarning', 'boss', 'bossDeath', 'chargeWarning', 'charge', 'stompWarning', 'stomp', 'plate', 'split', 'nest', 'nestDeath',
   'howl', 'clean', 'goo', 'digWarning', 'emerge', 'evolve', 'bolt', 'victory',
-  'weapon', 'summon', 'expire', 'strike', 'crit', 'swarmBlast', 'timebombBlast', 'discharge', 'spring'];
+  'weapon', 'summon', 'expire', 'strike', 'crit', 'swarmBlast', 'timebombBlast', 'discharge', 'spring', 'loot'];
 export const EVENT = Object.fromEntries(EVENT_NAMES.map((name, i) => [name, i]));
 
 /// Os id de item do contrato dos menus, na ordem de ITEM_*.
@@ -159,7 +159,7 @@ const CFG_RULES = { zombieSpeed: 5, kitChance: 6, furyAge: 7, contactDamage: 8, 
 const SECTIONS = ['missiles', 'particles', 'barrels', 'throws', 'flashes', 'puddles', 'orbs', 'picks', 'mines', 'bombs', 'spits'];
 const COUNTS = [H.nb, H.np, H.nr, H.ncan, H.nx, H.npud, H.norb, H.npick, H.nmine, H.nbomb, H.nspit];
 // as que vieram depois: contador e onde o par início, passo está, contado a partir do fim de `info`
-const LATER = { clouds: [H.ncloud, 11], shards: [H.nfrag, 13], elites: [H.nelite, 15], bosses: [H.nboss, 20], arms: [H.narm, 25] };
+const LATER = { clouds: [H.ncloud, 11], shards: [H.nfrag, 13], elites: [H.nelite, 15], bosses: [H.nboss, 20], arms: [H.narm, 25], loot: [H.nloot, 27] };
 
 export class Sim {
   /// `source`: um WebAssembly.Module já compilado.
@@ -229,6 +229,20 @@ export class Sim {
 
   /// Quantos eventos de um tipo houve no último passo, mesmo os que passaram do teto de 128 por tipo.
   eventCount(type) { return this.w[this.events.totals + type]; }
+
+  /// Os baús abertos no último passo, na ordem: [{ x, y, boss, drops: [{ item, from, to, evolved }] }].
+  /// `item` igual a ITEMS.length é cura. Leia depois de cada `step`, como os eventos.
+  chests() {
+    const { w } = this, { base, stride } = this.sections.loot, out = [];
+    let o = base;
+    this.eachEvent((type, x, y, count, boss) => {
+      if (type !== EVENT.loot) return;
+      const drops = [];
+      for (let i = 0; i < count; i++, o += stride) drops.push({ item: w[o], from: w[o + 1], to: w[o + 2], evolved: w[o + 3] === 1 });
+      out.push({ x, y, boss: boss === 1, drops });
+    });
+    return out;
+  }
 
   /// O resultado da partida, no formato que `menus.finish` espera.
   result() {

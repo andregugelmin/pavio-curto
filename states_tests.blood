@@ -248,7 +248,7 @@ test "gelo com explosao: o congelado quebra, e a onda so corre por congelados" {
     for i in 0..6u64 { tough(mut w, mut z, FX + i.to_f32() * 20.0, STATE_ICE) }
     tough(mut w, mut z, FX + 120.0, STATE_NONE)
     tough(mut w, mut z, FX + 125.0, STATE_OIL)
-    tough(mut w, mut z, FX + 260.0, STATE_ICE)
+    tough(mut w, mut z, FX + 340.0, STATE_ICE)
     boom(mut w, mut z, mut g, FX, FY, 10.0, 1.0)
     let seen = counts()
     tally(mut w, mut z, mut g, 90, mut seen)

@@ -65,7 +65,7 @@ export const BURSTS = {
   dig(p, x, y, r) { p.around(8, (c, s) => p.spark(PUFF.debris, x, y, c * rnd(20, 110), s * rnd(15, 80), 0, rnd(0.6, 1.1), rnd(1.6, 3.4), 1.6, rnd(60, 150), 1.6)); p.around(3, (c, s) => p.cloud(PUFF.dust, x, y, c * 40, s * 30, 0, 0.9, r * 0.3, r * 0.8, 8)); },
   /// Um golpe do jato do lança-chamas, dez por segundo; `r` é o alcance.
   flame(p, x, y, r, angle) {
-    for (let i = 0; i < 5 + 5 * p.density; i++) { const a = angle + rnd(-0.27, 0.27), v = r * rnd(2, 3.1); p.spark(PUFF.fire, x + Math.cos(a) * 22, y + Math.sin(a) * 18 - 8, Math.cos(a) * v, Math.sin(a) * v, i * 0.012, rnd(0.36, 0.55), 4, r * rnd(0.12, 0.2), 14, 2.4); }
+    for (let i = 0; i < 5 + 5 * p.density; i++) { const a = angle + rnd(-0.27, 0.27), v = r * rnd(2, 3.1); p.spark(PUFF.fire, x + Math.cos(a) * 22, y + Math.sin(a) * 18 - 14, Math.cos(a) * v, Math.sin(a) * v, i * 0.012, rnd(0.36, 0.55), 4, r * rnd(0.12, 0.2), 14, 2.4); }
     p.around(4, () => { const a = angle + rnd(-0.35, 0.35), v = r * rnd(2, 4); p.spark(PUFF.ember, x, y - 8, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.4, 0.9), 1.6, 0.5, 26, 2.6); });
     if (Math.random() < 0.5 * p.density) p.cloud(PUFF.smoke, x + Math.cos(angle) * r * 0.8, y + Math.sin(angle) * r * 0.8, Math.cos(angle) * 40, Math.sin(angle) * 40, 0.15, 1.6, r * 0.08, r * 0.25, 24);
     p.light(x + Math.cos(angle) * r * 0.5, y + Math.sin(angle) * r * 0.5, r * 1.25, [2.1, 1.05, 0.36], 0.2, 0.8);
@@ -88,7 +88,7 @@ export const BURSTS = {
   spring(p, x, y, r) { p.spark(PUFF.wave, x, y, 0, 0, 0, 0.3, r * 0.4, r * 1.2); p.around(20, (c, s, q) => p.spark(PUFF.debris, x + c * r * q, y + s * r * q * 0.9, c * 50, s * 40, 0, rnd(0.6, 1.1), rnd(2, 4), 2, rnd(130, 280), 1.4)); p.around(9, (c, s, q) => p.cloud(PUFF.dust, x + c * r * q, y + s * r * q, c * 40, s * 30, 0, 0.8, r * 0.12, r * 0.34, 14, 2)); p.light(x, y, r * 2, [1.3, 1, 0.8], 0.2, 0.6); },
   /// O jato do Napalm: maçarico. Sai azul e branco do cano e só fica laranja na ponta, com gotas que caem acesas.
   napalm(p, x, y, r, angle) {
-    for (let i = 0; i < 6 + 6 * p.density; i++) { const a = angle + rnd(-0.24, 0.24), v = r * rnd(2.3, 3.5); p.spark(PUFF.torch, x + Math.cos(a) * 22, y + Math.sin(a) * 18 - 8, Math.cos(a) * v, Math.sin(a) * v, i * 0.01, rnd(0.42, 0.66), 6, r * rnd(0.17, 0.27), 18, 2.3); }
+    for (let i = 0; i < 6 + 6 * p.density; i++) { const a = angle + rnd(-0.24, 0.24), v = r * rnd(2.3, 3.5); p.spark(PUFF.torch, x + Math.cos(a) * 22, y + Math.sin(a) * 18 - 14, Math.cos(a) * v, Math.sin(a) * v, i * 0.01, rnd(0.42, 0.66), 6, r * rnd(0.17, 0.27), 18, 2.3); }
     p.around(6, () => { const a = angle + rnd(-0.32, 0.32), v = r * rnd(1.6, 3.6); p.spark(PUFF.ember, x, y - 8, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.6, 1.2), 2.8, 0.8, -10, 2.2); });
     p.light(x + Math.cos(angle) * r * 0.25, y + Math.sin(angle) * r * 0.25, r * 1.1, [0.5, 0.95, 2.2], 0.2, 0.8); p.light(x + Math.cos(angle) * r * 0.8, y + Math.sin(angle) * r * 0.8, r, [2.1, 1.05, 0.36], 0.2, 0.7);
   },

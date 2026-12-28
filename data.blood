@@ -101,17 +101,17 @@ const ITEM_STATS: [f32; 750] = [
     76.0, 288.0, 0.9,
     84.0, 392.0, 0.76,
     // Drone: raio, dano, intervalo
-    84.0, 188.0, 1.78,
-    94.0, 249.0, 1.6,
-    94.0, 270.0, 1.6,
-    105.0, 362.0, 1.36,
-    116.0, 500.0, 1.12,
+    84.0, 188.0, 1.39,
+    94.0, 249.0, 1.25,
+    94.0, 270.0, 1.25,
+    105.0, 362.0, 1.06,
+    116.0, 500.0, 0.87,
     // Rastro de óleo: raio, duração, distância entre poças
-    16.15, 2.1, 30.0,
-    20.0, 2.62, 30.0,
-    23.0, 3.15, 30.0,
-    26.0, 3.68, 30.0,
-    31.0, 4.2, 30.0,
+    11.67, 1.47, 30.0,
+    14.45, 1.83, 30.0,
+    17.0, 2.2, 30.0,
+    19.0, 2.58, 30.0,
+    22.0, 2.94, 30.0,
     // Pólvora: acréscimo no raio das explosões
     0.10, 0.0, 0.0,
     0.20, 0.0, 0.0,
@@ -125,11 +125,11 @@ const ITEM_STATS: [f32; 750] = [
     0.25, 0.0, 0.0,
     0.31, 0.0, 0.0,
     // Mistura instável: chance de um zumbi seco deflagrar
-    0.134, 0.0, 0.0,
-    0.224, 0.0, 0.0,
-    0.314, 0.0, 0.0,
-    0.403, 0.0, 0.0,
-    0.504, 0.0, 0.0,
+    0.13, 0.0, 0.0,
+    0.22, 0.0, 0.0,
+    0.31, 0.0, 0.0,
+    0.4, 0.0, 0.0,
+    0.5, 0.0, 0.0,
     // Ímã: acréscimo no alcance de coleta e no XP recolhido
     0.2, 0.05, 0.0,
     0.4, 0.1, 0.0,
@@ -161,17 +161,17 @@ const ITEM_STATS: [f32; 750] = [
     6.0, 56.1, 0.48,
     5.0, 56.1, 0.5,
     // Morteiro: raio, dano, recarga
-    160.0, 259.0, 1.1,
-    172.0, 302.0, 1.05,
-    172.0, 286.0, 1.15,
-    188.0, 329.0, 1.05,
-    198.0, 346.0, 1.0,
+    160.0, 290.0, 1.1,
+    172.0, 338.0, 1.05,
+    172.0, 320.0, 1.15,
+    188.0, 368.0, 1.05,
+    198.0, 388.0, 1.0,
     // Granada criogênica: raio, recarga, duração do gelo
-    142.0, 1.45, 3.8,
-    156.0, 1.35, 4.1,
-    158.0, 1.35, 4.5,
-    174.0, 1.25, 4.8,
-    186.0, 1.2, 5.2,
+    142.0, 1.33, 3.8,
+    156.0, 1.24, 4.1,
+    158.0, 1.24, 4.5,
+    174.0, 1.15, 4.8,
+    186.0, 1.1, 5.2,
     // Carga de demolição: raio, dano, recarga
     200.0, 400.0, 3.22,
     215.0, 440.0, 2.94,
@@ -257,11 +257,11 @@ const ITEM_STATS: [f32; 750] = [
     128.0, 0.445, 2.3,
     145.0, 0.64, 2.6,
     // Nuvem de tempestade: raio, dano, intervalo entre raios
-    90.0, 45.0, 0.61,
-    98.0, 64.0, 0.53,
-    106.0, 90.0, 0.48,
-    116.0, 132.0, 0.4,
-    130.0, 196.0, 0.34,
+    90.0, 45.0, 0.52,
+    98.0, 64.0, 0.46,
+    106.0, 90.0, 0.41,
+    116.0, 132.0, 0.34,
+    130.0, 196.0, 0.29,
     // Cerca elétrica: comprimento, dano por segundo, intervalo
     140.0, 45.0, 5.98,
     155.0, 64.0, 5.61,
@@ -299,11 +299,11 @@ const ITEM_STATS: [f32; 750] = [
     43.0, 161.0, 2.4,
     47.0, 223.0, 2.1,
     // Bomba-relógio: raio, dano, intervalo
-    122.0, 352.0, 2.9,
-    134.0, 490.0, 2.6,
-    146.0, 680.0, 2.41,
-    160.0, 954.0, 2.13,
-    178.0, 1350.0, 1.79,
+    122.0, 352.0, 2.7,
+    134.0, 490.0, 2.42,
+    146.0, 680.0, 2.24,
+    160.0, 954.0, 1.98,
+    178.0, 1350.0, 1.66,
     // Campo de espinhos: raio, dano por segundo, intervalo
     70.0, 25.0, 5.0,
     78.0, 35.0, 4.7,
@@ -371,11 +371,11 @@ const ITEM_STATS: [f32; 750] = [
     0.6, 0.0, 0.0,
     0.8, 0.0, 0.0,
     // Eco: chance de uma arma automática disparar de novo em seguida
-    0.146, 0.0, 0.0,
-    0.246, 0.0, 0.0,
-    0.347, 0.0, 0.0,
-    0.448, 0.0, 0.0,
-    0.538, 0.0, 0.0,
+    0.15, 0.0, 0.0,
+    0.25, 0.0, 0.0,
+    0.35, 0.0, 0.0,
+    0.45, 0.0, 0.0,
+    0.54, 0.0, 0.0,
 ]
 
 /// Coluna `k` da tabela para um item em um nível; nível 0 vale zero.
@@ -532,7 +532,7 @@ pub fn horde_toughness(t: f32) -> f32 {
 /// O primeiro minuto quase não fere; daí em diante a mordida cresce em linha reta, para um cerco dos 2:00 já assustar.
 pub fn contact_damage(t: f32) -> f32 {
     let early = std.f32.clamp((t - CALM) / (RAMP_END - CALM), 0.0, 1.0)
-    0.5 + 16.0 * early + 10.0 * ramp(t) + after_ramp(t) / 12.0
+    0.5 + 20.0 * early + 6.0 * ramp(t) + after_ramp(t) / 12.0
 }
 
 // o alívio de quem está aprendendo
@@ -611,8 +611,8 @@ pub const SHOCK_REACH: f32 = 47.0
 pub const SHORT_DAMAGE: f32 = 120.0
 // distância entre dois encharcados para o curto-circuito passar
 pub const SHORT_REACH: f32 = 34.0
-pub const SHATTER_RADIUS: f32 = 64.0
-pub const SHATTER_DAMAGE: f32 = 250.0
+pub const SHATTER_RADIUS: f32 = 70.0
+pub const SHATTER_DAMAGE: f32 = 290.0
 // quem estilhaça morre; elite, em vez disso, perde isto da vida cheia
 pub const SHATTER_ELITE: f32 = 0.12
 // o dano do choque que atinge um congelado

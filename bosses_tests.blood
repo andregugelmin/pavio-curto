@@ -323,12 +323,12 @@ test "no modo sem fim os chefes voltam mais fortes" {
     assert z[i.to_u64() * ZS + Z_AUX] > enemy_stat(KIND_BUTCHER.to_u64(), 0) * 1.2
 }
 
-/// Mundo com a arma no nível 5, a passiva dela e o baú já aberto.
+/// Mundo com a arma já evoluída.
 priv fn evolve_world(id: u64) -> Vec<f32> {
     let w = empty_world()
     wield(mut w, id, 5)
     set_item(mut w, evolution_passive(id), 1)
-    open_chest(mut w, 0.0, 0.0)
+    w[H_EVO + id] = 1.0
     w
 }
 
@@ -345,11 +345,11 @@ test "o bau evolui a arma no nivel 5 com a passiva certa, e so assim" {
         set_item(mut w, id, 4)
         assert ready_to_evolve(w) == N_ITEMS
         set_item(mut w, id, 5)
-        open_chest(mut w, 0.0, 0.0)
+        open_chest(mut w, 0.0, 0.0, false)
         assert w[H_EVO + id] == 1.0
         assert w[EVC0 + EV_EVOLVE] == 1.0
-        // o baú que evoluiu não sobe nível, e a arma não evolui de novo
-        assert w[EVC0 + EV_CHEST] == 0.0
+        // a evolução ocupa um dos três itens, e a arma não evolui de novo
+        assert w[EVC0 + EV_CHEST] == 2.0
         assert ready_to_evolve(w) == N_ITEMS
     }
 }

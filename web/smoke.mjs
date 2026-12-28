@@ -323,12 +323,12 @@ async function handsMatter(seeds) {
     const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options: { full: true, threat: 1, hands, since } })));
     rows.push([name, await playAll(jobs)]);
   }
-  console.log(`Sapador, ${keys.join(', ')}, ${seeds.length} sementes cada\n| Mãos | Vitórias | Tempo, até 15:00 | Maior cadeia | XP por minuto depois dos ${clock(CUT)} | Cadeias de 60+ por minuto, idem | Cadeias de 400+ por minuto, idem |\n|---|---|---|---|---|---|---|`);
+  console.log(`Sapador, ${keys.join(', ')}, ${seeds.length} sementes cada\n| Mãos | Vitórias | Tempo, até 15:00 | Maior cadeia | XP por minuto depois dos ${clock(CUT)} | Cadeias de 400+ por minuto, idem | Quanto ainda dura quem passou dos ${clock(CUT)} |\n|---|---|---|---|---|---|---|`);
   for (const [name, rs] of rows) {
     const on = rs.filter(r => r.time > CUT + 5), min = on.reduce((t, r) => t + r.time - CUT, 0) / 60;
     const rate = f => on.length ? (on.reduce((t, r) => t + f(r), 0) / min) : NaN, show = (v, n) => Number.isNaN(v) ? '—' : v.toFixed(n);
     const after = r => r.chains.slice(r.before.chains);
-    console.log(`| ${name} | ${winRate(rs).toFixed(0)}% | ${clock(average(rs, r => Math.min(r.time, 900)))} | ${average(rs, r => r.best).toFixed(0)} | ${show(rate(r => r.xp - r.before.xp), 0)} | ${show(rate(r => after(r).length), 1)} | ${show(rate(r => after(r).filter(n => n >= 400).length), 1)} |`);
+    console.log(`| ${name} | ${winRate(rs).toFixed(0)}% | ${clock(average(rs, r => Math.min(r.time, 900)))} | ${average(rs, r => r.best).toFixed(0)} | ${show(rate(r => r.xp - r.before.xp), 0)} | ${show(rate(r => after(r).filter(n => n >= 400).length), 1)} | ${on.length ? `${clock(average(on, r => Math.min(r.time, 900) - CUT))} (${on.length} partidas)` : '—'} |`);
   }
 }
 

@@ -7,11 +7,11 @@ namespace zumbis
 // quanto a arma de mão demora a mais quando está no automático
 const AUTO_SLOW: f32 = 1.55
 // o Rifle Tesla fere pouco sozinho, mas prepara uma fila inteira por vez
-const TESLA_SLOW: f32 = 3.0
+const TESLA_SLOW: f32 = 3.5
 // o jato automático nunca erra e prepara sozinho
-const FLAME_SLOW: f32 = 4.3
+const FLAME_SLOW: f32 = 5.6
 // Morteiro e Carga acertam menos sem mira
-const HEAVY_SLOW: f32 = 0.85
+const HEAVY_SLOW: f32 = 0.65
 // o óleo só ajuda quem está em volta dele, e a arma não escolhe tão bem onde jogar
 const CAN_SLOW: f32 = 1.44
 // o barril do automático cai longe e espera o pavio: com a recarga cheia, quase não pega ninguém

@@ -1,5 +1,6 @@
 // Dos eventos das reações e das armas para o desenho: anéis, lascas e raios que vivem uma fração de
 // segundo. A simulação só diz que aconteceu; aqui fica o tempo de vida. Quem desenha é render/.
+import { SHOT_HEIGHT } from './render/horde.mjs';
 import { ARM, H, BOSS, CHARGE, EVENT, ITEM_IDS, KIND, OVER, STEP } from './sim.mjs';
 
 /// Valores do campo `kind` da seção `effects`, os mesmos de FLASH_FS em render/shaders.mjs.
@@ -111,7 +112,7 @@ export function createEffects() {
     [EVENT.eliteDeath]: (x, y) => ring(x, y, EFFECT.elite, 120, 0.6),
     // dez jatos por segundo: cada um dura pouco mais que o intervalo
     [EVENT.flame]: (x, y, angle, reach) => { if (!sim.evolved(FLAME)) return ring(x, y, EFFECT.flame, reach, 2.4, angle); effects.add(x, y, angle, EFFECT.flame, 0, reach, 2.4); burst('napalm', x, y, reach, angle); },
-    [EVENT.tesla]: (x, y, angle, length) => { shoot(x, y, angle, 'tesla'); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - 14, x + Math.cos(angle) * length, y + Math.sin(angle) * length - 10, 0, sim.evolved(TESLA) ? 3.2 : 2); },
+    [EVENT.tesla]: (x, y, angle, length) => { shoot(x, y, angle, 'tesla'); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - SHOT_HEIGHT, x + Math.cos(angle) * length, y + Math.sin(angle) * length - SHOT_HEIGHT, 0, sim.evolved(TESLA) ? 3.2 : 2); },
     [EVENT.arc]: (x, y, tx, ty) => bolts.add(x, y, tx, ty, 0, 1),
     // o raio da Tempestade cai de cima
     [EVENT.bolt]: (x, y) => { const [fx, fy] = cloudOver(x, y) ?? [x + 40, y - 260]; bolts.add(fx, fy, x, y, 0, 2); burst('short', x, y, 40); },

@@ -159,6 +159,8 @@ priv fn spawn_opening(mut w: [f32], mut z: [f32]) {
 
 const OPENING: u64 = 36
 const NATURAL_BARRELS: f32 = 70.0
+// o Regenerador só volta a se curar este tempo depois do último golpe
+pub const REGEN_WAIT: f32 = 3.0
 
 /// Cerco: de tempos em tempos a horda chega de uma vez e corre. O primeiro minuto não tem nenhum.
 priv fn step_siege(mut w: [f32], dt: f32) {
@@ -297,8 +299,12 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         }
         if z[o + Z_ELITE] != ELITE_NONE {
             if z[o + Z_ELITE] == ELITE_REGEN && z[o + Z_HP] > 0.0 {
-                let full = elite_full_hp(w, z, o)
-                z[o + Z_HP] = std.f32.min(z[o + Z_HP] + full * ELITE_HEAL * dt, full)
+                // só se cura limpo e sem apanhar há um tempo: qualquer estado, ou não parar de atirar, o segura
+                z[o + Z_SORE] = std.f32.max(z[o + Z_SORE] - dt, 0.0)
+                if z[o + Z_SORE] <= 0.0 && state == STATE_NONE {
+                    let full = elite_full_hp(w, z, o)
+                    z[o + Z_HP] = std.f32.min(z[o + Z_HP] + full * ELITE_HEAL * dt, full)
+                }
             }
             list_elite(mut w, z, o)
         }

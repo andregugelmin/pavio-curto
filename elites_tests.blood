@@ -1,0 +1,64 @@
+namespace zumbis
+
+// O Regenerador precisa ter resposta: focado, morre; largado, volta. A conta é de um jogador só com o Lança-mísseis.
+
+/// Segundos de tiro até o elite cair, com ele parado a 200 do jogador; 120 se não cai.
+priv fn focus_time(modifier: f32, born: f32, level: u64) -> f32 {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_TIME] = born
+    w[H_XP_NEED] = 1.0e9
+    set_item(mut w, ITEM_CAN, 0)
+    set_item(mut w, ITEM_MISSILE, level)
+    let x = w[H_PX] + 200.0
+    let y = w[H_PY]
+    add_elite(mut w, mut z, x, y, KIND_WALKER, modifier)
+    z[Z_SPEED] = 0.0
+    let shot = Input { fire: true, mx: x, my: y, ..idle() }
+    for i in 0..7200u64 {
+        run(mut w, mut z, mut g, shot, 1)
+        if w[H_NELITE] == 0.0 { return i.to_f32() * STEP }
+        z[Z_KX] = 0.0
+        z[Z_KY] = 0.0
+    }
+    120.0
+}
+
+test "quem foca o Regenerador so com o Lanca-misseis o mata em 10 a 15 s, como a qualquer elite" {
+    let births: [f32; 3] = [90.0, 90.0, 180.0]
+    let levels: [u64; 3] = [2, 3, 4]
+    for i in 0..3u64 {
+        let time = focus_time(ELITE_REGEN, births[i], levels[i])
+        assert time > 8.0 && time < 15.0
+        assert std.f32.abs(time - focus_time(ELITE_FAST, births[i], levels[i])) < 1.0
+    }
+}
+
+test "o Regenerador ferido espera para se curar, e largado por varios segundos recupera" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let o = elite_at(mut w, mut z, ELITE_REGEN)
+    let full = z[o + Z_HP]
+    wound(w, mut z, o, full * 0.5)
+    run(mut w, mut z, mut g, idle(), (REGEN_WAIT * 60.0).to_u64() - 5)
+    assert z[o + Z_HP] <= full * 0.5001
+    run(mut w, mut z, mut g, idle(), 306)
+    // cinco segundos depois da espera: 20% de volta
+    assert std.f32.abs(z[o + Z_HP] - full * 0.7) < full * 0.01
+}
+
+test "com qualquer estado o Regenerador nao se cura" {
+    for s in 1..=5u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let o = elite_at(mut w, mut z, ELITE_REGEN)
+        z[o + Z_HP] = z[o + Z_HP] * 0.5
+        let hp = z[o + Z_HP]
+        set_state(mut z, o, s.to_f32(), 1.0)
+        run(mut w, mut z, mut g, idle(), 50)
+        assert z[o + Z_HP] <= hp
+    }
+}

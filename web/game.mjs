@@ -5,7 +5,7 @@ import { Sim, H, Z, BOSS, EVENT, EVOLUTIONS, OVER, PICK, ITEM_IDS, STEP } from '
 import { createRenderer } from './render/renderer.mjs';
 import { loadArt } from './render/art.mjs';
 import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
-import { createAudio } from './audio/audio.mjs';
+import { createAudio, EVENTS as SOUNDS } from './audio/audio.mjs';
 import { createEventSounds, createSoundLog, loopsOf, musicOf } from './sound.mjs';
 import { createFeel } from './feel.mjs';
 import { createTally } from './result.mjs';
@@ -15,6 +15,10 @@ import { createTips } from './tips.mjs';
 import { createDiscoveries } from './discover.mjs';
 import { createMarkers } from './markers.mjs';
 import { createHud } from './hud.mjs';
+import { createChest } from './chest.mjs';
+import { createGate } from './gate.mjs';
+import { ground } from './aim.mjs';
+import { fakeDrops, levelsOf, readChests } from './loot.mjs';
 import { createFpsMeter } from './fps.mjs';
 import { createQualityKeeper } from './quality.mjs';
 import { SaveStore } from './meta/save.mjs';
@@ -50,8 +54,16 @@ let paused = false;
 let guide = null;
 /// As dicas de primeira vez, e o que foi encontrado para a enciclopédia. Null em partida de teste.
 let tips = null, finds = null;
-/// Baús abertos que ainda não foram mostrados: [item, nível], ou [item, 'evolve'] quando a arma evoluiu.
+/// Baús abertos que ainda não foram mostrados: { boss, drops } (loot.mjs).
 let chests = [];
+/// Os sons do sorteio são da sessão de som; enquanto um não existir, toca o parecido que já há, ou nada.
+const SPARE = { lootStop: 'cardPick', lootEvolve: 'evolve' };
+const gate = createGate({ changed: shut => document.documentElement.classList.toggle('apagada', shut) });
+const chest = createChest({
+  guard: gate.close,
+  play: (name, opts) => { const known = SOUNDS[name] ? name : SPARE[name]; if (known) log.play(known, known === name ? opts : undefined); },
+  done: () => { chests.shift(); resume(); },
+});
 const GREED = ITEM_IDS.indexOf('greed');
 
 // ---- entrada ----
@@ -88,7 +100,7 @@ function scaleUi() {
 }
 
 function resize() {
-  scaleUi();
+  scaleUi(); chest.resize();
   dpr = Math.min(devicePixelRatio || 1, 2);
   drawer.resize(innerWidth * dpr, innerHeight * dpr);
   // a janela mostra no máximo viewW x viewH do mapa: quem tem tela larga não vê o anel de nascimento
@@ -99,10 +111,12 @@ function resize() {
 function onKey(ev) {
   // a tecla que fechou um menu já foi usada: o Esc das opções não pode também tirar a pausa
   if (ev.defaultPrevented || !inRun() || ev.ctrlKey || ev.altKey || ev.metaKey) return;
-  // com as cartas abertas, o espaço de quem jogava a isca não pode escolher por ele
-  if (!paused && (ev.code === 'Space' || ev.code.startsWith('Arrow'))) ev.preventDefault();
+  // na partida o espaço joga a isca, e não pode apertar um botão nem rolar a página
+  if (!paused && !waiting() && (ev.code === 'Space' || ev.code.startsWith('Arrow'))) ev.preventDefault();
   if (ev.repeat) return;
-  if (!$('bau').hidden || !$('vitoria').hidden || $('sair').open) return;
+  // Enter e Espaço já acionam o botão com foco
+  if (chest.open) { if (ev.code === 'Escape') chest.press(); return; }
+  if (!$('vitoria').hidden || $('sair').open) return;
   if (sim.choosing) {
     const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(ev.code);
     if (i >= 0) pick(i);
@@ -115,6 +129,8 @@ function onKey(ev) {
 }
 
 function listen() {
+  // primeiro de todos: barra o clique e a tecla de quem estava jogando quando a tela abriu
+  gate.listen(window, { free: ev => ev.code === store.prefs.keys.meter || (ev.code === 'Escape' && paused) });
   addEventListener('resize', resize);
   addEventListener('blur', () => {
     release();
@@ -142,13 +158,12 @@ function listen() {
   addEventListener('contextmenu', ev => ev.preventDefault());
 
   $('rerrolar').onclick = reroll;
-  $('bau-ok').onclick = closeChest;
   $('continuar').onclick = () => setPaused(false);
   $('opcoes').onclick = () => menus.open('options', { back: () => $('opcoes').focus() });
   $('enciclopedia').onclick = () => menus.open('codex', { back: () => $('enciclopedia').focus() });
   $('encerrar').onclick = askLeave;
-  $('receber').onclick = () => { if (settled()) finishRun(); };
-  $('semfim-ir').onclick = () => { if (settled()) goEndless(); };
+  $('receber').onclick = () => { finishRun(); };
+  $('semfim-ir').onclick = () => { goEndless(); };
   $('sair-nao').onclick = () => $('sair').close();
   $('sair-sim').onclick = () => { $('sair').close(); finishRun(true); };
   installNav({
@@ -178,7 +193,7 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
   sim.restart(seed, config);
   run = { config, practice, ending: 0, tally: createTally() };
   menus.hide();
-  late = 0; paused = false; chests = [];
+  late = 0; paused = false; chests = []; gate.open();
   guide = !practice && store.prefs.tips && canGuide(sim) ? createGuide(sim) : null;
   tips = practice ? null : createTips(store.prefs.learned, id => store.setPrefs({ learned: [...store.prefs.learned, id] }));
   finds = practice ? null : createDiscoveries(store.progress.seen, ids => {
@@ -188,7 +203,7 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
   keeper.reset(); $('ajuste').hidden = true;
   frames.reset(); drawer.reset(); hud.reset(); feel.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
   $('painel').hidden = false;
-  $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
+  $('subir').hidden = $('pausa').hidden = $('vitoria').hidden = true; chest.close();
   document.activeElement?.blur();
   release();
   resize();
@@ -200,7 +215,7 @@ function finishRun(quit = false) {
   const { practice, wonLevel, tally } = run, result = { ...tally.result(sim), quit, ...(wonLevel && { wonLevel }) };
   run = null; paused = false;
   release();
-  $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
+  $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('vitoria').hidden = true; chest.close();
   audio.pause(false);
   curtain();
   if (practice) menus.open(); else menus.finish(result);
@@ -208,12 +223,12 @@ function finishRun(quit = false) {
 
 /// A partida acabou e a pausa para ver o fim passou.
 function endRun() {
-  if (sim.w[H.over] === OVER.won) openVictory(); else finishRun();
+  if (sim.w[H.over] === OVER.won) openVictory(); else { finishRun(); gate.close(); }
 }
 /// Venceu: mostra o que a partida rendeu e pergunta se ela continua.
 function openVictory() {
   if (!$('vitoria').hidden || chests.length) return;
-  opened = performance.now();
+  gate.close();
   release();
   run.wonLevel = sim.w[H.level];
   const result = run.tally.result(sim), { character, threat } = run.config;
@@ -229,8 +244,7 @@ function goEndless() {
   $('vitoria').hidden = true;
   sim.endless();
   run.ending = 0;
-  audio.pause(false);
-  document.activeElement?.blur();
+  resume();
 }
 
 function setPaused(on) {
@@ -238,7 +252,8 @@ function setPaused(on) {
   $('pausa').hidden = !on;
   audio.pause(on);
   release();
-  if (!on) { document.activeElement?.blur(); return; }
+  if (!on) { resume(); return; }
+  gate.close();
   const { character, threat } = run.config;
   $('pausa-partida').textContent = `${CHARACTERS[character].name}, ameaça ${threat}`;
   hud.loadout(sim);
@@ -253,11 +268,18 @@ function askLeave() {
   $('sair-nao').focus();
 }
 
-let opened = 0;
+/// De volta à partida: o botão que ainda estiver apertado não atira nem arremessa; só um aperto novo.
+function resume() {
+  gate.open();
+  release();
+  audio.pause(false);
+  document.activeElement?.blur();
+}
 function openCards() {
-  opened = performance.now();
+  gate.close();
   release();
   hud.cards(sim, pick);
+  $('subir').classList.toggle('calmo', store.prefs.calm);
   if ($('subir').hidden) { log.play('levelUp'); audio.pause(true); }
   $('subir').hidden = false;
   $('cartas').firstElementChild.focus();
@@ -265,50 +287,41 @@ function openCards() {
 function closeCards() {
   if ($('subir').hidden) return;
   $('subir').hidden = true;
-  audio.pause(false);
-  document.activeElement?.blur();
+  resume();
 }
-/// O baú para o jogo e mostra o que veio; a simulação já aplicou.
+/// O baú para o jogo e revela o que veio; a simulação já aplicou.
 function openChest() {
-  if (!$('bau').hidden) return;
-  opened = performance.now();
+  if (chest.open) return;
   release();
-  hud.chest(sim, ...chests[0]);
-  $('bau').classList.toggle('calmo', store.prefs.calm);
-  $('bau').hidden = false;
   audio.pause(true);
-  log.play(chests[0][1] === 'evolve' ? 'evolve' : 'chest');
-  $('bau-ok').focus();
-}
-// quem estava com o botão apertado não fecha sem ver
-const settled = () => performance.now() - opened > 500;
-function closeChest() {
-  if (!settled()) return;
-  $('bau').hidden = true;
-  chests.shift();
-  audio.pause(false);
-  document.activeElement?.blur();
+  chest.start(chests[0], sim, { calm: store.prefs.calm });
 }
 /// O jogo espera por uma tela: cartas, baú ou vitória.
 const waiting = () => sim.choosing || chests.length > 0 || !$('vitoria').hidden;
 
 function pick(i) {
-  // quem estava clicando na horda não escolhe carta sem querer
-  if (performance.now() - opened < 250) return;
   sim.choose(i);
   if (sim.choosing) openCards(); else closeCards();
 }
 function reroll() { if (sim.choosing && sim.w[H.rerolls]) { sim.reroll(); openCards(); } }
 
+const MORTAR = ITEM_IDS.indexOf('mortar');
+/// O ponto do chão sob a mira (aim.mjs). `lob`: o que sai agora cai em arco no cursor, em vez de voar reto até ele.
+function aimed(lob = sim.fireItem === MORTAR) {
+  const w = sim.w;
+  return ground(sim, w[H.px] + (mouse.sx - innerWidth / 2) * dpr / zoom, w[H.py] + (mouse.sy - innerHeight / 2) * dpr / zoom, lob);
+}
 function readInput() {
-  const held = id => walking.has(id) ? 1 : 0, w = sim.w;
+  const held = id => walking.has(id) ? 1 : 0, w = sim.w, prep = mouse.prep || mouse.tapPrep, bait = mouse.bait || mouse.tapBait;
+  // o passo só leva um ponto: vale o do arremesso no instante em que ele sai
+  const lob = (prep && w[H.prepCd] <= STEP) || (bait && w[H.baitCd] <= STEP), at = lob ? aimed(true) : aimed();
   const input = {
     ax: held('right') - held('left'),
     ay: held('down') - held('up'),
-    mx: w[H.px] + (mouse.sx - innerWidth / 2) * dpr / zoom,
-    my: w[H.py] + (mouse.sy - innerHeight / 2) * dpr / zoom,
+    mx: at.x,
+    my: at.y,
     // o toque fica guardado até o passo seguinte: um clique mais curto que um quadro não se perde
-    fire: mouse.fire || mouse.tapFire, prep: mouse.prep || mouse.tapPrep, bait: mouse.bait || mouse.tapBait,
+    fire: mouse.fire || mouse.tapFire, prep, bait,
   };
   mouse.tapFire = mouse.tapPrep = mouse.tapBait = false;
   return input;
@@ -317,12 +330,13 @@ function readInput() {
 const marks = {};
 function step(input = readInput()) {
   if (guide?.locked && input.fire) { input.fire = false; guide.refuse(); }
+  const before = levelsOf(sim);
   sim.step(input);
   run.tally.listen(sim);
   sounds.listen(sim);
   feel.listen(sim);
   effects.listen(sim);
-  sim.eachEvent((type, x, y, item, level) => { if (type === EVENT.chest) chests.push([item, level]); if (type === EVENT.evolve) chests.push([item, 'evolve']); });
+  chests.push(...readChests(sim, before));
   if (guide) {
     guide.update(input);
     if (guide.done) { guide = null; store.setPrefs({ tips: false }); }
@@ -359,10 +373,10 @@ function show(t, steps, alpha) {
     shake: paused || waiting() ? 0 : feel.shake * store.prefs.shake });
   drawer.draw(effects.into(scene, sim));
   hud.update(sim, t, { calm, prize: feel.prize, tip });
-  markers.update(sim, { scale: zoom / dpr, camera: scene.camera, mouse, things: offscreen(), target: tip?.target });
+  markers.update(sim, { scale: zoom / dpr, camera: scene.camera, mouse, aimed: aimed(), things: offscreen(), target: tip?.target });
   log.draw();
   // o baú primeiro: as cartas de um nível ganho junto esperam
-  if (chests.length) openChest();
+  if (chests.length) openChest(); else if (chest.open) { chest.close(); resume(); }
   else if (sim.choosing) { if ($('subir').hidden) openCards(); } else closeCards();
 }
 
@@ -376,6 +390,7 @@ function frame(ms) {
   meter.end();
 }
 function turn(ms) {
+  gate.tick();
   const t = ms / 1000, passed = Math.max(0, t - last);
   last = t;
   if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1, loops: {}, music: musicOf(run ? sim : null) }); if (!run) showcase.frame(t, passed); return; }
@@ -387,6 +402,7 @@ function turn(ms) {
     if (waiting()) late = STEP;
   }
   show(t, steps, late / STEP);
+  chest.frame(passed);
   if (steps) keeper.frame(passed, meter.gpu);
   const w = sim.w;
   sounds.flush(w[H.px], w[H.py]);
@@ -486,7 +502,9 @@ const debug = {
   /// Liga a partida guiada na partida atual, mesmo já aprendida.
   guia() { if (!run) debug.recomecar(); return guide = createGuide(sim); },
   /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
-  bau(item, nivel) { if (!run) debug.recomecar(); chests.push([item, nivel]); debug.avancar(0); },
+  /// Mostra um baú sem mexer na partida: jogo.bau([['saw', 3], ['luck', 1], ['missile', 'evolve']], true) é o de um chefe.
+  /// Devolve a tela: `.at(2)` leva a animação ao segundo 2.
+  bau(itens, chefe = false) { if (!run) debug.recomecar(); chests = [{ boss: chefe, drops: fakeDrops(itens) }]; chest.close(); debug.avancar(0); return chest; },
   /// O que a partida atual devolveria aos menus agora.
   resultado: () => run?.tally.result(sim) ?? sim.result(),
   /// Dá qualquer arma ou passiva na partida atual: jogo.dar('saw', 5), jogo.dar('saw', 5, true) já evoluída, jogo.dar({ saw: 5, loader: 1 }).
@@ -503,7 +521,7 @@ const debug = {
     }
   },
   semfim: goEndless,
-  escolher: i => { opened = 0; pick(i); },
+  escolher: pick,
 };
 
 try {
@@ -516,7 +534,6 @@ try {
   menus = createMenus({ root: $('menus'), store, picture, onPlay: config => startRun(config), onPrefs: applyPrefs });
   showcase = createShowcase({ sim, drawer, frames, menus, calm: () => store.prefs.calm, zoom: () => zoom });
   $('isca').querySelector('b').innerHTML = iconArt('bait');
-  $('bau-arca').innerHTML = iconArt('chest', { cls: 'fechada' }) + iconArt('chestOpen', { cls: 'aberta' });
   meter = createFpsMeter({ root: $('fps'), sim, drawer, prefs: () => store.prefs });
   applyPrefs(store.prefs);
   audio.unlockOn(window);

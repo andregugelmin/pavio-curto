@@ -5,7 +5,7 @@
 
 import * as S from './shaders.mjs';
 import { RenderError, program, finish, texture, target, drop, Batch, Ring } from './gl.mjs';
-import { KINDS, LOOKS, HordeFeed } from './horde.mjs';
+import { SHOT_HEIGHT, KINDS, LOOKS, HordeFeed } from './horde.mjs';
 import { Sparks, BURSTS, PUFF } from './fx.mjs';
 import { createScene } from './scene.mjs';
 import { FIELD, drawArsenal, fieldFS, fieldVS } from './arsenal.mjs';
@@ -472,7 +472,7 @@ class Renderer {
 
     // por cima da horda
     each('picks', v => { const def = PICKS[r.names.picks[v.kind | 0]] ?? PICKS.kit, k = def.beam ?? 1; glyphs.add(v.x, v.y, 26 * k, 5, ...def.color, 0.42 * k, 0, 0); this.#thing(s, def.name, v.x, v.y, { h: 3 + (calm ? 0 : 2 * Math.sin(clock * 3.4 + v.x)), shadow: 11, angle: 1.1 }); light(v.x, v.y, 130 * k, def.color, 0.9); });
-    each('missiles', v => { const big = evolved('missile'), x = v.x - v.vx * back, y = v.y - v.vy * back, a = Math.atan2(v.vy, v.vx), n = Math.hypot(v.vx, v.vy) || 1; glyphs.add(x - v.vx / n * 9, y - v.vy / n * 9 - 12, big ? 40 : 26, 7, ...(big ? [2, 0.25, 0.5] : [1.7, 0.5, 0.08]), 1, a, 0); this.#thing(s, 'missile', x, y, { h: 12, angle: a, size: big ? 1.4 : 1, shadow: 5 }); light(x, y, big ? 210 : 150, [1.7, 0.85, 0.3]); if (Math.random() < 0.55 * q.density) { r.sparks.now = clock; r.sparks.cloud(PUFF.smoke, x, y - 12, -v.vx * 0.05, -v.vy * 0.05, 0, 0.75, 3, 11, 6); } });
+    each('missiles', v => { const big = evolved('missile'), x = v.x - v.vx * back, y = v.y - v.vy * back, a = Math.atan2(v.vy, v.vx), n = Math.hypot(v.vx, v.vy) || 1; glyphs.add(x - v.vx / n * 9, y - v.vy / n * 9 - SHOT_HEIGHT, big ? 40 : 26, 7, ...(big ? [2, 0.25, 0.5] : [1.7, 0.5, 0.08]), 1, a, 0); this.#thing(s, 'missile', x, y, { h: SHOT_HEIGHT, angle: a, size: big ? 1.4 : 1, shadow: 5 }); light(x, y, big ? 210 : 150, [1.7, 0.85, 0.3]); if (Math.random() < 0.55 * q.density) { r.sparks.now = clock; r.sparks.cloud(PUFF.smoke, x, y - 12, -v.vx * 0.05, -v.vy * 0.05, 0, 0.75, 3, 11, 6); } });
     each('throws', v => {
       const def = THROWS[r.names.throws[v.kind | 0]] ?? THROWS.can, left = v.time + back, u = Math.max(0, Math.min(1, 1 - left / def.time)), h = 14 * (1 - u) + 4 * def.rise * u * (1 - u), x = v.x - v.vx * back, y = v.y - v.vy * back;
       this.#thing(s, def.name, x, y, { h, spin: def.spin ? clock * def.spin : Math.atan2(v.vy - 4 * def.rise * (1 - 2 * u) / def.time, v.vx), shadow: 9, angle: def.spin ? undefined : 0 });

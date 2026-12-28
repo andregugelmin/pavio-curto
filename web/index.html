@@ -46,10 +46,15 @@
 </section>
 
 <section id="bau" class="pc-veil" aria-labelledby="bau-titulo" hidden>
-  <h1 id="bau-titulo">Baú</h1>
-  <div class="arca" aria-hidden="true"><i class="raios"></i><span id="bau-arca"></span><span id="bau-icone"></span></div>
-  <div class="carta"><strong id="bau-nome"></strong><span id="bau-tipo" class="tipo"></span><span id="bau-antes" class="pc-dim"></span><span id="bau-agora"></span></div>
-  <button id="bau-ok" class="primary" data-nav>Continuar</button>
+  <canvas id="bau-faiscas" aria-hidden="true"></canvas>
+  <div id="bau-palco">
+    <h1 id="bau-titulo"></h1>
+    <div class="arca" aria-hidden="true"><i class="raios"></i><span id="bau-arca"></span></div>
+    <div id="bau-colunas"></div>
+    <p id="bau-resumo" role="status"></p>
+    <button id="bau-ok" data-nav></button>
+  </div>
+  <div id="bau-destaque" hidden></div>
 </section>
 
 <section id="vitoria" class="pc-veil" aria-labelledby="vitoria-titulo" hidden>

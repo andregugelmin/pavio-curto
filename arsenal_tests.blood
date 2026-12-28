@@ -345,13 +345,19 @@ test "o bau sobe um nivel de algo que o jogador tem, ou cura" {
     add_pickup(mut w, px, py, PICK_CHEST)
     run(mut w, mut z, mut g, idle(), 1)
     assert w[H_NPICK] == 0.0
-    assert w[H_ITEMS + ITEM_MISSILE] + w[H_ITEMS + ITEM_CAN] == 3.0
+    assert w[H_ITEMS + ITEM_MISSILE] + w[H_ITEMS + ITEM_CAN] >= 2.0
+    assert all_levels(w) == 5.0
     set_item(mut w, ITEM_MISSILE, 5)
     set_item(mut w, ITEM_CAN, 5)
-    w[H_HP] = 50.0
+    for i in 0..N_ITEMS {
+        w[CFG0 + CFG_POOL + i] = 0.0
+        if w[H_ITEMS + i] > 0.0 { set_item(mut w, i, 5) }
+    }
+    w[H_HP] = 5.0
     add_pickup(mut w, px, py, PICK_CHEST)
     run(mut w, mut z, mut g, idle(), 1)
-    assert w[H_HP] == 50.0 + CARD_HEAL_HP
+    assert w[EVC0 + EV_CHEST] + w[EVC0 + EV_EVOLVE] == 3.0
+    assert w[H_HP] >= 5.0 + CARD_HEAL_HP * 2.0
 }
 
 test "o tambor encharca todos na tela, e so eles" {

@@ -250,25 +250,5 @@ export function createHud(keys) {
       };
       $('pausa-itens').innerHTML = block('Armas', false, CARRY.weapons) + block('Passivas', true, CARRY.passives);
     },
-
-    /// Preenche a tela do baú: o que veio, de que nível para que nível. Item fora da lista é cura; nível 'evolve', evolução.
-    chest(sim, item, level) {
-      const evo = level === 'evolve' && EVOLUTIONS[item];
-      $('bau').classList.toggle('evolucao', !!evo);
-      $('bau-icone').innerHTML = art(item, !!evo);
-      $('bau-titulo').textContent = evo ? 'Sua arma evoluiu' : 'Baú';
-      if (evo) {
-        $('bau-nome').textContent = evo.name;
-        $('bau-tipo').textContent = `Antes: ${ITEMS[item].name}`;
-        $('bau-antes').textContent = '';
-        $('bau-agora').textContent = `${evo.about}.`;
-        return;
-      }
-      const def = ITEMS[item] ?? HEAL_CARD, at = n => def.about(k => sim.stat(item, n, k)), healed = def === HEAL_CARD;
-      $('bau-nome').textContent = def.name;
-      $('bau-tipo').innerHTML = healed ? 'Você já tem tudo no máximo' : `${level > 1 ? `Nível ${level - 1} para ${level === MAX_LEVEL ? 'o máximo' : level}` : isPassive(item) ? 'Passiva nova' : 'Arma nova, dispara sozinha'}${fuseBar(level, MAX_LEVEL)}`;
-      $('bau-antes').textContent = !healed && level > 1 ? `Antes: ${at(level - 1)}` : '';
-      $('bau-agora').textContent = !healed && level > 1 ? `Agora: ${at(level)}` : at(level);
-    },
   };
 }

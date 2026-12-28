@@ -11,6 +11,7 @@ pub fn is_boss(kind: f32) -> bool { kind >= KIND_BUTCHER }
 priv fn wound(w: [f32], mut z: [f32], o: u64, amount: f32) {
     if z[o + Z_KIND] == KIND_COLOSSUS && w[H_PLATES] > 0.0 { return }
     z[o + Z_HP] -= amount
+    if amount > 0.0 && z[o + Z_ELITE] == ELITE_REGEN { z[o + Z_SORE] = REGEN_WAIT }
 }
 
 /// Vida com que elite, ninho ou chefe nasceu.
@@ -26,7 +27,8 @@ priv fn shatter_body(w: [f32], mut z: [f32], o: u64) {
         let part = heavy_full_hp(w, z, o) * SHATTER_BOSS
         wound(w, mut z, o, part)
     } else if z[o + Z_ELITE] != ELITE_NONE {
-        z[o + Z_HP] -= elite_full_hp(w, z, o) * SHATTER_ELITE
+        let part = elite_full_hp(w, z, o) * SHATTER_ELITE
+        wound(w, mut z, o, part)
     } else {
         z[o + Z_HP] = 0.0
     }
@@ -296,7 +298,7 @@ priv fn heavy_died(mut w: [f32], mut z: [f32], kind: f32, x: f32, y: f32) {
     }
     let which = if kind == KIND_BUTCHER { BOSS_BUTCHER } else if kind == KIND_HIVELING { BOSS_HIVE } else { BOSS_COLOSSUS }
     w[H_BOSS_DEAD + which] = 1.0
-    add_pickup(mut w, x, y, PICK_CHEST)
+    add_chest(mut w, x, y, true)
     emit(mut w, EV_BOSS_DEATH, x, y, which.to_f32(), 0.0)
     if which == BOSS_COLOSSUS && w[H_WON] == 0.0 && w[H_OVER] == 0.0 {
         w[H_WON] = 1.0

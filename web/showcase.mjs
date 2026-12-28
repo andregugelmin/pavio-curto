@@ -3,8 +3,11 @@
 import { STEP, H } from './sim.mjs';
 import { sectionsFromSim } from './render/from-sim.mjs';
 import { createEffects } from './effects.mjs';
+import { ACHIEVEMENTS } from './meta/data.mjs';
 import { buildConfig, newProgress } from './meta/rules.mjs';
 
+/// Vitrine: tudo liberado, senão metade do elenco e do arsenal nunca aparece no menu.
+const EVERYTHING = { ...newProgress(), achievements: ACHIEVEMENTS.map(a => a.id) };
 const CAST = ['sapador', 'piromaniaca', 'eletricista', 'geada'];
 /// O robô entra com a horda já formada, e a cena recomeça antes de virar fim de jogo.
 const WARM_UP = 25, LENGTH = 110;
@@ -14,7 +17,7 @@ export function createShowcase({ sim, drawer, frames, menus, calm, zoom }) {
   let robot = null, think, act, tick = 0, on = false, late = 0, seen = 0, drawn = '';
 
   function begin() {
-    const base = buildConfig(newProgress(), CAST[seen++ % CAST.length], 1);
+    const base = buildConfig(EVERYTHING, CAST[seen++ % CAST.length], 1);
     // mais gente e um jogador que não morre: é vitrine, não vale nada
     sim.restart((Math.random() * 1e6) | 0, { ...base, bonus: { ...base.bonus, hpMax: 60, blastRadius: 1.35 }, rules: { ...base.rules, spawnRate: 3 } });
     frames.reset(); drawer.reset(); effects.reset();

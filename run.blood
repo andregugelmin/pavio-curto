@@ -45,7 +45,7 @@ pub const EV_FIRE_POOL: u64 = 37 // fogo no chão: raio, duração
 pub const EV_ELITE_WARNING: u64 = 38 // aviso, no jogador: modificador, segundos até chegar
 pub const EV_ELITE: u64 = 39 // chegou: modificador, inimigo
 pub const EV_ELITE_DEATH: u64 = 40 // modificador, inimigo
-pub const EV_CHEST: u64 = 41 // baú aberto: item, nível novo (0 = curou)
+pub const EV_CHEST: u64 = 41 // cada item de um baú, menos a evolução: item, nível novo (0 = curou)
 pub const EV_DRUM: u64 = 42 // tambor: quantos encharcou
 pub const EV_BOSS_WARNING: u64 = 43 // aviso, no jogador: chefe (BOSS_*), segundos até chegar
 pub const EV_BOSS: u64 = 44 // chegou: chefe
@@ -75,7 +75,8 @@ pub const EV_SWARM_BLAST: u64 = 67 // raio
 pub const EV_TIMEBOMB_BLAST: u64 = 68 // raio
 pub const EV_DISCHARGE: u64 = 69 // Cerca descarregou ou a Aura estalou: raio, item
 pub const EV_SPRING: u64 = 70 // os Espinhos saltaram: raio
-pub const N_EVENTS: u64 = 71
+pub const EV_LOOT: u64 = 71 // baú aberto, um por baú: quantos itens (na seção LOOT0), 1 se era de chefe
+pub const N_EVENTS: u64 = 72
 
 /// Publica um evento. Sem vaga para o tipo, ele só entra na contagem.
 priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
@@ -92,6 +93,7 @@ priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
 
 priv fn clear_events(mut w: [f32]) {
     w[H_NEV] = 0.0
+    w[H_NLOOT] = 0.0
     for i in 0..N_EVENTS { w[EVC0 + i] = 0.0 }
 }
 

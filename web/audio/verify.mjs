@@ -1,6 +1,6 @@
 // Verificação sem ouvido: toca tudo num OfflineAudioContext e mede o que saiu.
 import { createEngine, TIERS, VOICES, CEILING, tierFreq } from './engine.mjs';
-import { EVENTS, LOOPS } from './sounds.mjs';
+import { EVENTS, LOOPS, REEL } from './sounds.mjs';
 import { makeWave, random } from './wave.mjs';
 import { THEMES, energy } from './tune.mjs';
 
@@ -67,10 +67,10 @@ function strength({ L, R }, from, seconds, f) {
   return Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2)) * 4 / n;
 }
 
-/// Nota mais forte entre 180 e 760 Hz, e quanto ela se destaca do meio da faixa.
-function pitch(r, from, seconds) {
+/// Nota mais forte entre `low` e `high` Hz, e quanto ela se destaca do meio da faixa.
+function pitch(r, from, seconds, low = 180, high = 760) {
   const all = [];
-  for (let f = 180; f <= 760; f *= 2 ** (1 / 48)) all.push([strength(r, from, seconds, f), f]);
+  for (let f = low; f <= high; f *= 2 ** (1 / 48)) all.push([strength(r, from, seconds, f), f]);
   const sorted = [...all].sort((x, y) => y[0] - x[0]);
   return { f: sorted[0][1], over: db(sorted[0][0] / sorted[sorted.length >> 1][0]) };
 }
@@ -100,6 +100,21 @@ export function stressScript(add) {
   many(1, 'bossWarning'); many(1, 'eliteWarning'); many(3, 'slam'); many(1, 'plate'); many(6, 'howl'); many(4, 'dig'); many(2, 'levelUp');
   addWave(add, 0.6, 1000);
 }
+/// Um sorteio de baú com os tempos de web/loot.mjs. `rarities`: uma por coluna, evoluções no fim. Devolve os instantes.
+export function chestScript(add, rarities, { at = 0.5, size = 1 } = {}) {
+  const spin = at + (size > 1 ? 0.88 : 0.55), stops = [], shows = [];
+  let t = spin + 0.85, gap = 0.5;
+  rarities.forEach((r, i) => { if (i) { t += gap; gap *= 1.2; } if (r === 3) t += 0.9; stops.push(t); if (r === 3) { shows.push(t + 0.35); t += 2.3; } });
+  const close = t + 0.45, end = close + 2;
+  add(at, e => { e.pause(true); e.play('chest', { size }); });
+  add(spin, e => e.play('lootSpin', { columns: stops.length, seconds: stops.at(-1) - spin }));
+  stops.forEach((x, i) => add(x, e => e.play('lootStop', { step: i, rarity: rarities[i] })));
+  for (const x of shows) add(x, e => e.play('lootEvolve'));
+  add(close, e => e.play('lootEnd', { rarity: Math.max(...rarities) }));
+  add(end, e => e.pause(false));
+  return { at, spin, stops, close, end };
+}
+
 const STRESS_SECONDS = 5, allLoops = Object.fromEntries(Object.keys(LOOPS).map(k => [k, 1]));
 const stressState = { state: () => ({ horde: 10000, loops: allLoops, music: { scene: 'run', time: 840 } }) };
 
@@ -263,6 +278,54 @@ export async function verify(progress = () => {}) {
     const only = music => render(3, () => {}, { state: () => ({ music: { scene: 'run', time: 700 } }), gains: { master: 1, sfx: 0, bed: 0, music } });
     const [zero, one] = [measure(await only(0), 0.2), measure(await only(1), 0.2)];
     check('volumes', 'música tem volume próprio', zero.peak < 1e-4 && one.peak > 0.05, `em zero ${dB(zero.peak)}; em 1, com efeitos em zero, ${dB(one.peak)}`);
+  }
+
+  // 8. sorteio do baú, com o jogo pausado como na tela
+  {
+    const play = async (script, seconds = 4) => measure(await render(seconds, add => { add(0, e => e.pause(true)); script(add); }), 0.25), solo = (name, opts) => play(add => add(0.3, e => e.play(name, opts)));
+    const louder = (a, b) => db(b.energy / a.energy) / 2, long = m => num(m.end - 0.3);
+    for (const [label, n, size] of [['elite', 3, 1], ['chefe', 5, 2]]) {
+      let s;
+      const r = await render(7, add => { s = chestScript(add, Array(n).fill(0), { size }); });
+      const got = s.stops.map((t, i) => ({ ...pitch(r, t + 0.02, 0.2, 700, 2000), want: REEL[i] }));
+      check('baú', `paradas do baú de ${label} sobem`, got.every((p, i) => Math.abs(Math.log2(p.f / p.want)) < 1 / 24 && (!i || p.f > got[i - 1].f)), `${got.map(p => num(p.f, 0)).join(' → ')} Hz, destaque mínimo ${num(Math.min(...got.map(p => p.over)), 0)} dB com o giro por baixo`);
+    }
+    const open = [await solo('chest', { size: 1 }), await solo('chest', { size: 2 })];
+    check('baú', 'o de chefe abre maior', louder(...open) > 3 && open[1].end > open[0].end, `${num(louder(...open), 1)} dB a mais de energia; ${long(open[1])} s contra ${long(open[0])}`);
+    // a mesma coluna com cada prêmio; a evolução traz o destaque, 0,35 s depois
+    const prize = [];
+    for (let rarity = 0; rarity < 4; rarity++) prize.push(await play(add => { add(0.3, e => e.play('lootStop', { step: 2, rarity })); if (rarity === 3) add(0.65, e => e.play('lootEvolve')); }));
+    const gaps = [1, 2, 3].map(i => louder(prize[i - 1], prize[i]));
+    check('baú', 'prêmios com pesos diferentes', gaps.every(g => g >= 5) && prize.every((m, i) => !i || m.end > prize[i - 1].end), `energia: novo ${num(gaps[0], 1)} dB acima do nível a mais, nível máximo ${num(gaps[1], 1)} acima do novo, evolução ${num(gaps[2], 1)} acima do máximo; duração ${prize.map(long).join(', ')} s`);
+
+    // o giro: conta os estalos pelo som, em janelas de 5 ms, em cada quinto da duração
+    const spun = await render(5, add => add(0.1, e => e.play('lootSpin', { seconds: 4 }))), env = windows(spun, 0.1, 4.1, 0.005), hits = Array(5).fill(0), top = Math.max(...env);
+    let quiet = true;
+    env.forEach((x, i) => { if (quiet && x > top * 0.35) { hits[Math.floor(i / env.length * 5)]++; quiet = false; } else if (x < top * 0.25) quiet = true; });
+    check('baú', 'giro acelera e desacelera', hits[1] > hits[0] && hits[1] > hits[3] && hits[3] > hits[4] && hits[4] > 0, `estalos ouvidos em cada quinto de 4 s: ${hits.join(', ')}`);
+
+    // a música: a mesma partida com e sem baú, e só ela no volume
+    const only = { state: () => ({ horde: 4000, music: { scene: 'run', time: 700 } }), gains: { master: 1, sfx: 0, bed: 0, music: 1 }, limiter: false };
+    let s;
+    const plain = await render(12, () => {}, only), held = await render(12, add => { s = chestScript(add, [0, 1, 2]); }, only);
+    const change = (from, to) => db(measure(held, from, to).rms / measure(plain, from, to).rms), during = change(s.at + 1, s.close), after = change(s.end + 2, 12);
+    check('baú', 'música abaixa e volta', during < -9 && during > -20 && Math.abs(after) < 1, `${num(during, 1)} dB durante o sorteio, ${num(after, 1)} dB depois`);
+
+    // pular ou fechar no pior momento: giro correndo e evolução no auge. Com o resumo, o que sobra tem de ser só ele
+    const CUT = 3.4, noisy = finish => add => { add(0, e => e.pause(true)); add(1, e => e.play('chest', { size: 2 })); add(1.5, e => e.play('lootSpin', { seconds: 3 })); add(2.6, e => e.play('lootStop', { step: 4, rarity: 3 })); add(2.95, e => e.play('lootEvolve')); add(CUT, finish); };
+    const raw = { limiter: false }, shut = await render(5, noisy(e => e.pause(false)), raw), skip = await render(5, noisy(e => e.play('lootEnd', { rarity: 3 })), raw), alone = await render(5, add => { add(0, e => e.pause(true)); add(CUT, e => e.play('lootEnd', { rarity: 3 })); }, raw);
+    const edge = (from, to) => { let m = 0; for (let i = Math.floor(from * RATE); i < to * RATE; i++) m = Math.max(m, Math.abs(shut.L[i] - shut.L[i - 1])); return m; };
+    const was = edge(CUT - 0.3, CUT), now = edge(CUT, CUT + 0.06), rest = measure(shut, CUT + 0.06);
+    let left = 0;
+    for (let i = Math.floor((CUT + 0.06) * RATE); i < skip.L.length; i++) left = Math.max(left, Math.abs(skip.L[i] - alone.L[i]));
+    check('baú', 'fechar no meio corta limpo', rest.peak < 1e-3 && now <= was * 1.05, `60 ms depois, pico ${dB(rest.peak)}; antes era ${dB(measure(shut, CUT - 0.1, CUT).peak)}. Maior salto entre amostras no corte ${num(now, 3)}, contra ${num(was, 3)} antes dele`);
+    check('baú', 'pular deixa só o resumo', left < 1e-3 && measure(skip, CUT + 0.1, CUT + 0.6).rms > 0.01, `60 ms depois, o que sobra do sorteio tem pico ${dB(left)}; o resumo tem média ${dB(measure(skip, CUT + 0.1, CUT + 0.6).rms)}`);
+
+    // cinco evoluções no mesmo baú, por cima da música
+    const full = { state: () => ({ horde: 10000, music: { scene: 'boss2', time: 900, boss: { hp: 0.3 } } }), live: true }, runs = [];
+    for (let i = 0; i < 3; i++) runs.push(await render(24, add => chestScript(add, [3, 3, 3, 3, 3], { size: 2 }), full));
+    const [best] = runs.sort((a, b) => a.worst - b.worst), m = measure(best);
+    check('baú', 'cinco evoluções no mesmo baú', m.peak <= LIMIT && !m.bad && best.worst < 0.2 && !best.stats.dropped && !best.stats.synthesized, `pico ${dB(m.peak)}, até ${best.stats.peakVoices} vozes; pior segundo ${runs.map(x => num(x.worst * 100, 1)).join(', ')}%`);
   }
 
   return { ok: rows.every(r => r.ok), rows };

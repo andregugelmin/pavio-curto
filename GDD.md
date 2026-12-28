@@ -1,6 +1,6 @@
 # Pavio Curto — documento de design
 
-Versão 0.8, 28/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
+Versão 0.9, 28/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
 
 ## 1. Visão
 
@@ -61,10 +61,12 @@ Cada zumbi tem no máximo um estado por vez. Um estado novo reage com o anterior
 
 | Estado | Cor | Dura | Efeito sozinho |
 |---|---|---|---|
-| Óleo | preto brilhante | 12 s | 10% mais lento |
+| Óleo | preto brilhante | 12 s | 10% mais lento; o Corredor escorrega e perde 55% |
 | Fogo | laranja | 4 s | 55 de dano por segundo; passa por contato com 80% de chance por segundo, com o tempo que resta |
 | Gelo | ciano | 3 s | parado |
-| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento; salta para 1 vizinho a até 47 |
+| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento; salta para 1 vizinho a até 47; morde 30% menos |
+
+**Preparar também ajuda o golpe direto:** bala, lâmina e feixe ferem o dobro em quem tem algum estado. Zumbi parado ou no piche não fere por contato.
 
 O dano de fogo, choque, curto-circuito, estilhaço, plasma, jato, barril e carga cresce com 90% do aumento da vida da horda. O da deflagração cresce só 20%, porque cada encharcado leva o dano de vários vizinhos.
 
@@ -78,7 +80,7 @@ O dano de fogo, choque, curto-circuito, estilhaço, plasma, jato, barril e carga
 | Fogo + gelo | Vapor | anula os dois e cria uma nuvem; zumbis dentro dela perdem o alvo por 3 s |
 | Fogo + choque | Plasma | pulso (dano 100) que incendeia os vizinhos no raio 75; quem ele acendeu não faz outro plasma |
 | Gelo + choque | Supercondutor | o choque causa dano triplo e estilhaça |
-| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 64 (dano 160); elite não quebra, perde 12% da vida cheia |
+| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 70 (dano 290); elite não quebra, perde 12% da vida cheia |
 
 ### Regras da cadeia
 
@@ -121,7 +123,7 @@ O contador aparece grande na tela enquanto a cadeia corre, e o som sobe de tom a
 | esquerdo | Lança-mísseis | explode no contato | explosão |
 | esquerdo | Lança-chamas | cone contínuo que empurra a horda | fogo |
 | esquerdo | Rifle Tesla | raio em linha que atravessa vários zumbis | choque |
-| esquerdo | Morteiro | cai no cursor depois de 0,8 s | explosão |
+| esquerdo | Morteiro | cai no cursor depois de 0,5 s | explosão |
 | direito | Galão de óleo | poça que encharca quem passa | óleo |
 | direito | Granada criogênica | congela uma área | gelo |
 | direito | Barril | explode com tiro, fogo ou barril vizinho; fere você | explosão |
@@ -149,7 +151,7 @@ Cada uma ataca de um jeito que se reconhece de longe: projétil, área, órbita,
 | Ímã | alcance de coleta e XP |
 | Botas | velocidade |
 | Colete | vida máxima |
-| Sangue frio | estados duram mais |
+| Sangue frio | estados duram mais, e quem está preparado morde menos (até metade) |
 | Capacitor | saltos de choque |
 | Estilhaços | mortos por explosão lançam fragmentos |
 | Ganância | faixas do multiplicador menores |
@@ -158,15 +160,15 @@ Cada uma ataca de um jeito que se reconhece de longe: projétil, área, órbita,
 | Olho clínico | chance de um golpe direto ferir o triplo |
 | Soro | recupera vida devagar |
 | Couraça | menos dano sofrido |
-| Fita isolante | poças, fogo no chão e máquinas duram mais |
-| Combustível | reações ferem mais |
+| Fita isolante | poças, fogo no chão e máquinas duram mais e ficam maiores |
+| Combustível | reações ferem mais, e cada uma adianta a recarga do preparador |
 | Quebra-gelo | mais dano em quem está preso por gelo, piche ou choque |
 | Trevo | mais itens no chão; baú pode render dois níveis |
 | Eco | chance de uma automática disparar de novo |
 
 ### Evoluções
 
-Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. O baú evolui antes de subir nível.
+Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. O baú evolui antes de subir nível. Além do efeito da tabela, a arma evoluída recarrega na metade do tempo; Serra e Feixe, que não recarregam, ferem o dobro.
 
 | Arma | Passiva | Evolução |
 |---|---|---|
@@ -190,6 +192,7 @@ Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. 
 
 - Aparecem 3 opções entre itens novos e níveis dos que você tem. Uma rerrolagem por partida (mais com melhoria permanente).
 - **Garantia do pilar 4:** enquanto você não tiver nada que aplique estado, uma das 3 opções sempre aplica.
+- **O que combina sai mais:** a outra metade de uma evolução começada pesa 3 no sorteio, um nível do que você já tem, 1,2, e um item qualquer, 1.
 - Com tudo no máximo, as opções viram cura ou sucata.
 - Meta de ritmo: nível 2 em 10 s, nível 10 aos 2 min, nível 20 aos 6 min, nível 40 aos 14 min.
 
@@ -208,14 +211,14 @@ Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. 
 | Inimigo | Entra aos | Comportamento | O que exige |
 |---|---|---|---|
 | Andarilho | 0:00 | anda reto até você | nada; é o combustível |
-| Corredor | 0:00 | rápido, em zigue-zague, pouca vida | não basta fugir |
+| Corredor | 0:00 | rápido, em zigue-zague, pouca vida; nos cercos chega em disparada | não basta fugir |
 | Inflado | 2:00 | explode ao morrer (raio 52, que a Pólvora não aumenta) | ótimo dentro da horda, perigoso perto de você |
 | Cuspidor | 3:00 | para a 300 de distância e atira devagar | ir até ele |
 | Gordo | 4:00 | lento, muita vida (3,4 andarilhos), deixa gosma que atrasa você em 40% por 8 s | cuidar da rota |
 | Uivador | 6:00 | acelera em 40% os zumbis no raio 150; no máximo 10 vivos | alvo prioritário |
-| Blindado | 7:00 | recebe só 20% do dano de explosão; estados funcionam normalmente | usar estados, ou insistir |
+| Blindado | 7:00 | recebe só 20% do dano de explosão enquanto está sem estado; preparado, a explosão entra inteira | preparar antes de explodir |
 | Faxineiro | 8:00 | a cada 1,5 s remove qualquer estado no raio 110, menos pavio já aceso; no máximo 8 vivos | proteger o preparo |
-| Escavador | 9:00 | vem sob o chão, onde nada o fere, para a 80 de você, avisa 0,7 s e surge | não ficar parado |
+| Escavador | 9:00 | vem sob o chão, onde nada o fere, para a 80 de você, avisa 0,7 s e surge; no máximo 5 vivos | não ficar parado |
 | Ninho | 10:00 | parado; gera 1 andarilho a cada 0,8 s até ser destruído; um novo a cada 25 s, até 4 | atravessar a horda |
 
 Mudanças em relação ao primeiro rascunho, para respeitar o pilar 4: o Blindado resiste em vez de ser imune, e o Faxineiro remove qualquer estado em vez de só óleo e fogo.
@@ -253,6 +256,10 @@ Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo), E
 | depois | modo sem fim opcional, até morrer: vida cheia, espaço aberto em volta, e os três chefes de novo, um a cada 5 minutos, cada um com 35% a mais de vida que o anterior |
 
 Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo até os 5:00, e 0,15 dali em diante. Depois de uma cadeia que limpa a tela (60 abates ou mais, e mais do que sobrou à vista), a taxa dobra por 5 s para não haver tempo morto.
+
+**Cercos:** o primeiro minuto é calmo. A partir de 1:15, a cada 45 s, chegam 55 zumbis a mais por segundo durante 6 s, e quase metade dos andarilhos vira Corredor em disparada, mais rápido que o jogador por 5 s. Com um chefe avisado ou em campo não há cerco. É o que põe em perigo quem joga bem antes do Açougueiro.
+
+**Contato, por segundo e por zumbi encostado:** 0,5 no primeiro minuto, 8 aos 2:00, 16 aos 3:00, 26 aos 4:00 e 31 aos 5:00; depois, mais 14 por minuto. **Vida da horda:** 3 vezes a inicial aos 2:00, 12 aos 4:00 e 22 aos 5:00; depois, mais 28 vezes por minuto. É depois dos 5:00 que a construção decide a partida.
 
 Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado.
 
@@ -414,3 +421,10 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Ameaças 5 e 8 propõem horda com mais vida** (20% e 50%). Contato, velocidade, fúria e vida dos chefes quase não mudavam a taxa de vitória.
   - **Óleo atrasa 10% quem está encharcado,** para prestar também a quem ainda não tem como detonar.
   - **Arte:** a direção geométrica deu lugar a modelos feitos por código em folhas de sprites (seção 11).
+- 0.9 — equilíbrio. **Os números daqui substituem os da 0.8.** Medidas em `notas/arsenal-notas.md`.
+  - **Cercos a partir de 1:15** (seção 9). Mais dano de contato sozinho não assustava: quem joga bem não era alcançado. O que mudou foi a horda chegar mais rápida que ele.
+  - **Montar com critério passou a valer a pena.** As passivas de reação valiam quase nada até na própria família e agora pesam bastante, a evolução é um salto de verdade, e o fim da partida cobra mais.
+  - **O baú não ajuda a terminar evoluções.** Testamos dar preferência à arma que já tem o par: as evoluções apareciam mais, mas o baú montava no lugar do jogador, e escolher as cartas deixava de importar.
+  - **Golpe direto fere o dobro em quem está preparado.** Liga as armas neutras ao preparo, em vez de só enfraquecê-las.
+  - **O Blindado preparado sente a explosão inteira,** e o Corredor encharcado escorrega: preparar resolve os dois inimigos que mais matavam o Sapador.
+  - **Curva de nível:** `20 + 8,6 × nível^2,5`, porque os cercos trazem mais XP.

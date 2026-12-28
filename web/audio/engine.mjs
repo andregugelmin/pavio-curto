@@ -16,17 +16,18 @@ export const tierFreq = tier => 220 * 2 ** (STEPS[tier] / 12);
 
 /// Vozes simultâneas por grupo. Cada grupo só rouba voz dele mesmo, então nem a pior enxurrada de
 /// estouros cala a cadeia ou um aviso. A soma é o teto do jogo, fora a música.
-export const VOICES = { chain: 12, pops: 6, boom: 7, small: 8, arms: 5, alert: 6, ui: 3 };
+export const VOICES = { chain: 12, pops: 6, boom: 7, small: 8, arms: 5, alert: 6, chest: 10, ui: 3 };
 /// Volume de cada grupo. As armas ficam por baixo de tudo: são seis atirando o tempo inteiro.
 // a música cheia já fica um pouco abaixo dos efeitos
 const MUSIC = 0.75;
-const LEVELS = { chain: 1.35, pops: 1, boom: 1, small: 0.8, arms: 0.4, alert: 1.1, ui: 1 };
+const LEVELS = { chain: 1.35, pops: 1, boom: 1, small: 0.8, arms: 0.4, alert: 1.1, chest: 1, ui: 1 };
 /// Distância mínima entre dois sons quaisquer do grupo, em segundos.
 const GROUP_GAP = { arms: 0.035 };
 
 /// Pico máximo na saída, com o volume no máximo: -1 dBFS.
 export const CEILING = 0.891;
 const KNEE = 0.6;
+const CHEST_MUSIC = 0.35;  // a música enquanto o baú sorteia
 
 const CHAIN_MIN = 5;      // menos abates que isso não soa como cadeia
 const TIER_GAP = 0.1;     // distância mínima entre dois degraus, para cada um ser ouvido
@@ -49,6 +50,9 @@ const ROUND = {
   size: x => clamp(Math.round(x), 1, 3),
   strength: x => near([0.3, 0.6, 1], Math.max(0.01, x)),
   duration: x => clamp(Math.round(x * 4) / 4, 0.25, 4),
+  seconds: x => clamp(Math.round(x * 4) / 4, 0.5, 12),
+  step: x => clamp(Math.round(x), 0, 4),
+  rarity: x => clamp(Math.round(x), 0, 3),
 };
 const TAKES = 3;   // receita com sorteio ganha três versões
 
@@ -102,8 +106,8 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
   const world = gain(1, sfx);          // o que a pausa cala
   const duck = gain(1, world);         // o que se abaixa quando a cadeia sobe de faixa
   const under = gain(1, duck);         // o que ainda se abaixa sob explosão, ferimento e aviso
-  const musicPause = gain(MUSIC, musicVolume), musicDuck = gain(1, musicPause);
-  const parent = { chain: world, pops: duck, boom: duck, small: under, arms: under, alert: sfx, ui: sfx };
+  const musicChest = gain(1, musicVolume), musicPause = gain(MUSIC, musicChest), musicDuck = gain(1, musicPause);
+  const parent = { chain: world, pops: duck, boom: duck, small: under, arms: under, alert: sfx, chest: sfx, ui: sfx };
   const buses = Object.fromEntries(Object.keys(VOICES).map(k => [k, gain(LEVELS[k], parent[k])]));
   const dip = ducker(duck.gain), dipUnder = ducker(under.gain), dipMusic = ducker(musicDuck.gain);
 
@@ -177,14 +181,18 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
     q.last = t; clear(q);
     const dist = def.flat ? 0 : Math.hypot(dx, dy);
     if (dist > HEAR_MAX) return;
+    if (name === 'lootEnd') cutChest(t);
     const { takes } = traitsOf(name);
     const v = voice(def.group, t, ...sampleOf(name, o, Math.floor(rnd() * takes)), {
       level: (def.level ?? 1) * (o.level ?? 1) / (1 + (dist / 500) ** 2), pan: def.flat ? 0 : clamp(dx / 800, -0.85, 0.85), dist, pri: def.pri,
       // um fio de variação na altura, para tiros seguidos não soarem carimbados
-      rate: def.flat ? 1 : 0.97 + 0.06 * rnd(),
+      // `fit`: a amostra tem duração arredondada, e o ritmo acerta a diferença
+      rate: def.fit && o.seconds ? clamp(ROUND.seconds(o.seconds) / o.seconds, 0.8, 1.25) : def.flat ? 1 : 0.97 + 0.06 * rnd(),
     });
     if (!v) return;
     lastOf[def.group] = t;
+    if (name === 'chest') hushMusic(true, t);
+    if (name === 'lootEnd') hushMusic(false, t + 0.9);
     if (def.group === 'alert') {
       const hold = Math.min(1.2, (v.end - t) * 0.6);
       dipUnder(0.4, t, hold); dipMusic(0.45, t, hold, chainBack(), 0.3);
@@ -205,6 +213,21 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
     if (!due(name, q, t)) { stats.merged++; return true; }
     fire(name, q, t);
     return true;
+  }
+
+  // ---- sorteio do baú ----
+  let hushed = false;
+  function hushMusic(on, at) {
+    if (on === hushed) return;
+    hushed = on;
+    musicChest.gain.cancelScheduledValues(at);
+    musicChest.gain.setTargetAtTime(on ? CHEST_MUSIC : 1, at, on ? 0.12 : 0.5);
+  }
+  /// Cala na hora tudo o que é do sorteio: o resumo chegou, porque acabou ou porque pularam, ou a tela fechou.
+  function cutChest(t) {
+    for (const v of live.chest) if (v.end > t) kill(v, t);
+    live.chest = [];
+    for (const name in queue) if (EVENTS[name].group === 'chest' && name !== 'lootEnd') delete queue[name];
   }
 
   function flush(t) {
@@ -334,6 +357,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
       paused = on;
       world.gain.setTargetAtTime(on ? 0 : 1, t, 0.04);
       musicPause.gain.setTargetAtTime(on ? 0.6 * MUSIC : MUSIC, t, 0.25);
+      if (!on) { cutChest(t); hushMusic(false, t); }   // o baú fechou, com ou sem resumo
       bedTime = t; setBed(t);
     },
     /// Partida nova: cala tudo o que é do jogo e esquece a cadeia. A música recomeça com outro sorteio.
@@ -344,6 +368,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
       run = { count: 0, tier: 0, next: 0, tick: 0 };
       dipMusic(1, t, 0);
       setLoops(t, {});
+      hushMusic(false, t);
       horde = 0; this.pause(false);
       music.restart();
     },
@@ -361,6 +386,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true,
       for (const name in LOOPS) bank.loop(`loop ${name}`, 4, loopGraph(LOOPS[name]));
       for (const name in EVENTS) {
         const { reads, takes } = traitsOf(name);
+        if (EVENTS[name].warm) { for (const o of EVENTS[name].warm) bank.get(...sampleOf(name, o, 0), false); continue; }
         for (const count of reads.includes('count') ? [1, 8, 64] : [1])
           for (const size of reads.includes('size') ? [1, 2, 3] : [undefined])
             for (const strength of reads.includes('strength') ? [0.3, 0.6, 1] : [undefined])

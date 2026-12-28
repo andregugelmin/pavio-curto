@@ -80,6 +80,7 @@ pub fn add_pickup(mut w: [f32], x: f32, y: f32, kind: f32) {
     w[o] = x
     w[o + 1] = y
     w[o + 2] = kind
+    w[o + 3] = 0.0
 }
 
 /// Um morto às vezes solta kit ou ímã. O intervalo mínimo impede que mil abates virem uma chuva de kits.
@@ -116,6 +117,7 @@ priv fn step_pickups(mut w: [f32], mut z: [f32], dt: f32) {
         let dx = w[H_PX] - x
         let dy = w[H_PY] - y
         let kind = w[o + 2]
+        let boss = w[o + 3] == 1.0
         let near = dx * dx + dy * dy < 30.0 * 30.0
         if near && (kind != PICK_KIT || w[H_HP] < w[H_HP_MAX]) {
             swap_remove(mut w, H_NPICK, PICK0, PICKS, i)
@@ -125,7 +127,7 @@ priv fn step_pickups(mut w: [f32], mut z: [f32], dt: f32) {
             } else if kind == PICK_DRUM {
                 drum(mut w, mut z, x, y)
             } else if kind == PICK_CHEST {
-                open_chest(mut w, x, y)
+                open_chest(mut w, x, y, boss)
             } else {
                 emit(mut w, EV_MAGNET, x, y, 0.0, 0.0)
                 for k in 0..w[H_NORB].to_u64() {
@@ -173,40 +175,94 @@ pub fn ready_to_evolve(w: [f32]) -> u64 {
     N_ITEMS
 }
 
-/// Baú: evolui uma arma pronta. Sem nenhuma, sobe um nível de um item ao acaso entre os que o jogador tem.
-/// Com tudo no máximo, cura.
-priv fn open_chest(mut w: [f32], x: f32, y: f32) {
-    let ready = ready_to_evolve(w)
-    if ready < N_ITEMS {
-        w[H_EVO + ready] = 1.0
-        emit(mut w, EV_EVOLVE, x, y, ready.to_f32(), 0.0)
-        return
+// quantos itens cada baú dá
+pub const CHEST_ELITE: u64 = 3
+pub const CHEST_BOSS: u64 = 5
+// com espaço para um item novo, a chance de ele vir no lugar de um nível a mais. Baixa de propósito: o novo é
+// sorteado sem critério, e quem escolhe a montagem é o jogador
+const CHEST_FRESH: f32 = 0.2
+
+pub fn add_chest(mut w: [f32], x: f32, y: f32, boss: bool) {
+    add_pickup(mut w, x, y, PICK_CHEST)
+    // o novo é sempre o último
+    if boss { w[PICK0 + (w[H_NPICK].to_u64() - 1) * PICKS + 3] = 1.0 }
+}
+
+/// Abre um baú: vários itens, um por vez, cada um já contando com os anteriores.
+priv fn open_chest(mut w: [f32], x: f32, y: f32, boss: bool) {
+    let n = if boss { CHEST_BOSS } else { CHEST_ELITE }
+    let evolution = false
+    for _ in 0..n {
+        let ready = ready_to_evolve(w)
+        if ready < N_ITEMS && !evolution {
+            // a evolução passa na frente, uma por baú
+            evolution = true
+            w[H_EVO + ready] = 1.0
+            let level = w[H_ITEMS + ready]
+            note_loot(mut w, ready, level, level, true)
+            emit(mut w, EV_EVOLVE, x, y, ready.to_f32(), 0.0)
+        } else {
+            chest_item(mut w, x, y)
+        }
     }
-    let n: f32 = 0.0
+    emit(mut w, EV_LOOT, x, y, n.to_f32(), if boss { 1.0 } else { 0.0 })
+}
+
+/// Um item comum do baú: nível a mais em algo que o jogador tem, item novo se couber, ou cura se não há mais nada.
+priv fn chest_item(mut w: [f32], x: f32, y: f32) {
+    let owned: f32 = 0.0
+    let fresh: f32 = 0.0
     for id in 0..N_ITEMS {
-        if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL { n += 1.0 }
+        if chest_gives(w, id, false) { owned += 1.0 }
+        if chest_gives(w, id, true) { fresh += 1.0 }
     }
-    if n == 0.0 {
+    if owned + fresh == 0.0 {
         heal(mut w, CARD_HEAL_HP)
+        note_loot(mut w, CARD_HEAL_ID, 0.0, 0.0, false)
         emit(mut w, EV_CHEST, x, y, CARD_HEAL_ID.to_f32(), 0.0)
         return
     }
-    let r = std.f32.floor(rnd(mut w) * n * 0.9999)
+    let novelty = owned == 0.0
+    if owned > 0.0 && fresh > 0.0 { novelty = rnd(mut w) < CHEST_FRESH }
+    let r = std.f32.floor(rnd(mut w) * (if novelty { fresh } else { owned }) * 0.9999)
     for id in 0..N_ITEMS {
-        if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL {
+        if chest_gives(w, id, novelty) {
             if r == 0.0 {
-                raise_item(mut w, id)
-                // o Trevo às vezes rende um nível a mais
-                let luck = stat(w, ITEM_LUCK, 0)
-                if luck > 0.0 && level_of(w, id) < MAX_LEVEL {
-                    if rnd(mut w) < luck { raise_item(mut w, id) }
-                }
-                let level = w[H_ITEMS + id]
-                emit(mut w, EV_CHEST, x, y, id.to_f32(), level)
+                raise_from_chest(mut w, id, x, y)
+                return
             }
             r -= 1.0
         }
     }
+}
+
+/// O baú pode dar este item? `fresh` pergunta pelos que o jogador ainda não tem.
+priv fn chest_gives(w: [f32], id: u64, fresh: bool) -> bool {
+    let level = level_of(w, id)
+    if fresh { return level == 0 && card_for(w, id) is .Some(_) }
+    level > 0 && level < MAX_LEVEL
+}
+
+priv fn raise_from_chest(mut w: [f32], id: u64, x: f32, y: f32) {
+    let from = w[H_ITEMS + id]
+    raise_item(mut w, id)
+    // o Trevo às vezes rende um nível a mais
+    let luck = stat(w, ITEM_LUCK, 0)
+    if luck > 0.0 && level_of(w, id) < MAX_LEVEL {
+        if rnd(mut w) < luck { raise_item(mut w, id) }
+    }
+    let level = w[H_ITEMS + id]
+    note_loot(mut w, id, from, level, false)
+    emit(mut w, EV_CHEST, x, y, id.to_f32(), level)
+}
+
+/// Anota um item na lista que a página lê.
+priv fn note_loot(mut w: [f32], id: u64, from: f32, to: f32, evolution: bool) {
+    let .Some(o) = alloc_slot(mut w, H_NLOOT, LOOT0, LOOTS, MAX_LOOT) else { return }
+    w[o] = id.to_f32()
+    w[o + 1] = from
+    w[o + 2] = to
+    w[o + 3] = if evolution { 1.0 } else { 0.0 }
 }
 
 /// Com XP para o próximo nível, sobe, sorteia as cartas e pausa a simulação até a escolha.
