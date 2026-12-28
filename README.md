@@ -12,7 +12,9 @@ Jogo de sobrevivência contra hordas para navegador, visto de cima. A horda é o
 
 ## Jogar
 
-O `web/zumbis.wasm` já vem compilado, então basta o Node:
+Jogue no navegador: https://andregugelmin.github.io/pavio-curto/
+
+Para rodar no seu computador, o `web/zumbis.wasm` já vem compilado, então basta o Node:
 
 ```
 node web/server.mjs
