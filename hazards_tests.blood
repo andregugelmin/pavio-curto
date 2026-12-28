@@ -1,0 +1,235 @@
+namespace zumbis
+
+// O que fere o jogador: perigo de chão se atravessa barato e mata devagar, golpe grande dá um respiro,
+// e ninguém vai de cheio a morto antes de poder reagir.
+
+const PARKED: f32 = 480.0
+
+/// Mundo parado aos `t` segundos, sem elite a caminho.
+priv fn late_world(t: f32) -> Vec<f32> {
+    let w = empty_world()
+    w[H_TIME] = t
+    w[H_ELITE_T] = 1.0e6
+    w
+}
+
+/// Fogo no chão que fere, com o centro a `dx` do jogador.
+priv fn fire_at(mut w: [f32], dx: f32, radius: f32) {
+    let x = w[H_PX] + dx
+    let y = w[H_PY]
+    add_fire(mut w, x, y, radius, 60.0, 1.0)
+}
+
+/// `n` andarilhos que não morrem nem andam, colados no jogador, no estado dado.
+priv fn surround(mut w: [f32], mut z: [f32], n: u64, state: f32) {
+    for i in 0..n {
+        let a = i.to_f32() * 2.4
+        let x = w[H_PX] + std.f32.cos(a) * 8.0
+        let y = w[H_PY] + std.f32.sin(a) * 8.0
+        let o = put(mut w, mut z, x, y, KIND_WALKER)
+        z[o + Z_HP] = 1.0e9
+        z[o + Z_STATE] = state
+        z[o + Z_STATE_T] = 1.0e6
+    }
+}
+
+/// Segundos até o jogador morrer, andando para a direita ou parado; 30 se não morre.
+priv fn life_left(mut w: [f32], mut z: [f32], ax: f32) -> f32 {
+    let g = grid()
+    for i in 0..1800u64 {
+        run(mut w, mut z, mut g, Input { ax, ..idle() }, 1)
+        if w[H_OVER] != 0.0 { return (i + 1).to_f32() * STEP }
+    }
+    30.0
+}
+
+test "atravessar o fogo custa pouco e ficar parado nele mata" {
+    let when: [f32; 3] = [90.0, 300.0, 600.0]
+    for i in 0..3u64 {
+        let w = late_world(when[i])
+        let z = zombies()
+        let g = grid()
+        fire_at(mut w, 62.0, 60.0)
+        // 124 de ponta a ponta, a 190 por segundo
+        run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 45)
+        assert w[H_HP] > 92.0
+        // e o campo de 500 ainda deixa a maior parte da vida
+        w = late_world(when[i])
+        fire_at(mut w, 252.0, 250.0)
+        run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 165)
+        assert w[H_HP] > 55.0
+    }
+    let still = late_world(PARKED)
+    fire_at(mut still, 0.0, 60.0)
+    let z = zombies()
+    let took = life_left(mut still, mut z, 0.0)
+    assert took > 5.0 && took < 8.0
+}
+
+test "pocas de fogo sobrepostas ferem como uma so" {
+    let one = late_world(PARKED)
+    let three = late_world(PARKED)
+    let z = zombies()
+    let g = grid()
+    fire_at(mut one, 0.0, 60.0)
+    for i in 0..3u64 { fire_at(mut three, i.to_f32() * 5.0, 60.0) }
+    run(mut one, mut z, mut g, idle(), 120)
+    run(mut three, mut z, mut g, idle(), 120)
+    assert one[H_HP] < 100.0
+    assert one[H_HP] == three[H_HP]
+}
+
+test "sair do fogo esfria, e um pulo para fora nao zera a conta" {
+    let w = late_world(PARKED)
+    let z = zombies()
+    let g = grid()
+    fire_at(mut w, 0.0, 60.0)
+    run(mut w, mut z, mut g, idle(), 120)
+    w[H_NPUD] = 0.0
+    run(mut w, mut z, mut g, idle(), 12)
+    let hp = w[H_HP]
+    fire_at(mut w, 0.0, 60.0)
+    run(mut w, mut z, mut g, idle(), 15)
+    assert w[H_HP] < hp - 2.0
+    // três segundos longe: começa de novo pela folga
+    w[H_NPUD] = 0.0
+    run(mut w, mut z, mut g, idle(), 180)
+    hp = w[H_HP]
+    fire_at(mut w, 0.0, 60.0)
+    run(mut w, mut z, mut g, idle(), 15)
+    assert w[H_HP] == hp
+}
+
+test "quem esta em chamas nao morde em dobro: queima aos poucos, como o chao" {
+    let clean = late_world(200.0)
+    let z = zombies()
+    let g = grid()
+    surround(mut clean, mut z, 1, STATE_NONE)
+    run(mut clean, mut z, mut g, idle(), 18)
+    let hot = late_world(200.0)
+    let y = zombies()
+    surround(mut hot, mut y, 1, STATE_FIRE)
+    run(mut hot, mut y, mut g, idle(), 18)
+    assert hot[H_HP] == clean[H_HP]
+    run(mut clean, mut z, mut g, idle(), 90)
+    run(mut hot, mut y, mut g, idle(), 90)
+    assert hot[H_HP] < clean[H_HP] - 3.0
+}
+
+test "ninguem vai de cheio a morto em menos de 2 s, seja o que for" {
+    for i in 0..3u64 {
+        let w = late_world(900.0)
+        let z = zombies()
+        w[CFG0 + CFG_CONTACT] = 2.0
+        surround(mut w, mut z, 8, if i == 0 { STATE_NONE } else { STATE_FIRE })
+        if i == 2 { fire_at(mut w, 0.0, 60.0) }
+        let took = life_left(mut w, mut z, 0.0)
+        assert took > 1.95 && took < 2.3
+    }
+}
+
+test "uma fila de Inflados estourando no jogador nao soma" {
+    let w = late_world(PARKED)
+    let z = zombies()
+    let g = grid()
+    for i in 0..10u64 {
+        let x = w[H_PX] + 20.0
+        let y = w[H_PY]
+        let o = put(mut w, mut z, x, y, KIND_BLOATED)
+        z[o + Z_HP] = -1.0
+        z[o + Z_FUSE] = 0.01 + i.to_f32() * 0.05
+    }
+    run(mut w, mut z, mut g, idle(), 40)
+    assert w[H_HP] < 95.0
+    assert w[H_HP] >= 100.0 - BLOATED_HURT
+}
+
+test "o Napalm e o barril que disparam sozinhos nao ferem o dono, os da mao sim" {
+    for turn in 0..2u64 {
+        let w = late_world(PARKED)
+        let z = zombies()
+        let g = grid()
+        let held = turn == 1
+        set_item(mut w, ITEM_FLAME, 5)
+        w[H_EVO + ITEM_FLAME] = 1.0
+        if held { w[H_FIRE_ITEM] = ITEM_FLAME.to_f32() }
+        build_grid(w, z, mut g)
+        flame_jet(mut w, mut z, g, 0.0)
+        assert w[H_NPUD] > 0.0
+        w[H_PX] = w[PUD0]
+        w[H_PY] = w[PUD0 + 1]
+        assert in_puddle(w, w[H_PX], w[H_PY], PUDDLE_FIRE) == held
+        let v = late_world(PARKED)
+        set_item(mut v, ITEM_BARREL, 1)
+        v[H_PREP_ITEM] = if held { ITEM_BARREL.to_f32() } else { ITEM_CAN.to_f32() }
+        let x = v[H_PX] + 30.0
+        let y = v[H_PY]
+        plant_barrel(mut v, x, y, 100.0, 100.0, PLAIN_BARREL)
+        light_barrel(mut v, R0, 0.02, 1.0)
+        run(mut v, mut z, mut g, idle(), 10)
+        assert (v[H_HP] < 100.0) == held
+    }
+}
+
+test "um golpe grande protege de outro golpe e do chao, mas nao do contato" {
+    let w = late_world(PARKED)
+    damage_player(mut w, STOMP_HURT, HARM_BOSS)
+    let hp = w[H_HP]
+    assert hp == 100.0 - STOMP_HURT
+    damage_player(mut w, CHARGE_HURT, HARM_BOSS)
+    damage_player(mut w, SPIT_DAMAGE, HARM_SPIT)
+    damage_player(mut w, 1.0, HARM_FIRE)
+    assert w[H_HP] == hp
+    damage_player(mut w, 1.0, HARM_CONTACT)
+    assert w[H_HP] == hp - 1.0
+    // passado o respiro, volta a ferir; golpe pequeno não dá respiro
+    let z = zombies()
+    let g = grid()
+    run(mut w, mut z, mut g, idle(), 40)
+    damage_player(mut w, SPIT_DAMAGE, HARM_SPIT)
+    damage_player(mut w, SPIT_DAMAGE, HARM_SPIT)
+    assert w[H_HP] == hp - 1.0 - SPIT_DAMAGE * 2.0
+}
+
+test "o passo diz de onde veio o dano, e o passo seguinte esquece" {
+    let w = late_world(PARKED)
+    let z = zombies()
+    let g = grid()
+    surround(mut w, mut z, 1, STATE_FIRE)
+    fire_at(mut w, 0.0, 60.0)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_HARM + HARM_CONTACT] > 0.0
+    // o fogo do chão, que vale por dois, é o pior dos dois perigos
+    assert w[H_IN_FIRE] == 1.0
+    assert w[H_HARM + HARM_FIRE] > 0.0
+    assert w[H_HARM + HARM_BURNING] == 0.0
+    w[H_NPUD] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_HARM + HARM_FIRE] == 0.0
+    assert w[H_HARM + HARM_BURNING] > 0.0
+    w[H_NZ] = 0.0
+    let x = w[H_PX]
+    let y = w[H_PY]
+    add_spit(mut w, x, y, 0.0, 0.0)
+    w[H_HP] = 1.0
+    // a reserva está gasta pelo contato
+    w[H_RECENT] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_HARM + HARM_CONTACT] == 0.0
+    assert w[H_HARM + HARM_SPIT] == SPIT_DAMAGE
+    assert w[H_OVER] == OVER_DEAD
+    assert w[H_KILLER] == HARM_SPIT.to_f32()
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_HARM + HARM_SPIT] == 0.0
+}
+
+test "a Piromaniaca continua a salvo do fogo no chao" {
+    let w = late_world(PARKED)
+    let z = zombies()
+    let g = grid()
+    w[CFG0 + CFG_FIREPROOF] = 1.0
+    fire_at(mut w, 0.0, 60.0)
+    run(mut w, mut z, mut g, idle(), 300)
+    assert w[H_HP] == 100.0
+    assert w[H_HEAT] == 0.0
+}

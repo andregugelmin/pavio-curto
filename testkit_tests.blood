@@ -15,10 +15,11 @@ priv fn zombies() -> Vec<f32> { Vec.filled(TEST_CAP * ZS, 0.0) }
 
 priv fn grid() -> Vec<i32> { Vec.filled(NCELL + TEST_CAP, 0) }
 
-/// Um mundo vazio: sem barris e sem horda nascendo, com o jogador no centro do mapa.
+/// Um mundo vazio: sem barris e sem horda nascendo, com o jogador no centro do mapa e os ataques nos botões.
 priv fn empty_world() -> Vec<f32> {
     let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
     init(mut w, 7)
+    by_hand(mut w)
     w[H_NR] = 0.0
     w[H_SPAWN_ON] = 0.0
     // nenhum morto solta kit ou ímã por acaso no meio de um teste
@@ -26,6 +27,12 @@ priv fn empty_world() -> Vec<f32> {
     w[H_MAGNET_T] = 1.0e6
     w[H_DRUM_T] = 1.0e6
     w
+}
+
+/// Os dois ataques da mão nos botões, como nos testes de cada arma.
+priv fn by_hand(mut w: [f32]) {
+    w[CFG0 + CFG_AUTO_FIRE] = 0.0
+    w[CFG0 + CFG_AUTO_PREP] = 0.0
 }
 
 priv fn run(mut w: [f32], mut z: [f32], mut g: [i32], input: Input, steps: u64) {

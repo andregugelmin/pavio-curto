@@ -248,8 +248,10 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let fury_age = cfg(w, CFG_FURY_AGE)
     let turn = w[H_STEPS].to_u64() % 2
     let touching: f32 = 0.0
-    // quanto os que encostam ferem além do normal: em chamas o dobro, elite o triplo
+    // quanto os que encostam ferem além do normal: chefe quatro vezes, elite o triplo
     let extra: f32 = 0.0
+    // quem está em chamas não morde mais forte: queima, pela regra dos perigos de chão
+    let burning: f32 = 0.0
     let power = state_power(w[H_TIME])
     w[H_NELITE] = 0.0
     w[H_NBOSS] = 0.0
@@ -406,7 +408,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         if !hidden && d < body_of(z, o) + 7.0 && (heavy || !is_harmless(state)) && kind != KIND_NEST {
             touching += bite_of(w, state)
             if heavy { extra += 3.0 }
-            if state == STATE_FIRE { extra += 1.0 }
+            if state == STATE_FIRE { burning += 1.0 }
             if z[o + Z_ELITE] != ELITE_NONE { extra += 2.0 }
         }
         let push_x: f32 = 0.0
@@ -451,8 +453,9 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     w[H_NESTS] = nests
     if touching > 0.0 {
         let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * (std.f32.min(touching, CONTACT_CAP) + std.f32.min(extra, CONTACT_CAP)) * dt
-        damage_player(mut w, hurt)
+        damage_player(mut w, hurt, HARM_CONTACT)
     }
+    step_hazards(mut w, burning, dt)
 }
 
 /// O vapor confunde quem não usa a recarga para outra coisa.
@@ -549,7 +552,7 @@ priv fn step_spits(mut w: [f32], dt: f32) {
         let dx = w[o] - w[H_PX]
         let dy = w[o + 1] - w[H_PY]
         let hit = dx * dx + dy * dy < 15.0 * 15.0
-        if hit { damage_player(mut w, SPIT_DAMAGE) }
+        if hit { damage_player(mut w, SPIT_DAMAGE, HARM_SPIT) }
         if hit || w[o + 4] <= 0.0 {
             swap_remove(mut w, H_NSPIT, SPIT0, SPITS, i)
         } else {

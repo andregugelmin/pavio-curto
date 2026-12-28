@@ -229,7 +229,7 @@ test "a arma da mao nao dispara sozinha, e a que veio por carta dispara" {
     assert z[o + Z_STATE] == STATE_SHOCK
 }
 
-test "o elite vem a cada 90 s, com aviso 3 s antes" {
+test "o elite vem no intervalo dele, com aviso 3 s antes" {
     let w = empty_world()
     let z = zombies()
     let g = grid()
@@ -249,7 +249,7 @@ test "o elite vem a cada 90 s, com aviso 3 s antes" {
     assert warned == 1.0
     assert came == 2.0
     assert w[H_NELITE] == 2.0
-    assert w[H_ELITE_T] > 89.0 && w[H_ELITE_T] < 90.0
+    assert w[H_ELITE_T] > ELITE_EVERY - 1.0 && w[H_ELITE_T] < ELITE_EVERY
     assert w[H_ELITE_MOD] == ELITE_NONE
 }
 

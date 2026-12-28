@@ -130,6 +130,8 @@ const DEFAULTS = {
   /// Sem cenário, o chão é só asfalto (retratos).
   scenery: true,
 };
+/// Lado do respiro em volta do jogador, em partes do menor lado da tela.
+const BREATH = 0.34;
 const TAU = Math.PI * 2, TILT_SIN = 0.597, TILT_COS = 0.802, CORPSE_LIFE = 9, AURAS = 3500, HERO = LOOKS.indexOf('hero');
 
 /// Cria o desenhista. `options.art`: o que `loadArt()` devolve. Lança `RenderError` com uma mensagem pronta para
@@ -270,7 +272,7 @@ class Renderer {
     const ctx = { frame, back, clock, calm, cam, view, seen, q, mix };
 
     this.#compose(ctx);
-    for (const b of [r.sprites, r.horde, r.lights, r.auras, r.glyphs, r.low, r.over, r.smoke, r.blaze]) b.upload();
+    for (const b of [r.sprites, r.horde, r.lights, r.auras, r.glyphs, r.alerts, r.low, r.over, r.smoke, r.blaze]) b.upload();
 
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     const use = p => {
@@ -305,6 +307,8 @@ class Renderer {
     if (frame.puddles?.count) {
       const u = use(r.p.puddle);
       gl.uniform1i(u.uFrom, 0); gl.uniform1i(u.uTo, 0);
+      // a beirada de dentro de dezenas de poças vira uma teia que esconde o resto
+      gl.uniform1f(u.uRim, Math.min(1, 6 / frame.puddles.count));
       gl.uniform1f(u.uGrow, 2.2); this.#run('puddles', frame.puddles);
       gl.uniform1f(u.uGrow, 0); this.#run('puddles', frame.puddles);
       // o fogo por cima do óleo que ele queima
@@ -315,8 +319,11 @@ class Renderer {
     shadows(r.sprites, range.dead, range.low); if (frame.zombies?.count) shadows(r.horde); shadows(r.sprites, range.low, range.hero);
     sprites(r.sprites, range.dead, range.low);
     if (frame.zombies?.count) sprites(r.horde);
+    // guarda o que está em volta do jogador antes dos efeitos das armas
+    const { breath } = r, midX = r.scene.w / 2, midY = r.scene.h / 2, hx = midX + (player ? player.x - cam.x : 0) * z * q.scale, hy = midY - (player ? player.y - 14 - cam.y : 0) * z * q.scale;
+    const full = Math.min(1, (r.auras.count + r.over.count * 6 + (frame.effects?.count ?? 0) * 3) / 120) * 0.68;
+    if (player && !player.dead) { gl.activeTexture(gl.TEXTURE0 + 10); gl.bindTexture(gl.TEXTURE_2D, breath.tex); gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, Math.round(hx - breath.w / 2), Math.round(hy - breath.h / 2), breath.w, breath.h); }
     if (r.auras.count) { use(r.p.aura); r.auras.draw(); }
-    if (frame.signs?.count) { use(r.p.sign); this.#run('signs', frame.signs); }
     if (frame.clouds?.count) areas(4, 4, 'clouds');
     { const u = use(r.p.fx); gl.uniform1f(u.uDistort, 0); r.smoke.draw(); }
     if (frame.particles?.count) { gl.uniform1f(use(r.p.particle).uDim, Math.max(0.5, Math.min(1, 40 / ((frame.flashes?.count ?? 0) + 1)))); this.#run('particles', frame.particles); }
@@ -327,6 +334,14 @@ class Renderer {
     if (r.glyphs.count) { use(r.p.glyph); r.glyphs.draw(); }
     // itens do chão, projéteis e postes por cima de tudo: quem precisa deles tem de achar
     shadows(r.sprites, range.hero, range.high); sprites(r.sprites, range.hero, range.high);
+    if (player && !player.dead && full > 0) {
+      const u = use(r.p.breath); gl.uniform1i(u.uTex, 10); gl.uniform1f(u.uGain, full); gl.uniform3f(u.uAt, hx / midX - 1, hy / midY - 1, breath.w / 2 / (z * q.scale));
+      gl.bindVertexArray(r.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    // o que fere o jogador, por cima das armas dele: poças, investida e pisão, cuspe
+    if (frame.puddles?.count) this.#danger(frame, use, into, over);
+    if (frame.signs?.count) { use(r.p.sign); this.#run('signs', frame.signs); }
+    if (r.alerts.count) { use(r.p.glyph); r.alerts.draw(); }
     // o jogador por cima do fogo e dos próprios tiros: é por ele que se joga
     sprites(r.sprites, range.low, range.hero);
 
@@ -350,6 +365,18 @@ class Renderer {
     // nenhuma textura que será alvo pode ficar ligada como fonte no quadro seguinte
     for (let i = 0; i < 3; i++) this.#bind(i, null);
     this.#stats = { sprites: r.horde.count, corpses: range.dead - range.props, lights: r.lights.count, auras: r.auras.count };
+  }
+
+  /// Borda e hachura das poças que ferem ou prendem o jogador.
+  #danger(frame, use, into, over) {
+    const { gl } = this, r = this.#res;
+    into(r.risk, true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.blendEquation(gl.MAX);
+    const u = use(r.p.risk); gl.uniform1i(u.uFrom, 1); gl.uniform1i(u.uTo, 3); gl.uniform1f(u.uGrow, S.RISK_GROW);
+    // a quem o fogo não fere, ele não é perigo
+    gl.uniform2f(u.uKeep, frame.fireproof ? 0 : 1, 1); this.#run('puddles', frame.puddles);
+    gl.blendEquation(gl.FUNC_ADD); into(r.scene, true); over();
+    use(r.p.danger); gl.uniform1i(r.p.danger.u.uTex, 10); this.#bind(10, r.risk.tex);
+    gl.bindVertexArray(r.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); this.#bind(10, null);
   }
 
   /// Solta tudo o que está na placa.
@@ -408,7 +435,7 @@ class Renderer {
 
   #compose({ frame, back, clock, calm, cam, view, seen, q, mix }) {
     const r = this.#res, s = r.sprites, { lights, auras, glyphs } = r, o = this.#o, range = r.range, scene = this.#scene;
-    s.count = lights.count = auras.count = glyphs.count = r.low.count = r.over.count = 0;
+    s.count = lights.count = auras.count = glyphs.count = r.alerts.count = r.low.count = r.over.count = 0;
     const evolved = id => !!frame.evolved?.has(id), grow = Math.min(3, (clock - (this.#puffed ?? clock)) * 60) * q.density; this.#puffed = clock;
     const light = (x, y, radius, [a, b, c], k = 1, cone = 0, angle = 0) => { if (seen(x, y, radius)) lights.add(x, y, radius, cone, a * k, b * k, c * k, angle); };
     const flicker = (seed, much = 0.12) => calm ? 1 : 1 - much * (0.5 + 0.5 * Math.sin(clock * 17 + seed * 7) * Math.sin(clock * 11.3 + seed * 3));
@@ -456,7 +483,7 @@ class Renderer {
         this.#died = 0;
         const step = player.moving ? ((this.#walk % 1 + 1) % 1) * 8 | 0 : 1, weapon = WEAPONS[player.weapon] ? player.weapon : 'missile', kick = Math.max(0, 1 - (clock - (r.kick ?? -9)) * 9) * 5, bob = Math.sin(this.#walk * TAU * 2) * (player.moving ? 1 : 0.2);
         const gx = player.x + Math.cos(a) * (10 - kick), gy = player.y + Math.sin(a) * (10 - kick) * TILT_SIN, gun = () => this.#figure(s, `hand:${weapon}/still`, gx, gy, a, 0, { h: 17.5 * TILT_COS + bob, look: 0 });
-        glyphs.add(player.x, player.y + 1, this.#crowd < 0.3 ? 24 : 17, 6, ...(player.oiled ? [0.95, 0.75, 1.6] : [0.45, 0.85, 1.7]), 0.85, a, 0);
+        r.alerts.add(player.x, player.y + 1, this.#crowd < 0.3 ? 24 : 17, 6, ...(player.oiled ? [0.95, 0.75, 1.6] : [0.45, 0.85, 1.7]), 0.85, a, 0);
         if (Math.sin(a) < -0.25) gun();
         this.#figure(s, `${who}/walk`, player.x, player.y, a, step, { look, hit: player.hurt ? (calm ? 0.15 : 0.16 + 0.16 * Math.sin(clock * 40)) : 0, shadow: 10 });
         if (Math.sin(a) >= -0.25) gun();
@@ -481,7 +508,7 @@ class Renderer {
       if (def.name === 'shell' && evolved('mortar')) glyphs.add(x, y - h, 26, 0, 2, 0.7, 0.2, 0.9, 0, 0);
     });
     each('shards', v => glyphs.add(v.x - v.vx * back, v.y - v.vy * back - 8, 11, 3, 2, 1.5, 0.9, 1, Math.atan2(v.vy, v.vx), 0));
-    each('spits', v => { const x = v.x - v.vx * back, y = v.y - v.vy * back - 10; glyphs.add(x, y, 18, 2, 0.95, 1.5, 0.3, 1, Math.atan2(v.vy, v.vx), 0); light(x, y, 80, [0.5, 0.9, 0.15]); });
+    each('spits', v => { const x = v.x - v.vx * back, y = v.y - v.vy * back - 10; r.alerts.add(x, y, 20, 2, 0.95, 1.5, 0.3, 1, Math.atan2(v.vy, v.vx), 0); light(x, y, 80, [0.5, 0.9, 0.15]); });
     each('bombs', v => { const left = v.time + back; glyphs.add(v.x, v.y, 34, 1, 1.5, 0.95, 0.35, 1, 0, Math.min(1, left / 0.45)); this.#thing(s, 'bomb', v.x, v.y, { h: left * 260, shadow: 7 }); });
     each('targets', v => glyphs.add(v.x, v.y, v.radius, 1, 1.5, 0.95, 0.35, 0.9, 0, Math.min(1, (v.time + back) / 0.8)));
     // a Esquadrilha voa em formação: a simulação só diz onde está o primeiro
@@ -532,8 +559,9 @@ class Renderer {
     // fogo no chão, raios e explosões
     // poças do próprio jogador que se cobrem dividem as labaredas e a luz
     const tamed = this.#list('puddles', frame.puddles).filter(v => v.tame > 0.5 && r.names.puddles[v.kind | 0] === 'fire');
+    const pipes = evolved('can') ? this.#list('puddles', frame.puddles).filter(v => v.radius > 60 && r.names.puddles[v.kind | 0] === 'oil') : [];
     each('puddles', v => {
-      if (r.names.puddles[v.kind | 0] !== 'fire') { if (r.names.puddles[v.kind | 0] === 'ice') { light(v.x, v.y, v.radius * 1.7, [0.3, 0.7, 0.95], 0.8); r.over.add(v.x, v.y, v.radius + 14, v.radius + 14, FIELD.snow, 0, 0, 0, 0.6, 0.95, 1.1, 0.8 * Math.min(1, v.time)); } else if (v.radius > 60 && evolved('can') && r.names.puddles[v.kind | 0] === 'oil') r.low.add(v.x, v.y, v.radius * 1.12 + 8, v.radius * 1.12 + 8, FIELD.spread, 0, 0, v.x % 1, 0.62, 0.5, 1.3, Math.min(1, v.time)); return; }
+      if (r.names.puddles[v.kind | 0] !== 'fire') { if (r.names.puddles[v.kind | 0] === 'ice') { light(v.x, v.y, v.radius * 1.7, [0.3, 0.7, 0.95], 0.8); r.over.add(v.x, v.y, v.radius + 14, v.radius + 14, FIELD.snow, 0, 0, 0, 0.6, 0.95, 1.1, 0.8 * Math.min(1, v.time)); } else if (pipes.length && v.radius > 60 && r.names.puddles[v.kind | 0] === 'oil') r.low.add(v.x, v.y, v.radius * 1.12 + 8, v.radius * 1.12 + 8, FIELD.spread, 0, 0, v.x % 1, 0.62, 0.5, 1.3, Math.min(1, v.time) / (1 + 0.9 * pipes.reduce((n, o) => n + (Math.hypot(o.x - v.x, o.y - v.y) < v.radius * 1.3), -1))); return; }
       const k = Math.min(1, v.time * 1.5), tame = v.tame > 0.5, over = tame ? tamed.reduce((n, o) => n + (Math.hypot(o.x - v.x, o.y - v.y) < v.radius), -1) : 0; light(v.x, v.y, v.radius * 2.6, [1.9, 0.82, 0.24], k * flicker(v.x) * (tame ? 0.4 / (1 + over * 0.6) : 1));
       // labaredas altas espalhadas pela poça; as do próprio jogador são mais baixas, mais raras e não passam na frente dele
       const n = Math.min(tame ? tamed.length > 12 ? 1 : 2 : 9, 2 + v.radius / 16 | 0) * (q.density > 0.5 ? 1 : 0.5); for (let i = 0; i < n && auras.count < AURAS; i++) { const a = i * 2.4 + v.x, d = v.radius * 0.78 * Math.sqrt((i + 0.4) / n); const fx = v.x + Math.cos(a) * d, fy = v.y + Math.sin(a) * d * 0.9; if (tame && Math.abs(fx - player.x) < 34 && fy > player.y - 14 && fy < player.y + 62) continue; auras.add(fx, fy, k * (tame ? 0.42 : 0.7) * (1 + 0.7 * ((i * 0.37 + v.y) % 1)), 2, (i * 0.31 + v.x * 0.01) % 1); }
@@ -627,10 +655,11 @@ class Renderer {
   #frameTargets(force) {
     const { gl, canvas } = this, r = this.#res, q = QUALITY[this.#o.quality], w = Math.round(canvas.width * q.scale), h = Math.round(canvas.height * q.scale);
     if (!force && r.scene?.w === w && r.scene.h === h) return;
-    for (const t of [r.scene, r.light, r.waves, ...r.bloom]) drop(gl, t);
+    for (const t of [r.scene, r.light, r.waves, r.risk, r.breath, ...r.bloom]) drop(gl, t);
     const wide = q.hdr && r.float ? gl.RGBA16F : gl.RGBA8;
     r.scene = target(gl, wide, w, h); r.light = target(gl, r.float ? gl.RGBA16F : gl.RGBA8, w / q.light, h / q.light);
     r.waves = q.waves && r.float ? target(gl, gl.RGBA16F, w / 4, h / 4) : null; r.bloom = [];
+    r.risk = target(gl, gl.RGBA8, w / 2, h / 2); r.breath = target(gl, wide, Math.min(w, h) * BREATH, Math.min(w, h) * BREATH);
     const thin = r.float ? gl.R11F_G11F_B10F : gl.RGBA8;
     for (let i = 1; i <= q.bloom && Math.min(w, h) >> i > 3; i++) r.bloom.push(target(gl, r.packed ? thin : wide, w >> i, h >> i));
   }
@@ -661,7 +690,7 @@ class Renderer {
     r.p = {
       detail: program(gl, S.FULL_VS, S.DETAIL_FS), ground: program(gl, S.GROUND_VS, S.GROUND_FS), stamp: program(gl, S.DECAL_VS, S.DECAL_FS), dry: program(gl, S.FULL_VS, S.DRY_FS), puddle: program(gl, S.PUDDLE_VS, S.PUDDLE_FS), area: program(gl, S.PUDDLE_VS, S.AREA_FS),
       sprite: program(gl, S.SPRITE_VS, S.SPRITE_FS), shadow: program(gl, S.SHADOW_VS, S.SHADOW_FS), aura: program(gl, S.AURA_VS, S.AURA_FS), fx: program(gl, S.FX_VS, S.FX_FS), glyph: program(gl, S.GLYPH_VS, S.GLYPH_FS), field: program(gl, fieldVS(S.HEAD, S.CAMERA, S.LIT), fieldFS(S.HEAD)), light: program(gl, S.LIGHT_VS, S.LIGHT_FS),
-      particle: program(gl, S.PARTICLE_VS, S.PARTICLE_FS), flash: program(gl, S.FLASH_VS, S.FLASH_FS), sign: program(gl, S.SIGN_VS, S.SIGN_FS), bolt: program(gl, S.BOLT_VS, S.BOLT_FS),
+      particle: program(gl, S.PARTICLE_VS, S.PARTICLE_FS), flash: program(gl, S.FLASH_VS, S.FLASH_FS), sign: program(gl, S.SIGN_VS, S.SIGN_FS), bolt: program(gl, S.BOLT_VS, S.BOLT_FS), risk: program(gl, S.PUDDLE_VS, S.RISK_FS), danger: program(gl, S.FULL_VS, S.DANGER_FS), breath: program(gl, S.BREATH_VS, S.BREATH_FS),
       down: program(gl, S.FULL_VS, S.DOWN_FS), up: program(gl, S.FULL_VS, S.UP_FS), finish: program(gl, S.FULL_VS, S.FINISH_FS),
     };
     for (const p of Object.values(r.p)) finish(gl, p);
@@ -689,7 +718,7 @@ class Renderer {
     r.decal = target(gl, gl.RG8, o.world.w * k, o.world.h * k);
     gl.bindFramebuffer(gl.FRAMEBUFFER, r.decal.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-    r.horde = new Batch(gl, [4, 4, 4], 4096); r.sprites = new Batch(gl, [4, 4, 4], 6000); r.lights = new Batch(gl, [4, 4], 1500); r.auras = new Batch(gl, [4, 1], AURAS); r.glyphs = new Batch(gl, [4, 4, 2], 1600); r.low = new Batch(gl, [4, 4, 4], 256); r.over = new Batch(gl, [4, 4, 4], 1000);
+    r.horde = new Batch(gl, [4, 4, 4], 4096); r.sprites = new Batch(gl, [4, 4, 4], 6000); r.lights = new Batch(gl, [4, 4], 1500); r.auras = new Batch(gl, [4, 1], AURAS); r.glyphs = new Batch(gl, [4, 4, 2], 1600); r.alerts = new Batch(gl, [4, 4, 2], 300); r.low = new Batch(gl, [4, 4, 4], 256); r.over = new Batch(gl, [4, 4, 4], 1000);
     this.#sparks();
     this.#constants();
   }
@@ -705,7 +734,7 @@ class Renderer {
     for (const { id, u } of Object.values(p)) { gl.useProgram(id); for (const n in units) if (u[n]) gl.uniform1i(u[n], units[n]); }
     const set = (q, fn) => { gl.useProgram(q.id); fn(q.u); }, world = u => gl.uniform2f(u.uWorld, o.world.w, o.world.h);
     set(p.ground, world); set(p.stamp, u => { world(u); gl.uniform1iv(u.uKindMap, particles); }); set(p.particle, u => gl.uniform1iv(u.uKindMap, particles));
-    for (const q of [p.puddle, p.area]) set(q, u => gl.uniform1iv(u.uKindMap, puddles));
+    for (const q of [p.puddle, p.area, p.risk]) set(q, u => gl.uniform1iv(u.uKindMap, puddles));
     set(p.puddle, u => gl.uniform3fv(u.uLine, byte(this.#colorblind ? '#d8d8e8' : '#8a73d8')));
     set(p.bolt, u => gl.uniform1f(u.uLife, o.boltLife)); set(p.flash, u => { gl.uniform1f(u.uLife, o.flashLife); gl.uniform1f(u.uCone, o.flameAngle); });
     const looks = LOOKS.map(n => ({ ...LOOK_STYLE[n], ...(this.#colorblind && COLORBLIND[n]) }));

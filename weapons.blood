@@ -8,6 +8,15 @@ const MISSILE_LIFE: f32 = 1.6
 // a que distância do jogador o tiro nasce
 const MUZZLE: f32 = 16.0
 const THROW_TIME: f32 = 0.55
+// o segundo ataque automático: a que distância cai, em quantas direções divide o sorteio, e o mínimo do barril e da carga
+const SCATTER_MIN: f32 = 60.0
+const SCATTER_MAX: f32 = 440.0
+const SCATTER_WAYS: u64 = 12
+const SCATTER_BLAST: f32 = 120.0
+// quanto o jato automático segue aberto depois que o último alvo saiu da frente, para não piscar
+const JET_HOLD: f32 = 0.3
+// meia abertura, em radianos, em que o Rifle Tesla automático procura alvo
+const TESLA_LOOK: f32 = 0.1
 const MORTAR_TIME: f32 = 0.5
 // tipo do barril
 const PLAIN_BARREL: f32 = 0.0
@@ -334,19 +343,21 @@ priv fn step_barrels(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let fuse = w[o + 2]
         if fuse > 0.0 && fuse - dt <= 0.0 {
             let charge = w[o + 6] == CHARGE
+            let planted = w[o + 7] == 1.0
+            // barril que saiu sozinho cai sem o jogador escolher onde: não o fere
+            let tame = charge || (planted && !aims_preparer(w, ITEM_BARREL))
             let b = Blast {
                 x: w[o]
                 y: w[o + 1]
                 radius: w[o + 4] * scale
                 damage: w[o + 5] * state_power(w[H_TIME])
-                hurt: if charge { 0.0 } else { BARREL_HURT }
+                hurt: if tame { 0.0 } else { BARREL_HURT }
                 origin: w[o + 3]
                 wild: true
                 event: if charge { EV_CHARGE_BLAST } else { EV_BARREL_BLAST }
                 elem: ELEM_BLAST
             }
             let lit_by = w[o + 3]
-            let planted = w[o + 7] == 1.0
             swap_remove(mut w, H_NR, R0, RS, i)
             if planted { note_reaction(mut w, lit_by, BARREL_REACTIONS) }
             explode(mut w, mut z, g, b)
@@ -384,6 +395,63 @@ priv fn throw_item(mut w: [f32], id: u64, tx: f32, ty: f32, time: f32) {
     let y = w[H_PY]
     launch(mut w, id, x, y, tx, ty, time, 0.0, 0.0)
     emit(mut w, EV_THROW, x, y, id.to_f32(), 0.0)
+}
+
+/// O jogador escolhe onde este preparador cai? Só com ele na mão e no botão.
+priv fn aims_preparer(w: [f32], id: u64) -> bool { in_hand(w, id) && cfg(w, CFG_AUTO_PREP) == 0.0 }
+
+/// Onde cai o segundo ataque automático: sorteia uma direção entre as que têm alguém ao alcance, todas com a mesma
+/// chance, e uma distância; cai no zumbi dela mais perto dessa distância. Assim ele não vai sempre para o lado mais cheio nem se perde no vazio.
+priv fn scattered_target(mut w: [f32], z: [f32], id: u64) -> Option<Point> {
+    let min = if id == ITEM_BARREL || id == ITEM_CHARGE { SCATTER_BLAST } else { SCATTER_MIN }
+    let count: [u64; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let nz = w[H_NZ].to_u64()
+    for i in 0..nz {
+        let way = way_of(w, z, i * ZS, min)
+        if way < SCATTER_WAYS { count[way] += 1 }
+    }
+    let open: u64 = 0
+    for k in 0..SCATTER_WAYS { if count[k] > 0 { open += 1 } }
+    if open == 0 { return .None }
+    let turn = std.num.min((rnd(mut w) * open.to_f32()).to_u64(), open - 1)
+    let way: u64 = 0
+    for k in 0..SCATTER_WAYS {
+        if count[k] > 0 {
+            if turn == 0 {
+                way = k
+                break
+            }
+            turn -= 1
+        }
+    }
+    // sorteia a distância também, senão quase todos cairiam na borda, onde há mais lugar para zumbis
+    let far = min + rnd(mut w) * (SCATTER_MAX - min)
+    let best: f32 = 1.0e12
+    let at = Point { x: 0.0, y: 0.0 }
+    for i in 0..nz {
+        let o = i * ZS
+        if way_of(w, z, o, min) == way {
+            let dx = z[o] - w[H_PX]
+            let dy = z[o + 1] - w[H_PY]
+            let gap = std.f32.abs(std.f32.sqrt(dx * dx + dy * dy) - far)
+            if gap < best {
+                best = gap
+                at = Point { x: z[o], y: z[o + 1] }
+            }
+        }
+    }
+    .Some(at)
+}
+
+/// Em que direção do sorteio está o zumbi em `o`; SCATTER_WAYS se está fora da faixa, morto ou sob o chão.
+priv fn way_of(w: [f32], z: [f32], o: u64, min: f32) -> u64 {
+    let dx = z[o] - w[H_PX]
+    let dy = z[o + 1] - w[H_PY]
+    let d2 = dx * dx + dy * dy
+    if d2 < min * min || d2 > SCATTER_MAX * SCATTER_MAX || z[o + Z_HP] <= 0.0 { return SCATTER_WAYS }
+    if z[o + Z_KIND] == KIND_DIGGER && z[o + Z_AUX] != DIG_OUT { return SCATTER_WAYS }
+    let turn = std.f32.atan2(dy, dx) / std.f32.TAU + 0.5
+    std.num.min((turn * SCATTER_WAYS.to_f32()).to_u64(), SCATTER_WAYS - 1)
 }
 
 /// Arremesso de um preparador. Barris e cargas saem aos pares do nível 3 em diante, e três no nível 5,
@@ -511,7 +579,7 @@ priv fn land(mut w: [f32], mut z: [f32], g: [i32], id: u64, x: f32, y: f32, orig
         let lasts = c * tape_scale(w)
         add_puddle(mut w, x, y, a, lasts, PUDDLE_CAN)
         // só o óleo que o próprio jogador mirou o atrasa
-        if w[H_NPUD].to_u64() > n && !in_hand(w, ITEM_CAN) { w[PUD0 + n * PUDS + 6] = 1.0 }
+        if w[H_NPUD].to_u64() > n && !aims_preparer(w, ITEM_CAN) { w[PUD0 + n * PUDS + 6] = 1.0 }
         emit(mut w, EV_POOL, x, y, a, lasts)
     }
 }
@@ -828,6 +896,10 @@ priv fn step_beams(mut w: [f32], mut z: [f32], g: [i32], fire: bool, dt: f32) {
     w[H_FLAME_T] -= dt
     w[H_FLAME_ON] = 0.0
     let id = w[H_FIRE_ITEM].to_u64()
+    if cfg(w, CFG_AUTO_FIRE) != 0.0 {
+        step_auto_beams(mut w, mut z, g, id, dt)
+        return
+    }
     if !fire {
         if id == ITEM_FLAME { w[H_FLAME_T] = 0.0 }
         return
@@ -843,6 +915,73 @@ priv fn step_beams(mut w: [f32], mut z: [f32], g: [i32], fire: bool, dt: f32) {
         w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * recharge(w, ITEM_TESLA)
         tesla_ray(mut w, mut z, g, aim)
     }
+}
+
+/// O mesmo sem botão: jato e raio só saem com alvo na frente. Sempre abertos, cansariam a tela sem ferir ninguém.
+priv fn step_auto_beams(mut w: [f32], mut z: [f32], g: [i32], id: u64, dt: f32) {
+    let aim = w[H_AIM]
+    if id == ITEM_FLAME {
+        w[H_JET_T] = std.f32.max(w[H_JET_T] - dt, 0.0)
+        if jet_finds(w, z, g, aim) { w[H_JET_T] = JET_HOLD }
+        if w[H_JET_T] <= 0.0 { return }
+        w[H_FLAME_ON] = 1.0
+        if w[H_FIRE_CD] <= 0.0 {
+            w[H_FIRE_CD] = stat(w, ITEM_FLAME, 2) * recharge(w, ITEM_FLAME)
+            flame_jet(mut w, mut z, g, aim)
+        }
+    } else if id == ITEM_TESLA && w[H_FIRE_CD] <= 0.0 && someone_ahead(w, z, g, aim, TESLA_RANGE * reach_scale(w), TESLA_LOOK) {
+        w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * recharge(w, ITEM_TESLA)
+        tesla_ray(mut w, mut z, g, aim)
+    }
+}
+
+/// O jato pegaria alguém, ou um barril apagado? Conta também os jatos curtos dos níveis 3 e 5.
+priv fn jet_finds(w: [f32], z: [f32], g: [i32], aim: f32) -> bool {
+    let reach = stat(w, ITEM_FLAME, 0) * reach_scale(w)
+    if someone_ahead(w, z, g, aim, reach, FLAME_ANGLE) { return true }
+    let n = tier(w, ITEM_FLAME)
+    let near = reach * SIDE_JET
+    if n >= 2 && someone_ahead(w, z, g, aim + std.f32.PI, near, FLAME_ANGLE) { return true }
+    if n >= 3 && someone_ahead(w, z, g, aim + std.f32.PI * 0.5, near, FLAME_ANGLE) { return true }
+    if n >= 3 && someone_ahead(w, z, g, aim - std.f32.PI * 0.5, near, FLAME_ANGLE) { return true }
+    let ax = std.f32.cos(aim)
+    let ay = std.f32.sin(aim)
+    let edge = std.f32.cos(FLAME_ANGLE)
+    for i in 0..w[H_NR].to_u64() {
+        let o = R0 + i * RS
+        let dx = w[o] - w[H_PX]
+        let dy = w[o + 1] - w[H_PY]
+        let d = std.f32.sqrt(dx * dx + dy * dy)
+        if w[o + 2] == 0.0 && d < reach + 10.0 && dx * ax + dy * ay > d * edge { return true }
+    }
+    false
+}
+
+/// Há um zumbi vivo a até `reach` do jogador, com o corpo dentro do cone de meia abertura `angle` em volta de `aim`?
+priv fn someone_ahead(w: [f32], z: [f32], g: [i32], aim: f32, reach: f32, angle: f32) -> bool {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let ax = std.f32.cos(aim)
+    let ay = std.f32.sin(aim)
+    let spread = std.f32.sin(angle) / std.f32.cos(angle)
+    let c = cells_around(px, py, reach + std.f32.max(w[H_REACH], 18.0))
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - px
+                let dy = z[o + 1] - py
+                let along = dx * ax + dy * ay
+                let side = std.f32.abs(dy * ax - dx * ay)
+                let body = body_of(z, o)
+                if z[o + Z_HP] > 0.0 && along > -body && along < reach + body && side < std.f32.max(along, 0.0) * spread + body { return true }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    false
 }
 
 /// Um jato: fere de leve e põe fogo em todos no cone. Segundos seguidos de jato são um disparo só,
@@ -922,7 +1061,10 @@ priv fn napalm(mut w: [f32], px: f32, py: f32, aim: f32, reach: f32, origin: f32
     w[H_NAPALM_T] = w[H_TIME] + NAPALM_EVERY
     let a = aim + (rnd(mut w) - 0.5) * 2.0 * FLAME_ANGLE
     let d = reach * (0.5 + rnd(mut w) * 0.5)
+    let n = w[H_NPUD].to_u64()
     add_fire(mut w, px + std.f32.cos(a) * d, py + std.f32.sin(a) * d, NAPALM_RADIUS, NAPALM_TIME, origin)
+    // só queima o jogador o fogo que ele mesmo mirou
+    if w[H_NPUD].to_u64() > n && !in_hand(w, ITEM_FLAME) { w[PUD0 + n * PUDS + 6] = 1.0 }
 }
 
 const RAY_STEP: f32 = 12.0

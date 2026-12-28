@@ -77,6 +77,7 @@ export class SimFrames {
     Object.assign(frame, {
       time, steps, alpha, calm, dt: 0, // o chão é marcado a cada passo, por `stamp`
       furyAge: sim.info.furyAge,
+      fireproof: !!sim.config?.bonus?.groundFireImmune,
       camera: { x, y, zoom, shake },
       player: { x, y, angle: w[H.aim], hurt: w[H.hurt] > 0, oiled: w[H.inOil] > 0, dead,
         character: sim.config?.character, weapon: ITEM_IDS[sim.fireItem], moving: Math.hypot(w[H.pvx], w[H.pvy]) > 12 },

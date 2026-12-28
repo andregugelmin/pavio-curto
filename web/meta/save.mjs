@@ -21,10 +21,11 @@ export const MIGRATIONS = {};
 /// `muted`: sem som. `calm`: menos piscadas e sem tremor; começa ligado para quem pede menos movimento ao sistema.
 /// `quality`: quanto o desenho faz, 'alta', 'media' ou 'baixa'. `autoQuality`: pode baixar sozinha quando a placa não dá conta (quality.mjs).
 /// `colorblind`: cores que não dependem de separar verde de vermelho. `autoPause`: pausa ao sair da janela.
+/// `auto`: os dois ataques saem sozinhos e só a isca tem botão; desligado, cada um tem o seu.
 export const newPrefs = () => ({
   master: 0.8, sfx: 1, bed: 1, music: 0.7, panel: 1, shake: 0.5, muted: false, tips: true,
   calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-  colorblind: false, fps: true, quality: 'alta', autoQuality: true, autoPause: true, learned: [], keys: defaultKeys(),
+  colorblind: false, fps: true, quality: 'alta', autoQuality: true, autoPause: true, auto: true, learned: [], keys: defaultKeys(),
 });
 const RANGES = { panel: [0.8, 1.5] };
 const CHOICES = { quality: ['alta', 'media', 'baixa'] };

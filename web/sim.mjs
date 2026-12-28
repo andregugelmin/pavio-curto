@@ -13,6 +13,7 @@ export const H = {
   pvx: 54, pvy: 55, droneX: 58, droneY: 59, prepMax: 63, inOil: 64, hurt: 65, xpDropped: 66, recycled: 68, items: 200,
   nev: 83, surgeT: 84, ncloud: 85, nfrag: 86, nelite: 87, eliteT: 88, eliteMod: 89, flameOn: 94, inFire: 95, layout: 96,
   won: 162, endless: 163, nboss: 164, bossDead: 165, bossCalls: 168, plates: 175, nests: 180, inGoo: 185, fireItem: 188, prepItem: 189, narm: 190, nloot: 197, evolved: 264,
+  harm: 70, heat: 76, shieldT: 77, recentHarm: 78, killer: 79,
 };
 
 /// Campos do zumbi em `z` (layout.blood, Z_*).
@@ -26,6 +27,9 @@ export const ELITES = [null, 'Veloz', 'Regenerador', 'Explosivo', 'Isolante', 'E
 export const PUDDLE = { oil: 0, trail: 1, fire: 2, ice: 3, goo: 4 };
 /// Campos de `sim.sections.arms`, os engenhos do arsenal novo. `part`: 0 a peça, 1 o projétil dela.
 export const ARM = { x: 0, y: 1, vx: 2, vy: 3, life: 4, item: 5, angle: 6, radius: 7, origin: 8, aux: 9, part: 10 };
+/// De onde veio o dano no jogador, na ordem de HARM_* (hazards.blood): contato, fogo no chão, zumbi em chamas encostado,
+/// cuspe, explosão (Inflado, elite Explosivo, barril), golpe de chefe.
+export const HARMS = ['contact', 'groundFire', 'burning', 'spit', 'explosion', 'boss'];
 export const PICK = { kit: 0, magnet: 1, drum: 2, chest: 3 };
 
 export const KIND = { walker: 0, runner: 1, bloated: 2, spitter: 3, fat: 4, howler: 5, armored: 6, cleaner: 7, digger: 8,
@@ -151,7 +155,7 @@ export const EVOLUTIONS = {
   39: { name: 'Prisma', passive: 42, about: 'O feixe acende encharcados e estilhaça congelados' },
 };
 // posições da configuração a partir de zb_config_base (run.blood, CFG_*)
-const CFG = { items: 24, pool: 88 };
+const CFG = { items: 24, pool: 88, autoFire: 19, autoPrep: 20 };
 const CFG_BONUS = { hpMax: 0, blastRadius: 1, cooldown: 2, pickupRadius: 3, rerolls: 4, fireDuration: 10, groundFireImmune: 11, shockJumps: 12, shatterRadius: 13 };
 const CFG_RULES = { zombieSpeed: 5, kitChance: 6, furyAge: 7, contactDamage: 8, spawnRate: 9, elitesPerWave: 14, cleanerAt: 15, bossHp: 16, colossusChain: 17, hordeHp: 18 };
 
@@ -202,8 +206,10 @@ export class Sim {
     this.events = { count: H.nev, base: at(k + 8), stride: at(k + 9), totals: at(k + 10) };
   }
 
-  #configure({ items = {}, pool, bonus = {}, rules = {} }) {
+  #configure({ items = {}, pool, bonus = {}, rules = {}, auto = true, autoFire = auto, autoPrep = auto }) {
     const c = this.w.subarray(this.e.zb_config_base());
+    c[CFG.autoFire] = autoFire ? 1 : 0;
+    c[CFG.autoPrep] = autoPrep ? 1 : 0;
     const put = (map, from) => {
       for (const [key, i] of Object.entries(map)) if (Number.isFinite(from[key]) || typeof from[key] === 'boolean') c[i] = Number(from[key]);
     };
@@ -244,6 +250,15 @@ export class Sim {
     return out;
   }
 
+  /// O que feriu o jogador no último passo, da pior fonte para a menor: [{ source, damage }], com `source` de HARMS.
+  /// Leia depois de cada `step`, como os eventos.
+  harm() {
+    return HARMS.map((source, i) => ({ source, damage: this.w[H.harm + i] })).filter(h => h.damage > 0).sort((a, b) => b.damage - a.damage);
+  }
+
+  /// O que deu o golpe final (de HARMS), ou null com o jogador vivo ou vencedor.
+  get killer() { return this.w[H.over] === OVER.dead ? HARMS[this.w[H.killer]] : null; }
+
   /// O resultado da partida, no formato que `menus.finish` espera.
   result() {
     const { w } = this;
@@ -277,6 +292,16 @@ export class Sim {
     this.zp = zp; this.gp = gp; this.cap = cap;
     this.#views();
   }
+
+  /// O detonador da mão sai sozinho para onde se mira, e o preparador sozinho para um lado ao acaso com zumbis.
+  /// Com cada um ligado, `fire` ou `prep` de `step` é ignorado. Vale já no próximo passo.
+  get autoFire() { return this.w[this.e.zb_config_base() + CFG.autoFire] !== 0; }
+  set autoFire(on) { this.w[this.e.zb_config_base() + CFG.autoFire] = on ? 1 : 0; }
+  get autoPrep() { return this.w[this.e.zb_config_base() + CFG.autoPrep] !== 0; }
+  set autoPrep(on) { this.w[this.e.zb_config_base() + CFG.autoPrep] = on ? 1 : 0; }
+  /// Os dois juntos: `config.auto` da partida.
+  get auto() { return this.autoFire && this.autoPrep; }
+  set auto(on) { this.autoFire = this.autoPrep = on; }
 
   /// Um passo de 1/60 s. A mira é em coordenadas do mapa.
   step({ ax = 0, ay = 0, mx = 0, my = 0, fire = false, prep = false, bait = false }) {

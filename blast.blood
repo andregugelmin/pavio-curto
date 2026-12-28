@@ -105,7 +105,7 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
     let pdx = w[H_PX] - b.x
     let pdy = w[H_PY] - b.y
     let pd = std.f32.sqrt(pdx * pdx + pdy * pdy)
-    if pd < b.radius && b.hurt > 0.0 { damage_player(mut w, b.hurt * (1.0 - pd / b.radius)) }
+    if pd < b.radius && b.hurt > 0.0 { damage_player(mut w, b.hurt * (1.0 - pd / b.radius), HARM_BLAST) }
     burst(mut w, b.x, b.y, (b.radius * 0.35).to_u64(), b.radius * 2.6, 0.55, 1.0, 0.0, 0.0)
     burst(mut w, b.x, b.y, (b.radius * 0.1).to_u64(), b.radius * 0.9, 1.3, 2.0, 0.0, 0.0)
     burst(mut w, b.x, b.y, (b.radius * 0.15).to_u64(), b.radius * 4.5, 0.4, 3.0, 0.0, 0.0)

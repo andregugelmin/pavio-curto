@@ -22,7 +22,7 @@ node web/server.mjs
 
 Depois abra `http://localhost:5173`.
 
-Controles: WASD para andar, mouse para mirar, botão esquerdo dispara, botão direito arremessa o preparador, espaço solta a isca, Esc pausa, F3 abre o medidor de desempenho.
+Controles: WASD para andar, mouse para mirar, espaço solta a isca, Esc pausa, F3 abre o medidor de desempenho. Os dois ataques do personagem saem sozinhos: o principal vai para onde você mira, o segundo cai na horda, numa direção sorteada. Em Opções, Partida, dá para desligar o ataque automático; aí o botão esquerdo dispara o principal e o direito arremessa o segundo.
 
 ## Desenvolver
 

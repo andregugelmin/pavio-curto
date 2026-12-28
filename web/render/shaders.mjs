@@ -179,7 +179,7 @@ void main() {
 }`;
 export const PUDDLE_FS = `${HEAD}${DETAIL}${LIT}
 in vec2 vP; flat in vec3 vC; flat in float vR, vTame; out vec4 o;
-uniform float uZoom, uTime, uGrow; uniform vec2 uScale, uCam; uniform vec3 uLine;
+uniform float uZoom, uTime, uGrow, uRim; uniform vec2 uScale, uCam; uniform vec3 uLine;
 void main() {
   vec2 q = vP - vC.xy; float a = atan(q.y, q.x), s = vC.x + vC.y;
   float d = length(q) - vR * (1.0 + 0.03 * sin(a * 5.0 + s) + 0.02 * sin(a * 9.0 - s));
@@ -197,7 +197,7 @@ void main() {
     c = vec3(0.012, 0.011, 0.022) + light * (vec3(0.05, 0.045, 0.085) + rainbow * vec3(0.17, 0.11, 0.24) * film);
     vec2 g = vec2(texture(uDetail, vP / vec2(150.0, 75.0) + uTime * 0.012).r, texture(uDetail, vP / vec2(170.0, 80.0) - uTime * 0.01).a);
     float glint = smoothstep(0.115, 0.0, abs(g.x - g.y)) * smoothstep(0.55, 0.75, g.x) * 2.0; c += light * vec3(0.7, 0.62, 0.95) * glint * 0.2;
-    c += uLine * 0.34 * smoothstep(-6.0, 0.0, d);
+    c += uLine * 0.34 * uRim * smoothstep(-6.0, 0.0, d);
   }
   o = vec4(c, 1.0) * cov;
 }`;
@@ -220,8 +220,8 @@ void main() {
     vec3 c = mix(vec3(0.1, 0.015, 0.0), vec3(1.0, 0.2, 0.02), smoothstep(0.34, 0.5, heat));
     c = mix(c, vec3(1.9, 0.75, 0.12), smoothstep(0.48, 0.62, heat)); c = mix(c, vec3(2.6, 1.7, 0.6), smoothstep(0.62, 0.78, heat));
     o = vec4(c, 0.75) * edge * (0.35 + 0.65 * smoothstep(0.3, 0.5, heat));
-    // só o fogo que fere o jogador tem contorno; o dele mesmo é mais apagado, porque vários se somam em volta dele
-    if (vTame > 0.5) o *= 0.3; else o += vec4(2.0, 0.5, 0.25, 1.0) * clamp(0.5 - (abs(d + 3.0) - 1.4) * uZoom, 0.0, 1.0) * 0.8;
+    // o dele mesmo é apagado, com tracinhos do azul do anel do jogador; o que fere ganha borda e hachura em DANGER_FS
+    if (vTame > 0.5) o = o * 0.3 + vec4(0.3, 0.62, 1.3, 0.6) * clamp(0.5 - (abs(d + 3.0) - 1.0) * uZoom, 0.0, 1.0) * step(0.2, sin(a * vR * 0.16)) * 0.5;
   } else if (kind == 2) {
     float cov = clamp(0.5 - (d + (texture(uDetail, vP / 60.0).b) * 5.0) * uZoom * 0.5, 0.0, 1.0);
     vec4 k = texture(uDetail, vP / 330.0 + 0.2); float crack = k.b + 0.5 * texture(uDetail, vP / 150.0).b;
@@ -238,6 +238,47 @@ void main() {
     o = vec4(vec3(0.66, 0.74, 0.8) * (0.35 + 0.7 * light), 1.0) * m;
   }
 }`;
+
+// ---- o que fere o jogador ----
+// Primeiro, num alvo pequeno, a que distância da borda está cada ponto: R fogo que fere, G gosma. Vale o maior, então poças
+// encostadas viram uma mancha só. Depois, por cima dos efeitos, a mancha ganha hachura e borda, como a investida e o pisão.
+const RISK_REACH = 16.0;
+export const RISK_GROW = 14;
+export const RISK_FS = `${HEAD}
+in vec2 vP; flat in vec3 vC; flat in float vR, vTame; out vec4 o; uniform float uGrow; uniform vec2 uKeep; // o que mostrar: fogo, gosma
+void main() {
+  if (vTame > 0.5) discard;
+  vec2 q = vP - vC.xy; float a = atan(q.y, q.x), s = vC.x + vC.y;
+  float d = length(q) - (vR - uGrow) * (1.0 + 0.03 * sin(a * 5.0 + s) + 0.02 * sin(a * 11.0 - s)), v = clamp(0.5 - d / ${(RISK_REACH * 2).toFixed(1)}, 0.0, 1.0);
+  o = vec4(vC.z == 1.0 ? v * uKeep.x : 0.0, vC.z == 3.0 ? v * uKeep.y : 0.0, 0.0, 1.0);
+}`;
+export const DANGER_FS = `${HEAD}
+in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec2 uCam, uScale; uniform float uZoom, uTime, uCalm;
+vec4 c = vec4(0.0);
+void ink(float d, vec3 k, float a) { a *= clamp(0.5 - d * uZoom, 0.0, 1.0); c = c * (1.0 - a) + vec4(k * a, a); }
+const vec3 RED = vec3(0.95, 0.08, 0.12), WHITE = vec3(1.0, 0.96, 0.92), DARK = vec3(0.04, 0.02, 0.02);
+void main() {
+  vec2 far = texture(uTex, vUv).rg, p = uCam + (vUv * 2.0 - 1.0) / uScale;
+  if (far.r + far.g < 0.01) discard;
+  if (far.g > 0.0) {
+    float d = (0.5 - far.g) * ${(RISK_REACH * 2).toFixed(1)}; vec2 g = fract(p / 17.0 + vec2(0.0, 0.5 * floor(p.x / 17.0))) - 0.5;
+    ink(max(d + 5.0, length(g) * 17.0 - 3.2), vec3(0.1, 0.16, 0.02), 0.6);
+    ink(abs(d + 2.0) - 3.6, DARK, 0.75); ink(abs(d + 2.0) - 1.7, vec3(0.72, 0.95, 0.2), 0.95);
+  }
+  if (far.r > 0.0) {
+    float d = (0.5 - far.r) * ${(RISK_REACH * 2).toFixed(1)}, stripe = abs(fract((p.x + p.y) / 34.0 - uTime * 0.35 * (1.0 - uCalm)) - 0.5) * 24.0 - 3.6;
+    ink(d, vec3(0.45, 0.0, 0.03), 0.3); ink(max(d + 6.0, stripe), DARK, 0.5);
+    ink(abs(d + 1.5) - 6.5, DARK, 0.9); ink(abs(d + 1.5) - 4.8, RED, 1.0); ink(abs(d + 1.5) - 1.8, WHITE, 1.0);
+  }
+  o = c;
+}`;
+// O respiro: devolve, em volta do jogador, a cena de antes dos efeitos das armas.
+export const BREATH_VS = `${HEAD}${CAMERA}
+uniform vec3 uAt; out vec2 vP;
+void main() { vP = corner(); gl_Position = vec4(uAt.xy + vP * uAt.z * vec2(uScale.x, abs(uScale.y)), 0.0, 1.0); }`;
+export const BREATH_FS = `${HEAD}
+in vec2 vP; out vec4 o; uniform sampler2D uTex; uniform float uGain;
+void main() { float m = uGain * smoothstep(1.0, 0.45, length(vP)); o = vec4(texture(uTex, vP * 0.5 + 0.5).rgb * m, m); }`;
 
 // ---- raios ----
 // Cada raio é um quadrado esticado entre dois pontos; o zigue-zague é do fragmento.

@@ -6,11 +6,13 @@ export const CONTROLS = {
   left: { name: 'Andar para a esquerda', code: 'KeyA' },
   down: { name: 'Andar para baixo', code: 'KeyS' },
   right: { name: 'Andar para a direita', code: 'KeyD' },
-  fire: { name: 'Detonador', code: 'Mouse0' },
-  prep: { name: 'Preparador', code: 'Mouse2' },
+  fire: { name: 'Ataque principal', code: 'Mouse0' },
+  prep: { name: 'Segundo ataque', code: 'Mouse2' },
   bait: { name: 'Isca', code: 'Space' },
   meter: { name: 'Detalhes do medidor de FPS', code: 'F3' },
 };
+/// Só valem com o ataque automático desligado.
+export const MANUAL = ['fire', 'prep'];
 /// Andam sempre, a não ser que o jogador dê outro uso a elas.
 export const ARROWS = { ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right' };
 

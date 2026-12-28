@@ -85,6 +85,16 @@ pub const H_SPITTERS: u64 = 67
 pub const H_RECYCLED: u64 = 68
 pub const H_RNG_LAP: u64 = 69
 // passos simulados
+// o que fere o jogador (hazards.blood). Vida perdida neste passo para cada fonte, na ordem de HARM_*
+pub const H_HARM: u64 = 70
+// segundos seguidos em perigo de chão, segundos de respiro depois de um golpe grande, e vida perdida há pouco
+pub const H_HEAT: u64 = 76
+pub const H_SHIELD_T: u64 = 77
+pub const H_RECENT: u64 = 78
+// HARM_* que deu o golpe final; só vale com H_OVER em OVER_DEAD
+pub const H_KILLER: u64 = 79
+// quanto o Lança-chamas automático ainda fica aberto
+pub const H_JET_T: u64 = 80
 pub const H_STEPS: u64 = 82
 // eventos publicados no último passo
 pub const H_NEV: u64 = 83

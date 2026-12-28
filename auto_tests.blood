@@ -1,0 +1,205 @@
+namespace zumbis
+
+// Os ataques da mão sem botão: o detonador sai para onde se mira, o preparador numa direção ao acaso com alguém.
+
+/// Mundo vazio com os dois ataques automáticos e este par na mão.
+priv fn auto_world(fire: u64, prep: u64) -> Vec<f32> {
+    let w = empty_world()
+    w[CFG0 + CFG_AUTO_FIRE] = 1.0
+    w[CFG0 + CFG_AUTO_PREP] = 1.0
+    w[H_ITEMS + ITEM_MISSILE] = 0.0
+    w[H_ITEMS + ITEM_CAN] = 0.0
+    w[H_FIRE_ITEM] = fire.to_f32()
+    w[H_PREP_ITEM] = prep.to_f32()
+    if fire < N_ITEMS { set_item(mut w, fire, 1) }
+    if prep < N_ITEMS { set_item(mut w, prep, 1) }
+    w
+}
+
+/// Mira a (dx, dy) do meio do mapa, onde o jogador começa.
+priv fn toward(dx: f32, dy: f32) -> Input { Input { mx: WORLD_W * 0.5 + dx, my: WORLD_H * 0.5 + dy, ..idle() } }
+
+/// Andarilho parado que aguenta tudo, a (dx, dy) do jogador.
+priv fn post(mut w: [f32], mut z: [f32], dx: f32, dy: f32) -> u64 {
+    let x = w[H_PX] + dx
+    let y = w[H_PY] + dy
+    let o = put(mut w, mut z, x, y, KIND_WALKER)
+    z[o + Z_HP] = 1.0e9
+    o
+}
+
+test "a partida neutra comeca com os dois ataques automaticos" {
+    let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+    init(mut w, 7)
+    assert cfg(w, CFG_AUTO_FIRE) == 1.0
+    assert cfg(w, CFG_AUTO_PREP) == 1.0
+}
+
+test "o detonador sai sozinho, na recarga dele e para onde se mira" {
+    let w = auto_world(ITEM_MISSILE, N_ITEMS)
+    let z = zombies()
+    let g = grid()
+    let input = toward(0.0, 300.0)
+    let shots: f32 = 0.0
+    for _ in 0..300 {
+        run(mut w, mut z, mut g, input, 1)
+        shots += w[EVC0 + EV_MISSILE]
+        if w[EVC0 + EV_MISSILE] > 0.0 {
+            assert std.f32.abs(w[first_event(w, EV_MISSILE) + 3] - std.f32.PI * 0.5) < 0.05
+        }
+    }
+    let rest = stat(w, ITEM_MISSILE, 2)
+    assert std.f32.abs(shots - 5.0 / rest) < 1.5
+    let m = auto_world(ITEM_MORTAR, N_ITEMS)
+    run(mut m, mut z, mut g, toward(200.0, 0.0), 1)
+    assert m[H_NCAN] == 1.0
+}
+
+test "no automatico os botoes nao contam, e a isca segue manual" {
+    let w = auto_world(ITEM_MISSILE, ITEM_CAN)
+    let z = zombies()
+    let g = grid()
+    let press = Input { fire: true, prep: true, ..toward(200.0, 0.0) }
+    run(mut w, mut z, mut g, press, 1)
+    let wait = w[H_FIRE_CD]
+    assert w[H_NB] == 1.0
+    // ninguém por perto: nem apertando o preparador sai
+    run(mut w, mut z, mut g, press, 5)
+    assert w[H_FIRE_CD] < wait
+    assert w[H_NCAN] == 0.0
+    assert w[H_BAIT_T] == 0.0
+    run(mut w, mut z, mut g, Input { bait: true, ..press }, 1)
+    assert w[H_BAIT_T] > 0.0
+}
+
+test "cada ataque volta ao seu botao sem mexer no outro" {
+    let z = zombies()
+    let g = grid()
+    let w = auto_world(ITEM_MISSILE, ITEM_CAN)
+    post(mut w, mut z, 0.0, 200.0)
+    w[CFG0 + CFG_AUTO_FIRE] = 0.0
+    run(mut w, mut z, mut g, toward(200.0, 0.0), 2)
+    assert w[H_NB] == 0.0
+    assert w[H_NCAN] == 1.0
+    run(mut w, mut z, mut g, Input { fire: true, ..toward(200.0, 0.0) }, 1)
+    assert w[H_NB] == 1.0
+    let y = zombies()
+    let v = auto_world(ITEM_MISSILE, ITEM_CAN)
+    post(mut v, mut y, 0.0, 200.0)
+    v[CFG0 + CFG_AUTO_PREP] = 0.0
+    run(mut v, mut y, mut g, toward(200.0, 0.0), 2)
+    assert v[H_NB] == 1.0
+    assert v[H_NCAN] == 0.0
+    // no botão ele cai no cursor
+    run(mut v, mut y, mut g, Input { prep: true, ..toward(200.0, 0.0) }, 1)
+    assert v[H_NCAN] == 1.0
+    assert std.f32.abs(v[CAN0 + 3]) < 0.01
+}
+
+test "o preparador guarda a carga sem ninguem na faixa e sorteia direcoes com zumbi" {
+    let ids: [u64; 4] = [ITEM_CAN, ITEM_BARREL, ITEM_CRYO, ITEM_CHARGE]
+    for i in 0..4u64 {
+        let w = auto_world(N_ITEMS, ids[i])
+        let z = zombies()
+        let g = grid()
+        // colado e longe demais não servem
+        post(mut w, mut z, 40.0, 0.0)
+        post(mut w, mut z, 0.0, 600.0)
+        run(mut w, mut z, mut g, idle(), 30)
+        assert w[H_NCAN] == 0.0
+        assert w[H_PREP_CD] == 0.0
+        // a multidão de um lado não toma o sorteio do outro
+        for k in 0..30u64 { post(mut w, mut z, 200.0 + k.to_f32(), 20.0) }
+        post(mut w, mut z, -300.0, -20.0)
+        let east: u64 = 0
+        let west: u64 = 0
+        for _ in 0..60 {
+            if scattered_target(mut w, z, ids[i]) is .Some(p) {
+                if p.x > w[H_PX] { east += 1 } else { west += 1 }
+            }
+        }
+        assert east + west == 60 && east > 15 && west > 15
+        run(mut w, mut z, mut g, idle(), 1)
+        assert w[H_NCAN] == 1.0
+        assert std.f32.abs(w[H_PREP_CD] - w[H_PREP_MAX]) < 0.02
+    }
+}
+
+test "a mesma semente sorteia o mesmo" {
+    let end: [f32; 2] = [0.0, 0.0]
+    for round in 0..2u64 {
+        let w: Vec<f32> = Vec.filled(WORLD_LEN, 0.0)
+        let z = zombies()
+        let g = grid()
+        init(mut w, 11)
+        run(mut w, mut z, mut g, toward(200.0, 50.0), 900)
+        end[round] = w[H_XP_DROPPED] * 1000.0 + w[H_RNG] / 1.0e6 + w[H_KILLS]
+        assert w[H_KILLS] > 0.0
+    }
+    assert end[0] == end[1]
+}
+
+test "jato e raio so saem com alvo na frente" {
+    let ids: [u64; 2] = [ITEM_FLAME, ITEM_TESLA]
+    let events: [u64; 2] = [EV_FLAME, EV_TESLA]
+    for i in 0..2u64 {
+        let w = auto_world(ids[i], N_ITEMS)
+        let z = zombies()
+        let g = grid()
+        let ahead = toward(300.0, 0.0)
+        let o = post(mut w, mut z, -100.0, 0.0)
+        run(mut w, mut z, mut g, ahead, 10)
+        assert z[o + Z_STATE] == STATE_NONE
+        assert w[EVC0 + events[i]] == 0.0
+        assert w[H_FLAME_ON] == 0.0
+        // vira a mira: pega
+        run(mut w, mut z, mut g, toward(-300.0, 0.0), 2)
+        assert z[o + Z_STATE] == (if i == 0 { STATE_FIRE } else { STATE_SHOCK })
+        // o alvo some: o jato fecha logo, e não no mesmo passo
+        w[H_NZ] = 0.0
+        run(mut w, mut z, mut g, ahead, 2)
+        assert w[H_FLAME_ON] == (if i == 0 { 1.0 } else { 0.0 })
+        run(mut w, mut z, mut g, ahead, 30)
+        assert w[H_FLAME_ON] == 0.0
+        assert w[EVC0 + events[i]] == 0.0
+    }
+}
+
+test "o jato abre para o barril apagado e o acende; os jatos de tras contam no nivel 3" {
+    let w = auto_world(ITEM_FLAME, N_ITEMS)
+    let z = zombies()
+    let g = grid()
+    let ahead = toward(300.0, 0.0)
+    let x = w[H_PX] + 120.0
+    let y = w[H_PY]
+    plant_barrel(mut w, x, y, 100.0, 100.0, PLAIN_BARREL)
+    run(mut w, mut z, mut g, ahead, 2)
+    assert w[R0 + 2] > 0.0
+    let v = auto_world(ITEM_FLAME, N_ITEMS)
+    set_item(mut v, ITEM_FLAME, 3)
+    let o = post(mut v, mut z, -70.0, 0.0)
+    run(mut v, mut z, mut g, ahead, 2)
+    assert z[o + Z_STATE] == STATE_FIRE
+}
+
+test "o que cai sem o jogador escolher nao o atrasa nem o fere; no botao, sim" {
+    for turn in 0..2u64 {
+        let manual = turn == 1
+        let w = auto_world(N_ITEMS, ITEM_CAN)
+        let z = zombies()
+        let g = grid()
+        if manual { by_hand(mut w) }
+        let x = w[H_PX]
+        let y = w[H_PY]
+        land(mut w, mut z, g, ITEM_CAN, x, y, 1.0, 0.0)
+        assert in_puddle(w, x, y, PUDDLE_CAN) == manual
+        let v = auto_world(N_ITEMS, ITEM_BARREL)
+        if manual { by_hand(mut v) }
+        land(mut v, mut z, g, ITEM_BARREL, x + 30.0, y, 1.0, 0.0)
+        // o barril da mão espera apagado nos dois modos
+        assert v[R0 + 2] == 0.0
+        light_barrel(mut v, R0, 0.02, 1.0)
+        run(mut v, mut z, mut g, idle(), 10)
+        assert (v[H_HP] < 100.0) == manual
+    }
+}

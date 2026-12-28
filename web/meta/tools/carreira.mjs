@@ -21,7 +21,8 @@ const LIMIT = 1300; // ninguém fica mais que isto numa partida
 
 /// Uma partida inteira. Vencendo, uma em cada três segue no modo sem fim.
 async function play(module, config, key, seed, endless) {
-  const sim = await Sim.create(module, seed, config), { prefer, make, every = 6 } = strategies[key], think = make(), tally = createTally();
+  // os robôs jogam pelos botões
+  const sim = await Sim.create(module, seed, { ...config, auto: false }), { prefer, make, every = 6 } = strategies[key], think = make(), tally = createTally();
   let act, wonLevel;
   for (let i = 0; sim.w[H.time] < LIMIT; i++) {
     if (sim.w[H.over] === OVER.dead) break;

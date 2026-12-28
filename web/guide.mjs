@@ -1,4 +1,5 @@
 // A primeira partida guiada: uma instrução por vez, que some quando o jogador faz a ação.
+// Esta é a de quem dispara com os botões; a do ataque automático, que é o padrão, está em autoguide.mjs.
 // Só lógica, sem página: game.mjs mostra o que `view` diz e o teste em tests/guide.test.mjs joga com ela.
 import { H, Z, EVENT, ITEM_IDS, STEP } from './sim.mjs';
 
@@ -28,31 +29,31 @@ const TEXTS = {
 /// A lição só existe para as armas dos personagens liberados desde o começo.
 export const canGuide = sim => (sim.level(MISSILE) || sim.level(FLAME)) > 0 && (sim.level(CAN) || sim.level(BARREL_ITEM)) > 0;
 
+/// O centro da maior concentração de zumbis entre 140 e 480 do jogador; `only` filtra.
+export function crowd(sim, only, min = 140, max = 480, reach = 100) {
+  const { w, z, ZS } = sim, px = w[H.px], py = w[H.py], cell = 60, cells = new Map();
+  for (let i = 0, n = w[H.nz]; i < n; i++) {
+    const o = i * ZS, x = z[o], y = z[o + 1], d = Math.hypot(x - px, y - py);
+    if (d < min || d > max || (only && !only(o))) continue;
+    const key = Math.floor(x / cell) * 4096 + Math.floor(y / cell);
+    const c = cells.get(key) ?? { x: 0, y: 0, n: 0 };
+    c.x += x; c.y += y; c.n++;
+    cells.set(key, c);
+  }
+  let top = null;
+  for (const c of cells.values()) {
+    const x = c.x / c.n, y = c.y / c.n;
+    let n = 0, sx = 0, sy = 0;
+    for (const o of cells.values()) if (Math.hypot(o.x / o.n - x, o.y / o.n - y) < reach) { n += o.n; sx += o.x; sy += o.y; }
+    if (!top || n > top.n) top = { x: sx / n, y: sy / n, n };
+  }
+  return top;
+}
+
 export function createGuide(sim) {
   const barrel = sim.level(BARREL_ITEM) > 0, flame = sim.level(FLAME) > 0;
   let step = 'move', clock = 0, since = 0, moved = 0, spot = null, count = 0, fired = -9, best = 0, note = '', refused = -9;
   const go = next => { step = next; since = clock; };
-
-  /// O centro da maior concentração de zumbis entre 140 e 480 do jogador; `only` filtra.
-  function crowd(only, min = 140, max = 480, reach = 100) {
-    const { w, z, ZS } = sim, px = w[H.px], py = w[H.py], cell = 60, cells = new Map();
-    for (let i = 0, n = w[H.nz]; i < n; i++) {
-      const o = i * ZS, x = z[o], y = z[o + 1], d = Math.hypot(x - px, y - py);
-      if (d < min || d > max || (only && !only(o))) continue;
-      const key = Math.floor(x / cell) * 4096 + Math.floor(y / cell);
-      const c = cells.get(key) ?? { x: 0, y: 0, n: 0 };
-      c.x += x; c.y += y; c.n++;
-      cells.set(key, c);
-    }
-    let top = null;
-    for (const c of cells.values()) {
-      const x = c.x / c.n, y = c.y / c.n;
-      let n = 0, sx = 0, sy = 0;
-      for (const o of cells.values()) if (Math.hypot(o.x / o.n - x, o.y / o.n - y) < reach) { n += o.n; sx += o.x; sy += o.y; }
-      if (!top || n > top.n) top = { x: sx / n, y: sy / n, n };
-    }
-    return top;
-  }
 
   /// Quantos já estão no ponto: encharcados na poça, ou ao alcance do barril.
   function prepared() {
@@ -66,7 +67,7 @@ export function createGuide(sim) {
   }
 
   function aim() {
-    const { w } = sim, c = crowd(null);
+    const { w } = sim, c = crowd(sim, null);
     if (!c) return null;
     // um pouco à frente, porque eles vêm andando
     const d = Math.hypot(w[H.px] - c.x, w[H.py] - c.y), lead = Math.min(0.35, 45 / d);
@@ -115,7 +116,7 @@ export function createGuide(sim) {
       if (step === 'move') {
         if (input.ax || input.ay) moved += STEP;
         // óleo cedo demais cai no vazio: espera a horda chegar ao alcance
-        if (threw) go('bait'); else if ((moved > 0.4 && age > 1 && crowd(null, 140, 380)?.n >= CROWD) || age > 6) go('throw');
+        if (threw) go('bait'); else if ((moved > 0.4 && age > 1 && crowd(sim, null, 140, 380)?.n >= CROWD) || age > 6) go('throw');
       } else if (step === 'throw') {
         if (threw) go(w[H.baitCd] <= 0 ? 'bait' : 'soak');
       } else if (step === 'bait') {

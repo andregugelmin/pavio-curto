@@ -8,9 +8,11 @@ import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mj
 import { createAudio, EVENTS as SOUNDS } from './audio/audio.mjs';
 import { createEventSounds, createSoundLog, loopsOf, musicOf } from './sound.mjs';
 import { createFeel } from './feel.mjs';
+import { createDanger } from './danger.mjs';
 import { createTally } from './result.mjs';
 import { createEffects } from './effects.mjs';
 import { createGuide, canGuide } from './guide.mjs';
+import { createAutoGuide } from './autoguide.mjs';
 import { createTips } from './tips.mjs';
 import { createDiscoveries } from './discover.mjs';
 import { createMarkers } from './markers.mjs';
@@ -45,6 +47,7 @@ const audio = createAudio();
 const log = createSoundLog(audio, $('sons'));
 const sounds = createEventSounds(log.play, log);
 const hud = createHud(() => store.prefs.keys), feel = createFeel(), markers = createMarkers(), effects = createEffects();
+const danger = createDanger();
 let sim, drawer, frames, menus, showcase, meter;
 
 /// A partida em curso, ou null nos menus. `practice`: começou pelo console e não vale progresso.
@@ -188,20 +191,22 @@ function curtain() {
 }
 
 /// Começa uma partida com a configuração dos menus (contrato em notas/menus-notas.md).
+const teach = () => (sim.auto ? createAutoGuide(sim) : createGuide(sim));
 function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false } = {}) {
   curtain();
+  config = { auto: store.prefs.auto, ...config };
   sim.restart(seed, config);
   run = { config, practice, ending: 0, tally: createTally() };
   menus.hide();
   late = 0; paused = false; chests = []; gate.open();
-  guide = !practice && store.prefs.tips && canGuide(sim) ? createGuide(sim) : null;
+  guide = !practice && store.prefs.tips && canGuide(sim) ? teach() : null;
   tips = practice ? null : createTips(store.prefs.learned, id => store.setPrefs({ learned: [...store.prefs.learned, id] }));
   finds = practice ? null : createDiscoveries(store.progress.seen, ids => {
     const known = ids.filter(id => ENTRY_IDS.includes(id));
     if (known.length) store.updateProgress(p => discover(p, known));
   });
   keeper.reset(); $('ajuste').hidden = true;
-  frames.reset(); drawer.reset(); hud.reset(); feel.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
+  frames.reset(); drawer.reset(); hud.reset(); feel.reset(); danger.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
   $('painel').hidden = false;
   $('subir').hidden = $('pausa').hidden = $('vitoria').hidden = true; chest.close();
   document.activeElement?.blur();
@@ -314,14 +319,15 @@ function aimed(lob = sim.fireItem === MORTAR) {
 function readInput() {
   const held = id => walking.has(id) ? 1 : 0, w = sim.w, prep = mouse.prep || mouse.tapPrep, bait = mouse.bait || mouse.tapBait;
   // o passo só leva um ponto: vale o do arremesso no instante em que ele sai
-  const lob = (prep && w[H.prepCd] <= STEP) || (bait && w[H.baitCd] <= STEP), at = lob ? aimed(true) : aimed();
+  const auto = !!sim.auto, lob = (!auto && prep && w[H.prepCd] <= STEP) || (bait && w[H.baitCd] <= STEP), at = lob ? aimed(true) : aimed();
   const input = {
     ax: held('right') - held('left'),
     ay: held('down') - held('up'),
     mx: at.x,
     my: at.y,
     // o toque fica guardado até o passo seguinte: um clique mais curto que um quadro não se perde
-    fire: mouse.fire || mouse.tapFire, prep, bait,
+    // no ataque automático os botões não disparam nada: a simulação solta os dois sozinha
+    fire: !auto && (mouse.fire || mouse.tapFire), prep: !auto && prep, bait,
   };
   mouse.tapFire = mouse.tapPrep = mouse.tapBait = false;
   return input;
@@ -333,7 +339,7 @@ function step(input = readInput()) {
   sim.step(input);
   run.tally.listen(sim);
   sounds.listen(sim);
-  feel.listen(sim);
+  feel.listen(sim); danger.listen(sim);
   effects.listen(sim);
   chests.push(...sim.chests());
   if (guide) {
@@ -371,7 +377,7 @@ function show(t, steps, alpha) {
     // com o jogo parado a tela também para
     shake: paused || waiting() ? 0 : feel.shake * store.prefs.shake });
   drawer.draw(effects.into(scene, sim));
-  hud.update(sim, t, { calm, prize: feel.prize, tip });
+  hud.update(sim, t, { calm, prize: feel.prize, tip, danger: danger.view(sim) });
   markers.update(sim, { scale: zoom / dpr, camera: scene.camera, mouse, aimed: aimed(), things: offscreen(), target: tip?.target });
   log.draw();
   // o baú primeiro: as cartas de um nível ganho junto esperam
@@ -423,7 +429,11 @@ const keeper = createQualityKeeper((name, fell) => {
   setTimeout(() => { $('ajuste').hidden = true; }, 5000);
 });
 
+let wasAuto = store.prefs.auto;
 function applyPrefs(prefs) {
+  // trocado no meio da partida, vale na hora, e a lição recomeça no modo novo
+  if (prefs.auto !== wasAuto && run) { sim.auto = prefs.auto; if (guide) guide = teach(); }
+  wasAuto = prefs.auto;
   audio.setVolume(prefs);
   audio.setMuted(prefs.muted);
   drawer.setColorblind(prefs.colorblind);
@@ -461,6 +471,8 @@ const debug = {
   async robo(segundos, { estrategia = 'c', parar } = {}) {
     const { look, pickCard, strategies } = await import('./robo.mjs');
     if (!run) debug.recomecar();
+    // os robôs jogam pelos botões
+    sim.auto = false;
     const { prefer, make } = strategies[estrategia], think = make();
     let act;
     // o robô não segue dicas, e a trava do detonador o deixaria sem atirar
@@ -499,7 +511,7 @@ const debug = {
   /// O que os eventos pediram de som desde o começo: { eventos, sons, faltam }. jogo.sons.painel() mostra ao vivo.
   sons: Object.assign(() => log.report(), { painel: log.panel, limpar: log.clear }),
   /// Liga a partida guiada na partida atual, mesmo já aprendida.
-  guia() { if (!run) debug.recomecar(); return guide = createGuide(sim); },
+  guia() { if (!run) debug.recomecar(); return guide = teach(); },
   /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
   /// Em que segundo está a animação do baú aberto.
   tempoDoBau: () => chest.clock,

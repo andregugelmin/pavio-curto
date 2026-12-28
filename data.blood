@@ -508,9 +508,9 @@ pub const SIEGE_DASH: f32 = 5.0
 const RAMP_END: f32 = 240.0
 // depois dos 5 minutos a horda engrossa em linha reta: é aí que a construção decide a partida
 const LATE: f32 = 300.0
-const LATE_SLOPE: f32 = 2.8
+const LATE_SLOPE: f32 = 3.4
 
-const TOUGH_SLOPE: f32 = 6.0
+const TOUGH_SLOPE: f32 = 4.5
 
 priv fn ramp(t: f32) -> f32 {
     let u = std.f32.min(t, RAMP_END) / RAMP_END
@@ -524,7 +524,7 @@ priv fn after_ramp(t: f32) -> f32 {
 /// Quanto a vida de quem nasce aos `t` segundos é maior que a da tabela. É o que faz míssil solto
 /// perder força com o tempo; a deflagração não perde, porque cada um leva o dano de vários vizinhos.
 pub fn horde_toughness(t: f32) -> f32 {
-    1.0 + std.f32.min(t, RAMP_END) / 70.0 + 7.5 * ramp(t) + after_ramp(t) / TOUGH_SLOPE
+    1.0 + std.f32.min(t, RAMP_END) / 70.0 + 9.0 * ramp(t) + after_ramp(t) / TOUGH_SLOPE
 }
 
 /// Dano por segundo de cada zumbi encostado, que cresce com a partida.
@@ -545,7 +545,7 @@ pub const CONTACT_CAP: f32 = 4.0
 priv fn xp_needed(w: [f32], level: f32) -> f32 { std.f32.floor(xp_to_next(level) * cfg(w, CFG_SPAWN)) }
 
 /// XP que falta para sair do nível `level`.
-pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 8.6 * level * level * std.f32.sqrt(level)) }
+pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 10.0 * level * level * std.f32.sqrt(level)) }
 
 pub const PLAYER_SPEED: f32 = 190.0
 pub const PLAYER_HP: f32 = 100.0
@@ -632,7 +632,7 @@ pub const FLAME_PUSH: f32 = 45.0
 pub const TESLA_RANGE: f32 = 520.0
 
 // elites
-pub const ELITE_EVERY: f32 = 90.0
+pub const ELITE_EVERY: f32 = 180.0
 pub const ELITE_NOTICE: f32 = 3.0
 pub const ELITE_SIZE: f32 = 2.2
 pub const ELITE_HP: f32 = 25.0

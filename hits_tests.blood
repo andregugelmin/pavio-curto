@@ -89,7 +89,7 @@ priv fn lone_hits(id: u64, level: u64, more: u64, far: f32) -> u64 {
         run(mut w, mut z, mut g, Input { fire: true, mx: x, my: y, ..idle() }, 1)
         w[H_FIRE_CD] = 1.0e6
         w[H_WT + id] = 1.0e6
-        run(mut w, mut z, mut g, idle(), 60)
+        run(mut w, mut z, mut g, idle(), 95)
         if z[o + Z_HP] < 1.0e6 { hits += 1 }
     }
     hits
@@ -108,6 +108,32 @@ test "mira certa acerta em todos os niveis e com qualquer numero de projeteis" {
         assert lone_hits(ITEM_MISSILE, 5, 2, far[i]) == 12
         assert lone_hits(ITEM_TESLA, 1, 2, far[i]) == 12
         assert lone_hits(ITEM_LANCE, 5, 2, far[i]) == 12
+    }
+}
+
+test "o missil acerta um alvo sozinho ate 900 de distancia, em todos os niveis" {
+    let far: [f32; 6] = [80.0, 200.0, 300.0, 550.0, 750.0, 900.0]
+    for i in 0..6u64 {
+        for level in 1..=5u64 { assert lone_hits(ITEM_MISSILE, level, 0, far[i]) == 12 }
+    }
+}
+
+test "as armas automaticas em leque acertam um alvo sozinho, com qualquer numero de projeteis" {
+    let ids: [u64; 3] = [ITEM_SHOTGUN, ITEM_SWARM, ITEM_LANCE]
+    for i in 0..3u64 {
+        for level in 1..=5u64 {
+            for more in 0..=2u64 {
+                for far in 1..=4u64 {
+                    let w = arm_world(ids[i], level)
+                    let z = zombies()
+                    let g = grid()
+                    set_item(mut w, ITEM_LOADER, more)
+                    let o = dummy(mut w, mut z, far.to_f32() * 50.0, 0.0)
+                    run(mut w, mut z, mut g, idle(), 60)
+                    assert z[o + Z_HP] < 1.0e6
+                }
+            }
+        }
     }
 }
 

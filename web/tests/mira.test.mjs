@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { broken, close, mouse, open, options, run, until, wait } from './navegador.mjs';
 
-before(open, { timeout: 60000 });
+before(async () => { await open(); if (!options.skip) await run('jogo.store.setPrefs({ auto: false }); 0'); }, { timeout: 60000 });
 after(close);
 
 /// Um andarilho preso em (dx, dy) do jogador, que nunca morre; `ferido` conta os golpes.

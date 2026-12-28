@@ -1,4 +1,5 @@
 // O painel da partida e as cartas, em HTML por cima do desenho. Só lê a simulação.
+import { LOW, SOURCES } from './danger.mjs';
 import { H, BOSS, BOSSES, CARD, CARRY, ELITES, EVOLUTIONS, HEAL_CARD, HIVELING, ITEMS, ITEM_IDS, KIND, OVER } from './sim.mjs';
 import { fuseBar, iconArt } from './meta/art.mjs';
 import { keyName } from './meta/controls.mjs';
@@ -151,6 +152,7 @@ export function createHud(keys) {
   // o mouse desenhado com o botão aceso: quem está jogando reconhece sem ler
   const keyArt = (command, code = keys()[command]) => code === 'Mouse0' || code === 'Mouse2'
     ? `<svg viewBox="0 0 40 52" aria-label="${keyName(code)}"><path fill="var(--fire)" d="${code === 'Mouse0' ? 'M19 3A16 16 0 0 0 4 19v4h15z' : 'M21 3a16 16 0 0 1 15 16v4H21z'}"/><rect x="3" y="2" width="34" height="48" rx="17"/><path d="M3 24h34M20 2v22"/></svg>`
+    : command === 'aim' ? `<svg viewBox="-16 -8 72 68" aria-label="Mire com o mouse"><path fill="var(--fire)" d="M20 -8l7 7H13zM20 60l7-7H13zM-16 26l9-7v14zM56 26l-9-7v14z"/><rect x="3" y="2" width="34" height="48" rx="17"/><path d="M20 10v9"/></svg>`
     : command === 'move' ? ['up', 'left', 'down', 'right'].map(c => `<kbd>${keyName(keys()[c])}</kbd>`).join('') : `<kbd>${keyName(code)}</kbd>`;
 
   function guide(view, py) {
@@ -173,15 +175,35 @@ export function createHud(keys) {
     if (view.part !== null) track.firstElementChild.style.width = `${(view.part * 100).toFixed(0)}%`;
   }
 
-  return {
-    reset() { shown = { parts: 0, bosses: null, n: 0, mult: 1, t: -9, bump: -9, rise: -9, hp: 0, hurtAt: 0, pain: 0 }; itemsKey = ''; },
+  /// O aviso de dano: dentes em volta do jogador, o nome do que fere, a borda da tela e a queda na barra.
+  function hurt(d, calm) {
+    const { style } = $('dano'), hurting = d.source && d.source !== 'goo', force = hurting ? Math.max(0.35, d.pain) : 0;
+    $('dano').hidden = !d.source && !d.low;
+    if (shown.source !== d.source) {
+      shown.source = d.source;
+      $('dano').lastElementChild.textContent = SOURCES[d.source] ?? '';
+      $('dano').className = $('ferido').className = d.source ?? '';
+    }
+    style.setProperty('--dor', force.toFixed(2)); $('ferido').style.setProperty('--dor', force.toFixed(2));
+    for (const el of [$('dano'), $('ferido'), $('fraco'), $('vida')]) el.classList.toggle('calmo', !!calm);
+    $('ferido').style.opacity = hurting ? (d.source === 'groundFire' ? Math.max(0.45, d.pain) : Math.max(0.12, d.pain)) * (calm ? 0.6 : 1) : 0;
+    $('fraco').classList.toggle('ligado', d.low);
+    $('vida').classList.toggle('caindo', d.falling);
+    const pc = v => `${(Math.max(0, Math.min(1, v)) * 100).toFixed(1)}%`;
+    for (const el of [$('vida').children[1], $('dano-vida').firstElementChild]) { el.style.left = pc(d.hp); el.style.width = pc(d.lag - d.hp); }
+    $('dano-vida').lastElementChild.style.width = pc(d.hp); $('dano-vida').classList.toggle('baixa', d.low);
+  }
+  $('dano').firstElementChild.innerHTML = Array.from({ length: 12 }, (_, i) => `<path transform="rotate(${i * 30})" d="M-13 -96L13 -96L0 -66z"/>`).join('');
 
-    /// `t` em segundos, do relógio da página. `prize` vem de feel.mjs; `tip`, de guide.mjs.
-    update(sim, t, { calm, prize, tip }) {
+  return {
+    reset() { shown = { parts: 0, bosses: null, n: 0, mult: 1, t: -9, bump: -9, rise: -9, source: undefined }; itemsKey = ''; },
+
+    /// `t` em segundos, do relógio da página. `prize` vem de feel.mjs; `tip`, de guide.mjs; `danger`, de danger.mjs.
+    update(sim, t, { calm, prize, tip, danger }) {
       const { w, info } = sim;
       bar('xp', w[H.xpCur] / w[H.xpNeed], `Nível ${w[H.level]}`);
       const hp = w[H.hp] / w[H.hpMax];
-      bar('vida', hp, `Vida ${Math.ceil(w[H.hp])} de ${Math.round(w[H.hpMax])}`, 'baixa', hp < 0.35);
+      bar('vida', hp, `Vida ${Math.ceil(w[H.hp])} de ${Math.round(w[H.hpMax])}`, 'baixa', hp < LOW);
       const wait = (cd, name, ready) => cd > 0 ? `${name} em ${comma(cd.toFixed(1))} s` : `${name} ${ready}`;
       const hand = sim.prepItem, prep = hand < 0 ? 'Preparador' : nameOf(sim, hand);
       bar('prep', 1 - w[H.prepCd] / w[H.prepMax], wait(w[H.prepCd], prep, FEMININE.has(ITEM_IDS[hand]) ? 'pronta' : 'pronto'), 'cheia', w[H.prepCd] <= 0);
@@ -190,14 +212,8 @@ export function createHud(keys) {
       write('abates', formatNumber(w[H.kills]));
       write('maior', formatNumber(w[H.best]));
       write('vivos', formatNumber(w[H.nz]));
-      // a borda vermelha diz quanto dói: perder 15% da vida por segundo já é o máximo
-      const passed = Math.min(0.2, Math.max(0.001, t - shown.hurtAt)), lost = Math.max(0, shown.hp - w[H.hp]) / w[H.hpMax] / passed;
-      shown.pain += (Math.min(1, lost / 0.15) - shown.pain) * Math.min(1, passed * 6);
-      Object.assign(shown, { hp: w[H.hp], hurtAt: t });
-      const pain = w[H.hurt] > 0 ? Math.max(0.12, shown.pain * (calm ? 0.4 : 0.85)) : 0;
-      $('ferido').style.opacity = pain.toFixed(2);
+      hurt(danger, calm);
       items(sim);
-      $('ferido').classList.toggle('fogo', w[H.inFire] > 0);
       bosses(sim);
       $('semfim').hidden = !w[H.endless];
       const left = (w[H.bossCalls] + 1) * info.bossEvery - w[H.time], boss = left > 0 && left <= BOSS_NOTICE && w[H.spawnOn];
@@ -212,7 +228,7 @@ export function createHud(keys) {
     cards(sim, pick) {
       const left = sim.w[H.rerolls], arms = carried(sim, false).length, passives = carried(sim, true).length;
       $('subir-titulo').textContent = `Nível ${sim.w[H.level]}`;
-      $('subir-nota').textContent = arms <= 2 && !passives ? 'Você começa com o seu ataque. O resto vem daqui e dispara sozinho.'
+      $('subir-nota').textContent = arms <= 2 && !passives ? (sim.auto ? 'O resto do arsenal vem daqui, e mira sozinho.' : 'Você começa com o seu ataque. O resto vem daqui e dispara sozinho.')
         : `Armas: ${arms} de ${CARRY.weapons}. Passivas: ${passives} de ${CARRY.passives}.`;
       $('cartas').replaceChildren(...sim.cards().map((c, i) => {
         const b = document.createElement('button'), heal = c.type === CARD.heal, passive = !heal && isPassive(c.item), fresh = c.type === CARD.fresh;
@@ -226,7 +242,7 @@ export function createHud(keys) {
         const kind = heal ? '' : fresh ? (passive ? 'Passiva nova' : 'Arma nova') : `Nível ${c.level - 1} para ${c.level}`;
         b.innerHTML = `<span class="topo"><span>${what}</span><kbd aria-label="tecla ${i + 1}">${i + 1}</kbd></span><span class="quadro">${heal ? iconArt('heal') : art(c.item, sim.evolved(c.item))}${fresh ? '<em>Nova</em>' : ''}</span>`
           + `<strong>${heal ? c.name : nameOf(sim, c.item)}</strong>${heal ? '' : `<span class="tipo">${kind}${fuseBar(c.level, MAX_LEVEL)}</span>`}<span>${c.about}</span>`
-          + (fresh && !passive ? '<span class="sozinha">Dispara sozinha</span>' : held ? '<span class="sozinha">Na sua mão</span>' : '')
+          + (fresh && !passive ? '<span class="sozinha">Dispara sozinha</span>' : held ? `<span class="sozinha">${!sim.auto ? 'Na sua mão' : c.item === sim.fireItem ? 'Você mira' : 'Cai sozinho na horda'}</span>` : '')
           + (heal ? '' : passive ? passiveLine(sim, c.item) : recipeLine(sim, c.item, c.level));
         b.onclick = () => pick(i);
         return b;

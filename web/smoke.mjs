@@ -14,6 +14,7 @@
 //         --maos (o que a cadeia do Sapador perde sem o Galão na mão, e sem as mãos)   --perigo (vida mínima por minuto no começo)
 //         --por-ameaca (vitórias e estatísticas de 1 a 10, para acertar a progressão dos menus)
 //         --ameacas 1,2 (com as duas anteriores: só estas)   --regra contactDamage=1.4 (experimenta uma regra de ameaça)
+//         --botoes (todos nos botões; o normal é o ataque automático, menos para quem só atira, que não pode preparar)
 //         --cheia (só a partida de 15 minutos; com --construcoes, mostra o que cada robô levou)   --linha (acompanha a primeira semente a cada 30 s)
 import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -63,12 +64,14 @@ const CUT = 360;
 /// `since`: só a partir deste segundo.
 const handsOff = (think, fire = false, since = 0) => (s, w) => { const a = think(s, w); return w[H.time] < since ? a : { ...a, fire: fire && (a.fire || a.prep), prep: false, bait: false }; };
 
-async function play({ make, prefer, pick, suit, character, every = 6 }, seed, seconds, trace, watch, options) {
+async function play({ make, auto, prefer, pick, suit, character, every = 6 }, seed, seconds, trace, watch, options) {
   const lines = [];
-  const config = configFor(character, options), sim = await Sim.create(module, seed, config);
+  // sem as mãos, ou com uma arma só, os botões ficam com o robô: no automático não haveria como soltá-los
+  const byHand = !auto || options?.alone || options?.hands || has('botoes');
+  const config = { ...configFor(character, options), auto: !byHand }, sim = await Sim.create(module, seed, config);
   const hand = CHARACTERS[config.character].items.map(id => ITEM_IDS.indexOf(id));
   sim.w[H.fireItem] = hand[0]; sim.w[H.prepItem] = hand[1];
-  const think = options?.alone || options?.hands ? handsOff(make(), options.hands === 'fire', options.since) : make(), roll = chance(seed);
+  const think = !byHand ? auto() : options?.alone || (options?.hands && options.hands !== 'both') ? handsOff(make(), options.hands === 'fire', options.since) : make(), roll = chance(seed);
   const marks = {};
   // cadeia que não saiu do Tambor: ele encharca a tela por até 21 s, com Sangue frio no máximo
   let drum = -99, plain = 0;
@@ -135,6 +138,7 @@ function playAll(jobs) {
 /// Uma partida com `size` zumbis já fechando em volta de um jogador que não morre, sem nascer mais ninguém.
 async function crowd(size) {
   const sim = await Sim.create(module, 42);
+  sim.auto = false;
   const quiet = () => { sim.w[H.hp] = 1e9; sim.step({}); while (sim.choosing) sim.choose(0); };
   while (sim.w[H.nz] < size) { sim.w[H.spawnAcc] = Math.min(900, size - sim.w[H.nz]); quiet(); }
   sim.w[H.spawnOn] = 0;
@@ -318,7 +322,7 @@ async function variety(seeds) {
 /// nenhuma: desde o começo, e tirando as mãos com a construção já montada, que é a comparação justa com as automáticas.
 async function handsMatter(seeds) {
   const keys = arg('so', 'c,cm,cr').split(','), rows = [];
-  for (const [since, hands, name] of [[0, undefined, 'encharca e detona à mão'], [0, 'fire', 'só detona'], [0, 'none', 'só as automáticas'],
+  for (const [since, hands, name] of [[0, undefined, 'no automático, mirando'], [0, 'both', 'encharca e detona à mão'], [0, 'fire', 'só detona'], [0, 'none', 'só as automáticas'],
     [CUT, 'fire', `só detona, depois dos ${clock(CUT)}`], [CUT, 'none', `só as automáticas, depois dos ${clock(CUT)}`]]) {
     const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options: { full: true, threat: 1, hands, since } })));
     rows.push([name, await playAll(jobs)]);
@@ -515,6 +519,7 @@ async function main() {
 
     console.log('Tempo da simulação por quadro, com a horda fechando em volta de um jogador que não morre');
     const sim = await Sim.create(module, 42);
+    sim.auto = false;
     let born = 0;
     for (const size of [1000, 4000, 8000, 16000, 32000]) {
       // o acumulador de nascimento cria de uma vez quantos zumbis faltam para o tamanho pedido

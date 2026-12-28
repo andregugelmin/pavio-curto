@@ -31,7 +31,7 @@ export const CODEX = [
     { id: 'ice', name: 'Gelo', hint: 'Granada, Pulso, Lança ou Aura', art: [state('ice')], text: 'Parado por 3 s, e não fere. Pronto para quebrar.' },
     { id: 'shock', name: 'Choque', hint: 'Rifle Tesla, Bobina, Nuvem ou Cerca', art: [state('shock')], text: 'Fere, corta a velocidade pela metade e salta para um vizinho.' },
   ] },
-  { id: 'weapons', name: 'Armas', about: 'O personagem começa com o ataque dele. As outras vêm por carta e disparam sozinhas, até seis.', entries: Object.entries(ITEMS).filter(([, it]) => it.family).map(([id, it]) => (
+  { id: 'weapons', name: 'Armas', about: 'O personagem começa com duas, e você mira a principal. As outras vêm por carta e miram sozinhas, até seis.', entries: Object.entries(ITEMS).filter(([, it]) => it.family).map(([id, it]) => (
     { id: `item-${id}`, name: it.name, hint: FAMILIES[it.family].name, art: [{ item: id }], text: `${it.about}. Nível 3: ${it.at3}. Nível 5: ${it.at5}.` })) },
   { id: 'evolutions', name: 'Evoluções', about: 'Arma no nível 5, com a passiva certa: o próximo baú a transforma.', entries: Object.entries(EVOLVED).map(([id, e]) => (
     { id: `evo-${id}`, name: e.name, hint: `${ITEMS[id].name} e ${ITEMS[e.passive].name}`, art: [{ item: id, evolved: true }], text: `${e.about}.` })) },

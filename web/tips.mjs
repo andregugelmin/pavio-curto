@@ -6,6 +6,8 @@ import { H, BOSS, EVENT, EVOLUTIONS, ITEMS, ITEM_IDS, KIND, PICK, STEP } from '.
 const at = id => ITEM_IDS.indexOf(id);
 const own = (sim, ...ids) => ids.some(id => sim.level(at(id)) > 0);
 
+/// O que mostrar ao lado do texto: a tecla, ou só a mira quando o ataque sai sozinho.
+const key = (sim, command) => (!sim.auto ? command : command === 'fire' ? 'aim' : null);
 /// Na mão, a tecla faz sentido; vinda por carta, a mesma arma dispara sozinha.
 const held = (sim, id) => sim.fireItem === at(id) || sim.prepItem === at(id);
 const alone = sim => ITEMS.findIndex((it, i) => it.slot !== 'passiva' && sim.level(i) > 0 && i !== sim.fireItem && i !== sim.prepItem);
@@ -30,16 +32,16 @@ const TIPS = [
   { id: 'arsenal', time: 9, when: sim => alone(sim) >= 0, done: [EVENT.levelUp, 4],
     view: sim => ({ note: ITEMS[alone(sim)]?.name ?? 'Arma nova', text: 'Dispara sozinha. Mire só o seu ataque' }) },
   { id: 'fire', time: 10, when: sim => own(sim, 'flame', 'cocktail', 'embers', 'firewall'), done: [EVENT.ignite, 15],
-    view: sim => ({ note: 'Fogo', ...(held(sim, 'flame') ? { keys: 'fire', text: 'Queime onde há gente junta: ele se espalha' }
+    view: sim => ({ note: 'Fogo', ...(held(sim, 'flame') ? { keys: key(sim, 'fire'), text: 'Queime onde há gente junta: ele se espalha' }
       : { text: 'Fogo em cima de óleo começa uma cadeia' }) }) },
   { id: 'ice', time: 10, when: sim => own(sim, 'cryo', 'pulse', 'lance', 'aura'), done: [EVENT.shatter, 5],
     view: sim => {
       const how = own(sim, 'tesla') ? 'dê choque' : own(sim, 'flame') ? null : 'exploda';
       const text = how ? `Congele a horda e ${how}: ela quebra` : 'Congelado não anda nem fere: use para fugir';
-      return held(sim, 'cryo') ? { note: 'Gelo', keys: 'prep', text } : { note: 'Gelo', text: how ? `Congelado e parado: ${how}, que ele quebra` : text };
+      return held(sim, 'cryo') ? { note: 'Gelo', keys: key(sim, 'prep'), text: sim.auto && how ? `Ela congela onde cai: ${how} ali` : text } : { note: 'Gelo', text: how ? `Congelado e parado: ${how}, que ele quebra` : text };
     } },
   { id: 'shock', time: 10, when: sim => own(sim, 'tesla', 'coil', 'storm', 'fence'), done: [EVENT.arc, 25],
-    view: sim => ({ note: 'Choque', ...(held(sim, 'tesla') ? { keys: 'fire', text: 'Mire em fila: o raio atravessa e salta' }
+    view: sim => ({ note: 'Choque', ...(held(sim, 'tesla') ? { keys: key(sim, 'fire'), text: 'Mire em fila: o raio atravessa e salta' }
       : { text: 'Choque em óleo corre pela poça e atordoa todos' }) }) },
 ];
 

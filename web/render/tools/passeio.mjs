@@ -22,7 +22,7 @@ export function ate(stop, max = 3000) { for (let i = 0; i < max && !stop(jogo.si
 /// Anda `seconds` de jogo, desenha e devolve quantos eventos de cada tipo houve. `each(sim)` roda depois de cada passo.
 export async function mostra(items, { level = 5, evolved = false, seconds = 4, horde = 220, seed = 7, hp = 4000, character = 'sapador', hands = { missile: 1, can: 1 }, stop, each } = {}) {
   const { Sim, EVENT_NAMES } = await import('../../sim.mjs'), { sim, H, Z } = jogo, S = sim.ZS, seen = {}, arms = new Set();
-  jogo.recomecar(seed, { character, threat: 1, items: hands, pool: [], bonus: { hpMax: 1e6 }, rules: {} });
+  jogo.recomecar(seed, { character, threat: 1, items: hands, auto: false, pool: [], bonus: { hpMax: 1e6 }, rules: {} });
   jogo.pausar(true); jogo.dar(typeof items === 'string' ? { [items]: level } : items, level, evolved);
   if (evolved && typeof items !== 'string') for (const id in items) try { jogo.dar(id, items[id], true); } catch { /* sem evolução */ }
   for (let i = 0; i < 30; i++) { sim.step({ mx: 0, my: 0 }); while (sim.choosing) sim.choose(0); }

@@ -8,7 +8,7 @@
 import { ACHIEVEMENTS, CHARACTERS, ITEMS, THREATS, TIP_IDS, UPGRADES } from './data.mjs';
 import { applyResult, buildConfig, buyUpgrade, canBuy, describe, formatNumber as num, formatTime, hasCharacter, MAX_THREAT, unlockedBy, upgradeCost } from './rules.mjs';
 import { CODEX, ENTRY_IDS } from './codex.mjs';
-import { CONTROLS, defaultKeys, keyName, rebind } from './controls.mjs';
+import { CONTROLS, MANUAL, defaultKeys, keyName, rebind } from './controls.mjs';
 import { fuseBar, iconArt, itemLabel, portrait, scrapIcon, slotName } from './art.mjs';
 import { installNav } from './nav.mjs';
 
@@ -18,7 +18,7 @@ const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda', m
 const SWITCHES = {
   sound: { muted: 'Sem som' },
   image: { autoQuality: 'Simplificar se a placa não der conta', calm: 'Reduzir piscadas e tremor', colorblind: 'Cores para daltônicos', fps: 'Medidor de FPS' },
-  run: { autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida' },
+  run: { auto: 'Ataque automático', autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida' },
 };
 
 /// `render/renderer.mjs` (QUALITY) diz o que cada uma liga.
@@ -102,7 +102,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
       }).join('');
       const active = THREATS.slice(choice.threat > 1 ? 1 : 0, choice.threat).reverse();
       return `${heading('Preparar partida')}
-        <p class="pc-dim">Você começa só com o ataque do personagem. O resto do arsenal vem nas cartas, e dispara sozinho.</p>
+        <p class="pc-dim">${store.prefs.auto ? 'Os ataques saem sozinhos. Você cuida de onde pisa, da mira do ataque principal e da isca.' : 'Você começa só com o ataque do personagem. O resto do arsenal vem nas cartas, e dispara sozinho.'}</p>
         <ul class="pc-cast">${cards}</ul>
         <section class="pc-threat">
           <div><h2>Ameaça ${choice.threat}: ${THREATS[choice.threat - 1].name}</h2>
@@ -167,7 +167,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
       const panel = `<label><span>Tamanho do painel</span><input data-nav type="range" min="80" max="150" step="5" value="${size}" data-panel style="--v:${(size - 80) / 0.7}%"><output>${size}%</output></label>`;
       const force = Math.round(store.prefs.shake * 100);
       const shake = `<label><span>Tremor da câmera</span><input data-nav type="range" min="0" max="100" step="5" value="${force}" data-shake style="--v:${force}%"><output>${force}%</output></label>`;
-      const keys = Object.entries(CONTROLS).map(([id, c]) => {
+      const keys = Object.entries(CONTROLS).filter(([id]) => !store.prefs.auto || !MANUAL.includes(id)).map(([id, c]) => {
         const name = listening === id ? 'Aperte a nova tecla' : keyName(store.prefs.keys[id]);
         return `<button data-nav data-do="listen" data-id="${id}" class="pc-switch" aria-checked="${listening === id}"><span>${c.name}</span><span>${name}</span></button>`;
       }).join('');
@@ -175,7 +175,8 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
         `<button data-nav data-do="quality" data-id="${id}" aria-pressed="${store.prefs.quality === id}">${label}</button>`).join('')}</div>`;
       const page = `${heading('Opções')}<div class="pc-two"><div class="pc-stack"><section class="pc-options"><h2>Som</h2>${sliders}${switches('sound')}</section>
         <section class="pc-options"><h2>Imagem</h2>${quality}${panel}${shake}${switches('image')}</section></div>
-        <div class="pc-stack"><section class="pc-options"><h2>Partida</h2>${switches('run')}</section>
+        <div class="pc-stack"><section class="pc-options"><h2>Partida</h2>${switches('run')}
+        <p class="pc-dim">${store.prefs.auto ? 'Os dois ataques saem sozinhos: o principal vai para onde você mira, o segundo cai na horda, numa direção sorteada.' : 'Cada ataque sai com o botão dele, na direção da mira.'}</p></section>
         <section class="pc-options"><h2>Controles</h2>${keys}
         <p class="pc-dim">Escolha um comando e aperte a tecla ou o botão do mouse. Esc cancela. As setas também andam, e Esc é sempre a pausa.</p>
         <button data-nav data-do="resetKeys">Voltar aos controles originais</button></section></div></div>`;

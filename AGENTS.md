@@ -43,6 +43,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | `weapons.blood` | as armas antigas: detonadores, arremessos, poças e fogo no chão, barris, minas, drone |
 | `arms.blood` | o relógio e o alvo de toda arma automática, os engenhos (seção `arms`) e o golpe direto |
 | `states.blood` | **os estados e o que acontece quando dois se encontram**; choque, curto-circuito, vapor |
+| `hazards.blood` | **tudo que tira vida do jogador**: perigo de chão, respiro depois de um golpe, reserva e de onde veio o dano |
 | `run.blood` | eventos do passo (`EV_*`) e configuração da partida (`CFG_*`) |
 | `blast.blood` | explosão, disparo das reações, cadeia, mortos, partículas |
 | `progress.blood` | XP no chão, itens, nível, cartas, baú e evoluções |
@@ -61,7 +62,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | `game.mjs`, `game.css` | entrada, passo fixo, cartas, baú, pausa, vitória, modo sem fim, começo e fim da partida, console `jogo` |
 | `hud.mjs` | painel, contador da cadeia, barras dos chefes, textos das cartas e das evoluções |
 | `markers.mjs` | setas na borda, vida dos elites, recargas no cursor |
-| `guide.mjs`, `novato.mjs` | a primeira partida guiada e o jogador simulado que a testa |
+| `autoguide.mjs`, `guide.mjs`, `novato.mjs` | a primeira partida guiada, no ataque automático e nos botões, e o jogador simulado que a testa |
 | `tips.mjs`, `discover.mjs` | dicas de primeira vez; o que cada partida revela na enciclopédia |
 | `feel.mjs` | tremor (tem teto; `H.shake` só avisa que houve explosão), câmera lenta e prêmio da cadeia |
 | `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
@@ -69,6 +70,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | `fps.mjs` | medidor de FPS no canto; F3 ou clique abre os detalhes. Cronometra `sim.step`, `draw` e `stamp` por fora (`notas/fps-notas.md`) |
 | `chest.mjs`, `loot.mjs` | a tela de sorteio do baú; o que saiu, a raridade e o ritmo (`notas/bau-notas.md`) |
 | `gate.mjs` | a trava das telas que abrem no meio da ação: clique ou tecla de quem estava jogando não escolhe nada (`notas/bau-notas.md`) |
+| `danger.mjs` | o que fere o jogador e quão rápido; o aviso é de `hud.mjs` (`notas/perigo-notas.md`) |
 | `aim.mjs` | do cursor para o ponto do chão: mirar em qualquer parte do corpo desenhado vale pelos pés (`notas/mira-notas.md`) |
 | `quality.mjs` | baixa a qualidade do desenho quando a placa não dá conta e a devolve depois (`notas/polimento-notas.md`) |
 | `result.mjs` | o resultado da partida com o que a simulação não soma: baús abertos e armas evoluídas |
@@ -148,7 +150,7 @@ Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVEN
 | `STATE` | Valor | O que é |
 |---|---|---|
 | `none`, `oil` | 0, 1 | seco, óleo |
-| `fire` | 2 | em chamas: perde vida e fere o dobro ao encostar |
+| `fire` | 2 | em chamas: perde vida; encostado no jogador, queima aos poucos além de morder |
 | `ice` | 3 | congelado: parado, não fere |
 | `shock` | 4 | choque: perde vida, metade da velocidade |
 | `tar` | 5 | piche: metade da velocidade e **vale como encharcado** |
@@ -359,6 +361,32 @@ Para ler, chame `sim.chests()` depois de cada `step`. Devolve os baús abertos n
 - **`chest` e `evolve` continuam**, com os mesmos campos, um para cada item. Quem contava baús por `chest` passa a contar itens.
 - **No chão**, o quarto campo de `picks` diz se o baú é de chefe; o tipo continua 3 nos dois.
 
+## Área de acerto dos projéteis
+
+O centro fica nos pés (`x`, `y` do zumbi), e é para lá que `web/aim.mjs` aponta: não mova um sem mudar o outro.
+
+- **Míssil de frente:** estoura no círculo do corpo, com 3 de folga. O raio é o do tipo, vezes `ELITE_SIZE` no elite.
+- **Míssil de raspão:** onde ele passaria reto, vale também a beirada do desenho (`on_drawing`, em `weapons.blood`). Nos comuns, folga de 7 (`GRAZE`), vezes `ELITE_SIZE` no elite; nos chefes, uma elipse que sobe mais do que desce a partir dos pés, com as medidas de `notas/mira-notas.md`. Arte nova de chefe pede medida nova ali.
+- **Bala, chumbo, lança e bumerangue:** só o círculo do corpo mais o raio do projétil.
+- **Lança-mísseis com número par:** os dois do meio vão paralelos, a 14 um do outro (`TWIN_GAP`). Um alvo parado e sozinho é acertado até 900 de distância, em todos os níveis (`hits_tests.blood`).
+
+## O que fere o jogador
+
+Todo dano passa por `damage_player(w, quanto, HARM_*)`, em `hazards.blood`, onde estão também os números.
+
+- **Perigo de chão** é o fogo que fere e o zumbi em chamas encostado. Vale só o pior dos dois, sem somar. Os primeiros 0,35 s não ferem; o dano começa em um quarto e chega ao cheio 1,5 s depois. O teto é 20% da vida cheia por segundo. Fora do perigo, a conta volta no mesmo ritmo.
+- **Respiro:** golpe que tira 10% da vida cheia ou mais (explosão, investida, pisão) protege por 0,6 s de outros golpes e do chão. Do contato, não.
+- **Reserva:** de uma vez somem no máximo 45% da vida cheia, e ela devolve 27,5% por segundo. Só pesa quando o jogador iria de cheio a morto em menos de 2 s. Vale para tudo, até o contato.
+- **O que o próprio jogador põe no mundo só o fere se ele mirou:** o Napalm da mão fere, e o barril da mão jogado no botão também; os que saíram sozinhos, não. Coquetéis e Muralha nunca ferem.
+
+Para a página:
+
+- `sim.harm()`, depois de cada `step`: `[{ source, damage }]`, da pior fonte para a menor. `source` é um de `HARMS`: `contact`, `groundFire`, `burning` (zumbi em chamas encostado), `spit`, `explosion` ou `boss`. Vazio se nada feriu.
+- `sim.killer`: a fonte do golpe final, ou `null`.
+- `w[H.heat]`: segundos em perigo de chão, de 0 a 1,85. De 0,35 em diante está ferindo; antes disso já dá para avisar.
+- `w[H.shieldT]`: segundos de respiro que restam.
+- O sétimo campo de `puddles` é 1 no fogo que não fere: desenhe-o diferente do que fere.
+
 ## Eventos e configuração da partida
 
 `Sim`, em `web/sim.mjs`, já cuida de tudo isto:
@@ -394,7 +422,7 @@ São no máximo 128 eventos de cada tipo por passo, com vaga própria por tipo: 
 | `xp` | jogador | XP do fragmento | `xp`, com `size` |
 | `medkit`, `magnet` | onde estava o item | cura, no kit | `medkit`, `magnet` |
 | `hurt` | jogador | dano; vida que restou | `hurt`, com `strength` |
-| `death` | jogador | | `death` |
+| `death` | jogador | quem matou, posição em `HARMS` | `death` |
 | `levelUp` | jogador | nível novo | `levelUp` |
 | `enraged` | zumbi | | `enraged` |
 | `chainUp` | abate que passou de faixa | multiplicador novo; abates | nenhum: `audio.frame` já toca |
@@ -405,6 +433,23 @@ São no máximo 128 eventos de cada tipo por passo, com vaga própria por tipo: 
 - **`death` vem na mesma lista do último `hurt`.** Depois dele o mundo continua andando, sem o jogador.
 
 A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius`, `rerolls`, `fireDuration`, `groundFireImmune`, `shockJumps` e `shatterRadius`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage`, `spawnRate`, `elitesPerWave`, `cleanerAt`, `bossHp`, `colossusChain` e o novo `hordeHp` (vida da horda e dos elites, sem os chefes). Todas as armas iniciais já existem. `info.furyAge` já traz o valor da partida.
+
+### Ataque automático
+
+Os dois ataques da mão disparam sozinhos por padrão; só a isca é manual. A configuração aceita `auto` no primeiro nível (ausente ou `true`: os dois automáticos; `false`: os dois nos botões) e, para separar, `autoFire` (detonador) e `autoPrep` (preparador), que valem mais que `auto`. Em `sim`, `auto`, `autoFire` e `autoPrep` leem e mudam a partida em curso; recomeçar volta ao que está na configuração. **Ligado, o bit do botão em `zb_tick` é ignorado; desligado, vale como sempre.**
+
+| Na mão | No automático |
+|---|---|
+| Lança-mísseis, Morteiro | disparam sempre que a recarga deixa, para a mira, com ou sem alguém lá |
+| Lança-chamas | abre com zumbi no alcance do cone, ou barril apagado, e fecha 0,3 s depois (`JET_HOLD`); os jatos curtos dos níveis 3 e 5 também contam |
+| Rifle Tesla | dispara com zumbi no alcance e na direção da mira, com 0,1 rad de tolerância (`TESLA_LOOK`) |
+| Galão, Granada criogênica | sorteia uma de 12 direções entre as que têm zumbi, e uma distância de 60 a 440; cai no zumbi daquele lado mais perto dessa distância |
+| Barril, Carga | o mesmo, de 120 em diante; caem apagados, à espera do detonador |
+
+- **Sem ninguém na faixa, o preparador não sai** e a carga fica guardada. O sorteio é o da simulação: a mesma semente repete a partida.
+- **O que cai sem o jogador escolher não o pune:** o óleo não o atrasa e o barril não o fere. No botão, sim.
+- As evoluções não mudam de regra: disparam junto com a arma.
+- **Onde vai cair:** na seção `throws`, `x + vx * t` e `y + vy * t`, com `t` no campo 4.
 
 `sim.result()` devolve o que `menus.finish` espera, com `won` e `bosses` de verdade e `scrap: 0`, porque não há carta de sucata.
 

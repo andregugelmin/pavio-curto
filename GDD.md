@@ -44,12 +44,14 @@ Um jogo de sobrevivência contra hordas, para navegador, em partidas de 15 minut
 |---|---|
 | WASD ou setas | mover |
 | Mouse | mirar |
-| Botão esquerdo (segurar) | **detonador**: a arma mirada que causa explosão, fogo ou choque |
-| Botão direito | **preparador**: arremessa no cursor algo que aplica um estado |
+| sozinho | **detonador**: a arma que causa explosão, fogo ou choque sai para onde você mira |
+| sozinho | **preparador**: arremessa algo que aplica um estado para um lado ao acaso onde há zumbis |
 | Espaço | **isca**: atrai os zumbis de uma área por 4 s, recarga de 8 s |
 | Esc | pausa |
 
-Segurar o botão em vez de atirar sozinho é de propósito: não atirar é uma decisão quando a horda está encharcada.
+Só a isca é manual. A opção "ataque manual" devolve o detonador ao botão esquerdo e o preparador ao direito, no cursor.
+
+Até a 0.9 os dois ficavam nos botões, para que não atirar fosse uma decisão com a horda encharcada. No automático, a decisão passa a ser para onde mirar e onde ficar.
 
 As duas armas da mão são as do personagem, a partida inteira. Todas as outras vêm por carta, são **automáticas** e não pedem atenção.
 
@@ -104,7 +106,9 @@ O contador aparece grande na tela enquanto a cadeia corre, e o som sobe de tom a
 ### Perigo para o jogador
 
 - Suas explosões não ferem você, para o jogo fluir.
-- **Fogo no chão e zumbi em chamas ferem** (o dobro do contato normal).
+- **Fogo no chão e zumbi em chamas ferem aos poucos:** há uma folga curta, o dano cresce enquanto você fica e tem teto. Atravessar correndo custa pouco; parar mata em uns 6 s. Não somam entre si.
+- **Fogo que suas armas automáticas criam não fere você.** Só o Napalm da mão.
+- **Ninguém vai de cheio a morto em menos de 2 s,** e um golpe grande protege por 0,6 s de outros golpes.
 - **O óleo que você joga com a mão deixa você 15% mais lento.** O das armas automáticas, não.
 - Explosão de Inflado e de barril fere.
 
@@ -432,3 +436,5 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Baú com vários itens:** 3 no de elite, 5 no de chefe. O item novo é raro de propósito: sorteado sem critério, ele ocupa o espaço que o jogador escolheria.
   - **O Regenerador para de se curar** enquanto apanha e enquanto tem um estado. Antes, só com o Lança-mísseis, ele levava 53 s para cair aos 3:00 e não caía mais aos 4:30.
   - **Mira certa sempre acerta.** Número par de projéteis tem sempre um na linha da mira; o míssil acerta também a beirada do corpo desenhado, e nenhum projétil pula ninguém entre dois passos.
+  - **O fogo avisa antes de matar.** Uma poça de Napalm aos 5:00 matava em 1,4 s, e quatro zumbis em chamas em 0,3 s; agora levam 5,9 s e 2 s. Atravessar uma poça correndo custa 2 de vida, e não 46.
+  - **Os dois ataques da mão disparam sozinhos,** a pedido. O jato e o raio só abrem com alvo na frente, e o preparador só sai com zumbi ao alcance.

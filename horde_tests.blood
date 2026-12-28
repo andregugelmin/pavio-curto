@@ -5,6 +5,7 @@ test "a horda nasce cada vez mais rapido" {
     let z = zombies()
     let g = grid()
     init(mut w, 5)
+    by_hand(mut w)
     w[H_HP] = 1.0e9
     run(mut w, mut z, mut g, idle(), 600)
     let early = w[H_SPAWNED]

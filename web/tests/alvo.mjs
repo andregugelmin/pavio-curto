@@ -11,7 +11,7 @@ export const PLAYER = { x: 2000, y: 2000 };
 /// Partida com um inimigo do tipo `kind` em (dx, dy) do jogador, que não anda nem morre de contato.
 export async function scene({ character = 'sapador', kind = 0, dx = 0, dy = 0, seed = 1, level = 1, elite = 0 }) {
   const base = buildConfig(everything, character, 1), items = Object.fromEntries(Object.keys(base.items).map(id => [id, level]));
-  const sim = await Sim.create(module, seed, { ...base, items, pool: [], bonus: { ...base.bonus, hpMax: 1e6 } });
+  const sim = await Sim.create(module, seed, { ...base, items, auto: false, pool: [], bonus: { ...base.bonus, hpMax: 1e6 } });
   const at = { x: PLAYER.x + dx, y: PLAYER.y + dy };
   sim.step({}); // para existir um zumbi de verdade no buffer
   for (let i = 0; i < 600 && !sim.w[H.nz]; i++) sim.step({});

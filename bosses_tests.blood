@@ -300,7 +300,8 @@ test "modo sem fim: so depois de vencer, limpa em volta e a morte mantem a vitor
     let t = w[H_TIME]
     run(mut w, mut z, mut g, idle(), 10)
     assert w[H_TIME] > t
-    damage_player(mut w, 1.0e6)
+    w[H_HP] = 1.0
+    damage_player(mut w, 10.0, HARM_CONTACT)
     assert w[H_OVER] == OVER_DEAD
     assert w[H_WON] == 1.0
     endless(mut w, mut z)

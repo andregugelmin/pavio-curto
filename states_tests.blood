@@ -53,7 +53,7 @@ test "fogo passa por contato e acaba sozinho, mesmo numa horda densa" {
     for i in 0..200u64 { assert z[i * ZS + Z_STATE] == STATE_NONE }
 }
 
-test "zumbi em chamas fere o dobro, e o congelado nao fere" {
+test "zumbi em chamas fere mais que o limpo, e o congelado nao fere" {
     let lost: [f32; 3] = [0.0, 0.0, 0.0]
     let states: [f32; 3] = [STATE_NONE, STATE_FIRE, STATE_ICE]
     for round in 0..3u64 {
@@ -70,7 +70,8 @@ test "zumbi em chamas fere o dobro, e o congelado nao fere" {
         lost[round] = 100.0 - w[H_HP]
     }
     assert lost[0] > 0.0
-    assert std.f32.abs(lost[1] / lost[0] - 2.0) < 0.05
+    // queima aos poucos: a conta exata está em hazards_tests
+    assert lost[1] > lost[0] * 1.1 && lost[1] < lost[0] * 2.0
     assert lost[2] == 0.0
 }
 
@@ -291,11 +292,15 @@ test "fogo no chao fere o jogador, menos quem e a prova de fogo" {
     let px = w[H_PX]
     let py = w[H_PY]
     add_fire(mut w, px, py, 60.0, 5.0, 1.0)
+    // depois de dois segundos ele já fere por inteiro
+    run(mut w, mut z, mut g, idle(), 120)
+    let hp = w[H_HP]
+    assert hp < 100.0
     run(mut w, mut z, mut g, idle(), 60)
     assert w[H_IN_FIRE] == 1.0
-    assert std.f32.abs(100.0 - w[H_HP] - GROUND_FIRE_MIN) < 0.2
+    assert std.f32.abs(hp - w[H_HP] - GROUND_FIRE_MIN) < 0.2
     w[CFG0 + CFG_FIREPROOF] = 1.0
-    let hp = w[H_HP]
+    hp = w[H_HP]
     run(mut w, mut z, mut g, idle(), 60)
     assert w[H_HP] == hp
     assert w[H_IN_FIRE] == 0.0

@@ -18,8 +18,8 @@ export function createShowcase({ sim, drawer, frames, menus, calm, zoom }) {
 
   function begin() {
     const base = buildConfig(EVERYTHING, CAST[seen++ % CAST.length], 1);
-    // mais gente e um jogador que não morre: é vitrine, não vale nada
-    sim.restart((Math.random() * 1e6) | 0, { ...base, bonus: { ...base.bonus, hpMax: 60, blastRadius: 1.35 }, rules: { ...base.rules, spawnRate: 3 } });
+    // o robô joga pelos botões; mais gente e um jogador que não morre: é vitrine, não vale nada
+    sim.restart((Math.random() * 1e6) | 0, { ...base, auto: false, bonus: { ...base.bonus, hpMax: 60, blastRadius: 1.35 }, rules: { ...base.rules, spawnRate: 3 } });
     frames.reset(); drawer.reset(); effects.reset();
     think = robot.strategies.c.make(); tick = 0; late = 0; drawn = '';
     while (sim.w[H.time] < WARM_UP) step();

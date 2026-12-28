@@ -163,7 +163,7 @@ priv fn step_butcher(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, dt: f
         if w[H_CHARGE_HIT] == 0.0 && dx * dx + dy * dy < reach * reach {
             w[H_CHARGE_HIT] = 1.0
             let hurt = CHARGE_HURT * cfg(w, CFG_CONTACT)
-            damage_player(mut w, hurt)
+            damage_player(mut w, hurt, HARM_BOSS)
         }
     }
     if w[H_CHARGE_T] > 0.0 { return }
@@ -246,7 +246,7 @@ priv fn step_colossus(mut w: [f32], mut z: [f32], x: f32, y: f32, dt: f32) {
     let dy = w[H_PY] - y
     if dx * dx + dy * dy < STOMP_RADIUS * STOMP_RADIUS {
         let hurt = STOMP_HURT * cfg(w, CFG_CONTACT)
-        damage_player(mut w, hurt)
+        damage_player(mut w, hurt, HARM_BOSS)
     }
 }
 

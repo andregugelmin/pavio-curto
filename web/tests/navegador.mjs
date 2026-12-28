@@ -27,7 +27,7 @@ export async function until(expression, ms = 15000) {
   for (const end = Date.now() + ms; Date.now() < end; await wait(30)) if (await run(expression)) return;
   throw new Error(`não aconteceu: ${expression}`);
 }
-export const mouse = (type, [x, y]) => send('Input.dispatchMouseEvent', { type, x, y, ...(type === 'mouseMoved' ? {} : { button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 }) });
+export const mouse = (type, [x, y], { button = 'left' } = {}) => send('Input.dispatchMouseEvent', { type, x, y, ...(type === 'mouseMoved' ? {} : { button, buttons: type === 'mousePressed' ? (button === 'left' ? 1 : 2) : 0, clickCount: 1 }) });
 export const click = async at => { await mouse('mousePressed', at); await mouse('mouseReleased', at); };
 export const key = (type, code, name = code, extra = {}) => send('Input.dispatchKeyEvent', { type, code, key: name, windowsVirtualKeyCode: { Enter: 13, Space: 32, Digit1: 49, KeyT: 84 }[code], ...(type === 'keyDown' && { text: { Enter: '\r', Space: ' ' }[code] ?? name }), ...extra });
 export const spot = id => run(`(() => { const r = document.querySelector('${id}').getBoundingClientRect(); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]; })()`);

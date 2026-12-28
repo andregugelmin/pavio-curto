@@ -3,7 +3,7 @@
 import { H } from './sim.mjs';
 
 export function createNovice(rnd, { reaction = 0.9, error = 45 } = {}) {
-  let seen = null, wait = 0, off = [0, 0], turn = 0, walk = [1, 0];
+  let seen = null, wait = 0, off = [0, 0], turn = 0, walk = [1, 0], through = [1, 0], lapse = 3;
   return (sim, view, dt) => {
     const { w, z, ZS } = sim, px = w[H.px], py = w[H.py];
     let near = null, nd = Infinity, sx = 0, sy = 0;
@@ -27,6 +27,21 @@ export function createNovice(rnd, { reaction = 0.9, error = 45 } = {}) {
       const dx = view.target.x - px, dy = view.target.y - py, d = Math.hypot(dx, dy);
       [act.ax, act.ay] = d > 135 ? [dx / d, dy / d] : [0, 0];
     }
+    const away = view.target && Math.hypot(view.target.x - px, view.target.y - py);
+    if (view.id === 'lead') {
+      // atravessa o lugar e segue em frente, desviando de quem está em cima
+      if (away > 40) through = [(view.target.x - px) / away, (view.target.y - py) / away];
+      const x = through[0] + sx * 0.4, y = through[1] + sy * 0.4, d = Math.hypot(x, y) || 1;
+      [act.ax, act.ay] = [x / d, y / d];
+    }
+    if (view.keys === 'aim' && (wait -= dt) <= 0) {
+      // com o ataque automático a mira é o gatilho; de vez em quando se distrai e mira no mais próximo
+      if ((lapse -= dt) < -0.5) lapse = rnd() * 6;
+      if (view.id === 'shoot') { act.mx = view.target.x + off[0]; act.my = view.target.y + off[1]; if (away > 180) [act.ax, act.ay] = [(view.target.x - px) / away, (view.target.y - py) / away]; }
+      else if (lapse > 0) { act.mx = px * 2 - view.target.x + off[0]; act.my = py * 2 - view.target.y + off[1]; }
+      return act;
+    }
+    if (view.keys === 'aim' || view.id === 'lead' || view.id === 'drop') return act;
     if (view.target) { act.mx = view.target.x + off[0]; act.my = view.target.y + off[1]; }
     if ((wait -= dt) > 0) return act;
     // ansioso: tenta atirar enquanto a tela pede para esperar

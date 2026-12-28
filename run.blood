@@ -21,7 +21,7 @@ pub const EV_XP: u64 = 13 // fragmento recolhido: XP
 pub const EV_MEDKIT: u64 = 14 // kit recolhido: cura
 pub const EV_MAGNET: u64 = 15
 pub const EV_HURT: u64 = 16 // jogador ferido: dano, vida que restou
-pub const EV_DEATH: u64 = 17
+pub const EV_DEATH: u64 = 17 // quem matou: HARM_*
 pub const EV_LEVEL_UP: u64 = 18 // nível novo
 pub const EV_ENRAGED: u64 = 19 // zumbi entrou em fúria
 pub const EV_CHAIN_UP: u64 = 20 // cadeia passou de faixa: multiplicador, abates
@@ -94,6 +94,7 @@ priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
 priv fn clear_events(mut w: [f32]) {
     w[H_NEV] = 0.0
     w[H_NLOOT] = 0.0
+    for i in 0..N_HARMS { w[H_HARM + i] = 0.0 }
     for i in 0..N_EVENTS { w[EVC0 + i] = 0.0 }
 }
 
@@ -125,6 +126,9 @@ pub const CFG_BOSS_HP: u64 = 16
 pub const CFG_COLOSSUS: u64 = 17
 // vida da horda e dos elites, sem os chefes
 pub const CFG_HORDE_HP: u64 = 18
+// 1 se o detonador e o preparador da mão disparam sozinhos; 0 devolve cada um ao seu botão
+pub const CFG_AUTO_FIRE: u64 = 19
+pub const CFG_AUTO_PREP: u64 = 20
 // nível inicial de cada item, na ordem de ITEM_*
 pub const CFG_ITEMS: u64 = 24
 // 1 se o item pode sair nas cartas
@@ -133,7 +137,8 @@ pub const CFG_LEN: u64 = 152
 
 priv fn cfg(w: [f32], key: u64) -> f32 { w[CFG0 + key] }
 
-/// Configuração neutra: Lança-mísseis e Galão, todos os itens nas cartas, nenhum bônus ou regra.
+/// Configuração neutra: Lança-mísseis e Galão, todos os itens nas cartas, nenhum bônus ou regra,
+/// ataques da mão no automático.
 pub fn default_config(mut w: [f32]) {
     for i in 0..CFG_LEN { w[CFG0 + i] = 1.0 }
     w[CFG0 + CFG_FURY_AGE] = FURY_AGE

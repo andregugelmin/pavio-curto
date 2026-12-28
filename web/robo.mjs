@@ -297,11 +297,47 @@ export const strategies = {
   },
 };
 
+// ---- ataque automático, o padrão do jogo: a simulação dispara e arremessa; ao robô restam andar, mirar e a isca ----
+
+/// Mira no que já está preparado (`ripe`), quando juntou o bastante ou a horda chegou perto. Enquanto não junta, mira em
+/// quem está em cima ou no aglomerado mais limpo, para não gastar o preparo cedo.
+const aimer = ({ ripe, reach, enough = () => 10 }) => () => (s, w) => {
+  const move = moving(s), at = (t, bait = false) => ({ ...move, mx: t?.x ?? s.px, my: t?.y ?? s.py, bait });
+  const map = ripe(s), clump = densest(s, map, 0, reach);
+  if (w[H.baitCd] <= 0) {
+    // a isca junta a horda na poça mais nova; sem poça, no preparo que já existe
+    const pool = s.puddles.filter(p => (p.kind === PUDDLE.oil || p.kind === PUDDLE.ice) && Math.hypot(p.x - s.px, p.y - s.py) > 150).at(-1);
+    const t = pool ?? (s.close >= 5 ? densest(s, s.all, 150, 480) : null);
+    if (t) return at(t, true);
+  }
+  if (clump && (clump.n >= enough(w[H.time]) || (s.near?.d < 70 && clump.n >= 6))) return at(clump);
+  if (s.near?.d < 90) return at(s.near);
+  const boss = s.bosses.find(b => !b.plates && Math.hypot(b.x - s.px, b.y - s.py) < reach + b.r);
+  if (boss) return at(boss);
+  return at(densest(s, s.all.map((n, i) => n - map[i]), 90, reach) ?? clump ?? s.near);
+};
+
+/// O Lança-chamas só abre com alguém na frente: varre quem está perto e, sem ninguém, acende o barril ao alcance.
+const sweeper = () => (s, w) => {
+  const move = moving(s), at = (t, bait = false) => ({ ...move, mx: t?.x ?? s.px, my: t?.y ?? s.py, bait });
+  const far = s.barrels.filter(p => { const d = Math.hypot(p.x - s.px, p.y - s.py); return d > p.r && d < 460; }).at(-1);
+  if (far && w[H.baitCd] <= 0) return at(far, true);
+  return at((s.near?.d < 60 && s.near) || densest(s, s.all, 0, 190) || s.near);
+};
+
+const AUTO = {
+  c: aimer({ ripe: s => s.oil, reach: 600, enough: t => Math.min(45, 10 + 0.25 * t) }), f: sweeper,
+  g: aimer({ ripe: s => s.ice, reach: 480 }), h: aimer({ ripe: s => s.ice, reach: 480 }),
+};
+
 // quem prepara também caça o chefe, até onde a arma alcança
 for (const [key, reach] of Object.entries({ c: 600, f: 170, g: 480, h: 480 })) {
   const { make } = strategies[key], hunt = hunter(reach);
   strategies[key].make = () => { const think = make(); return (s, w) => hunt(s, think(s, w)); };
+  strategies[key].auto = AUTO[key];
 }
+// quem começa também joga no automático. Os que só atiram ficam nos botões: no automático, todo mundo prepara
+strategies.e.auto = strategies.e.make;
 
 /// Quem não planeja tudo de antemão, e joga como a estratégia dela: `monta` completa o que já tem e aceita o que o
 /// sorteio traz; `acaso` pega qualquer carta. São elas que medem a variedade: cada semente dá outra construção.

@@ -24,7 +24,9 @@ test('a dica da família aparece, some com o tempo, fica guardada e não volta',
   tips.update(sim, true);
   assert.equal(tips.view, null, 'espera a partida guiada');
   tips.update(sim, false);
-  assert.deepEqual([tips.view.id, tips.view.keys], ['fire', 'fire']);
+  assert.deepEqual([tips.view.id, tips.view.keys], ['fire', 'aim'], 'no automático, só a mira');
+  sim.auto = false; tips.update(sim, false);
+  assert.equal(tips.view.keys, 'fire');
   for (let i = 0; i < 700; i++) tips.update(sim, false);
   assert.deepEqual([learned, tips.view], [['fire'], null]);
   const again = createTips(learned, () => assert.fail('já vista'));

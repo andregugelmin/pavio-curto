@@ -1,0 +1,77 @@
+namespace zumbis
+
+// Tudo que tira vida do jogador passa por aqui. Três proteções, para a tela cheia continuar justa:
+// 1. perigo de chão (fogo e zumbi em chamas) tem folga, cresce devagar, não soma e tem teto por segundo;
+// 2. um golpe grande dá um respiro contra outros golpes e contra o chão;
+// 3. uma reserva impede ir de cheio a morto em menos de 2 s, some o que somar.
+
+/// De onde veio o dano: a posição em H_HARM. `web/sim.mjs` repete a ordem em HARM.
+pub const HARM_CONTACT: u64 = 0
+pub const HARM_FIRE: u64 = 1 // fogo no chão
+pub const HARM_BURNING: u64 = 2 // zumbi em chamas encostado
+pub const HARM_SPIT: u64 = 3
+pub const HARM_BLAST: u64 = 4 // Inflado, elite Explosivo, barril
+pub const HARM_BOSS: u64 = 5 // investida e pisão
+pub const N_HARMS: u64 = 6
+
+// segundos no perigo de chão até ele começar a ferir, e daí até ferir por inteiro
+pub const HAZARD_GRACE: f32 = 0.35
+pub const HAZARD_RAMP: f32 = 1.5
+// com que parte do dano ele começa
+pub const HAZARD_START: f32 = 0.25
+// o máximo por segundo, em parte da vida cheia
+pub const HAZARD_CAP: f32 = 0.2
+
+// golpe que tira ao menos isto da vida cheia dá o respiro, que dura estes segundos
+pub const BLOW: f32 = 0.1
+pub const BLOW_SHIELD: f32 = 0.6
+
+// a reserva: quanto da vida cheia pode sumir de uma vez, e quanto ela devolve por segundo. Somam 1 em 2 s
+pub const BURST: f32 = 0.45
+pub const BURST_BACK: f32 = 0.275
+
+/// Fere o jogador. Golpe é tudo que chega de uma vez; contato e perigo de chão ferem a cada passo.
+priv fn damage_player(mut w: [f32], amount: f32, source: u64) {
+    if w[H_OVER] != 0.0 { return }
+    let full = w[H_HP_MAX]
+    if source != HARM_CONTACT && w[H_SHIELD_T] > 0.0 { return }
+    let room = std.f32.max(full * BURST - w[H_RECENT], 0.0)
+    let hurt = std.f32.min(amount * (1.0 - stat(w, ITEM_ARMOR, 0)), room)
+    if hurt <= 0.0 { return }
+    w[H_RECENT] += hurt
+    if source >= HARM_SPIT && hurt >= full * BLOW { w[H_SHIELD_T] = BLOW_SHIELD }
+    let left = std.f32.max(w[H_HP] - hurt, 0.0)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    w[H_HP] = left
+    w[H_HURT] = 0.25
+    w[H_HARM + source] += hurt
+    emit(mut w, EV_HURT, px, py, hurt, left)
+    if left <= 0.0 {
+        w[H_OVER] = OVER_DEAD
+        w[H_KILLER] = source.to_f32()
+        emit(mut w, EV_DEATH, px, py, source.to_f32(), 0.0)
+        burst(mut w, px, py, 80, 260.0, 1.2, 0.0, 0.0, 0.0)
+    }
+}
+
+/// O chão e os zumbis em chamas, uma vez por passo: vale só o pior dos dois.
+/// `burning`: quantos em chamas encostam no jogador.
+priv fn step_hazards(mut w: [f32], burning: f32, dt: f32) {
+    w[H_SHIELD_T] = std.f32.max(w[H_SHIELD_T] - dt, 0.0)
+    w[H_RECENT] = std.f32.max(w[H_RECENT] - w[H_HP_MAX] * BURST_BACK * dt, 0.0)
+    let bite = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT)
+    let ground = if w[H_IN_FIRE] != 0.0 { std.f32.max(bite * 2.0, GROUND_FIRE_MIN) } else { 0.0 }
+    let heat = bite * std.f32.min(burning, CONTACT_CAP)
+    let worst = std.f32.max(ground, heat)
+    if worst <= 0.0 || w[H_OVER] != 0.0 {
+        w[H_HEAT] = std.f32.max(w[H_HEAT] - dt, 0.0)
+        return
+    }
+    let grown = (w[H_HEAT] - HAZARD_GRACE) / HAZARD_RAMP
+    w[H_HEAT] = std.f32.min(w[H_HEAT] + dt, HAZARD_GRACE + HAZARD_RAMP)
+    if grown < 0.0 { return }
+    let part = HAZARD_START + (1.0 - HAZARD_START) * std.f32.min(grown, 1.0)
+    let rate = std.f32.min(worst, w[H_HP_MAX] * HAZARD_CAP) * part
+    damage_player(mut w, rate * dt, if ground >= heat { HARM_FIRE } else { HARM_BURNING })
+}
