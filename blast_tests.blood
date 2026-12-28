@@ -151,7 +151,7 @@ test "Mistura instavel acende secos, e um seco aceso nao acende outro seco" {
     let w = empty_world()
     let z = zombies()
     let g = grid()
-    // no nível 5 a chance é de 11% por explosão direta
+    // no nível 5 a chance é de 17% por explosão direta
     set_item(mut w, ITEM_MIX, 5)
     add_row(mut w, mut z, 400, 0.05, false)
     boom(mut w, mut z, mut g, FX, FY, 60.0, 1.0)
@@ -159,7 +159,7 @@ test "Mistura instavel acende secos, e um seco aceso nao acende outro seco" {
     for i in 0..400 {
         if z[i * ZS + Z_FUSE] > 0.0 { lit += 1 }
     }
-    assert lit > 22 && lit < 70
+    assert lit > 40 && lit < 100
     // a segunda leva: um só aceso como seco, no meio de secos resistentes
     w[H_NZ] = 0.0
     add_row(mut w, mut z, 40, 1.0, false)

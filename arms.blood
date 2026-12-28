@@ -10,6 +10,8 @@ const AUTO_SLOW: f32 = 1.8
 const TESLA_SLOW: f32 = 1.2
 // o óleo só ajuda quem está em volta dele, e a arma não escolhe tão bem onde jogar
 const CAN_SLOW: f32 = 1.2
+// o barril do automático cai longe e espera o pavio: com a recarga cheia, quase não pega ninguém
+const BARREL_SLOW: f32 = 1.2
 // quanto da vida a mais da horda o dano destas armas acompanha
 const ARMS_GROWTH: f32 = 0.5
 const CRIT_FACTOR: f32 = 3.0
@@ -247,6 +249,7 @@ priv fn auto_interval(w: [f32], id: u64) -> f32 {
     if id == ITEM_TESLA { return stat(w, id, 2) * TESLA_SLOW }
     if id == ITEM_CAN { return stat(w, id, 1) * CAN_SLOW }
     if id == ITEM_CRYO { return stat(w, id, 1) * AUTO_SLOW }
+    if id == ITEM_BARREL { return stat(w, id, 2) * BARREL_SLOW }
     if id == ITEM_PULSE { return stat(w, id, 1) }
     if item_category(id) < 2 { return stat(w, id, 2) * AUTO_SLOW }
     stat(w, id, 2)

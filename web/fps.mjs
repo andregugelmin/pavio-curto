@@ -17,6 +17,34 @@ const QUALITIES = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 const decimal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
 
+/// Quantos quadros por segundo a máquina faria sem esperar a tela. Processador e placa trabalham ao mesmo tempo, então
+/// quem manda é o mais lento dos dois. `work` e `gpu`: ms por quadro; zero ou menos quer dizer que não se sabe.
+export const possibleFps = (work, gpu = 0) => (work > 0 ? 1000 / Math.max(work, gpu) : 0);
+
+/// Quanto a placa leva por quadro. A resposta chega alguns quadros depois, sem espera.
+export function createGpuClock(gl) {
+  let timer, query = null, asked = false, open = false, ms = 0;
+  const forget = () => { timer = undefined; query = null; asked = open = false; ms = 0; };
+  gl.canvas.addEventListener('webglcontextlost', forget);
+  return {
+    begin() {
+      if (gl.isContextLost()) return;
+      if (timer === undefined) { timer = gl.getExtension('EXT_disjoint_timer_query_webgl2'); query = timer && gl.createQuery(); }
+      if (!query) return;
+      if (asked) {
+        if (!gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) return;
+        asked = false;
+        // `disjoint`: a placa mudou de ritmo no meio e a conta não vale
+        if (!gl.getParameter(timer.GPU_DISJOINT_EXT)) { const v = gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6; ms = ms ? ms + (v - ms) * 0.1 : v; }
+      }
+      gl.beginQuery(timer.TIME_ELAPSED_EXT, query); open = true;
+    },
+    end() { if (open && !gl.isContextLost()) { gl.endQuery(timer.TIME_ELAPSED_EXT); asked = true; } open = false; },
+    /// Ms por quadro; zero quando o navegador não conta.
+    get ms() { return ms; },
+  };
+}
+
 /// As contas, sem página: `push` guarda um quadro e `read` resume os últimos `span` ms em `out`.
 export function createFrameLog() {
   const time = new Float32Array(CAP), parts = new Float32Array(CAP * PARTS), slow = new Float32Array(64);
@@ -75,14 +103,15 @@ export function createFrameLog() {
   };
 }
 
-export function createFpsMeter({ root, sim, drawer, prefs, onToggle = () => {} }) {
-  root.innerHTML = '<div class="fps-caixa"><button type="button" tabindex="-1" aria-expanded="false"><b></b> <span>FPS</span></button>'
+export function createFpsMeter({ root, sim, drawer, prefs }) {
+  root.innerHTML = '<div class="fps-caixa"><button type="button" tabindex="-1" aria-expanded="false"><b></b> <span>FPS</span> <span></span></button>'
     + `<div class="fps-mais" hidden><canvas aria-hidden="true"></canvas><dl></dl></div></div>`;
-  const button = root.querySelector('button'), number = root.querySelector('b'), more = root.querySelector('.fps-mais');
+  const button = root.querySelector('button'), about = button.lastElementChild, number = root.querySelector('b'), more = root.querySelector('.fps-mais');
   const canvas = root.querySelector('canvas'), ctx = canvas.getContext('2d'), list = root.querySelector('dl');
   const log = createFrameLog(), bars = new Float32Array(WIDTH), cells = {};
   for (const [id, label] of Object.entries({
-    fps: 'FPS médio', sim: 'Simulação', min: 'FPS mínimo', draw: 'Desenho', low: '1% pior', rest: 'Resto do jogo', worst: 'Pior quadro', wait: 'Espera',
+    fps: 'FPS médio', sim: 'Simulação', can: 'FPS possível', draw: 'Desenho', min: 'FPS mínimo', rest: 'Resto do jogo',
+    low: '1% pior', wait: 'Espera', worst: 'Pior quadro', gpu: 'Placa',
     zombies: 'Zumbis', steps: 'Passos por quadro', particles: 'Partículas', quality: 'Qualidade',
   })) {
     const row = document.createElement('div'), dt = document.createElement('dt');
@@ -92,6 +121,7 @@ export function createFpsMeter({ root, sim, drawer, prefs, onToggle = () => {} }
     list.append(row);
   }
   let detailed = false, last = 0, began = 0, simMs = 0, drawMs = 0, steps = 0, textAt = 0, drawAt = 0, colors = null;
+  const gpu = createGpuClock(drawer.gl);
   const work = { sim: 0, draw: 0, rest: 0, steps: 0 };
 
   // cronômetros em volta do que custa: valem para a partida, para o fundo do menu e para o console
@@ -107,11 +137,15 @@ export function createFpsMeter({ root, sim, drawer, prefs, onToggle = () => {} }
   const ms = v => `${decimal.format(v)} ms`;
 
   function texts() {
-    write(number, whole.format(log.read(SHORT).fps));
+    const s = log.read(SHORT), can = s.draw > 0 ? possibleFps(s.sim + s.draw + s.rest, gpu.ms) : 0;
+    write(number, whole.format(s.fps));
+    // sem desenho (as telas de menu) não há o que prever
+    write(about, can ? `· até ${whole.format(can)}` : '');
     if (!detailed) return;
     const r = log.read(WINDOW), { w } = sim;
     write(cells.fps, decimal.format(r.fps)); write(cells.min, decimal.format(r.min)); write(cells.low, decimal.format(r.low)); write(cells.worst, ms(r.worst));
     write(cells.sim, ms(r.sim)); write(cells.draw, ms(r.draw)); write(cells.rest, ms(r.rest));
+    write(cells.can, can ? whole.format(can) : '–'); write(cells.gpu, gpu.ms ? ms(gpu.ms) : '–');
     write(cells.wait, ms(Math.max(0, r.frame - r.sim - r.draw - r.rest)));
     write(cells.zombies, whole.format(w[H.nz])); write(cells.particles, whole.format(w[sim.sections.particles.count]));
     write(cells.steps, decimal.format(r.steps)); write(cells.quality, QUALITIES[prefs().quality]);
@@ -154,16 +188,18 @@ export function createFpsMeter({ root, sim, drawer, prefs, onToggle = () => {} }
       if (last && now > last) log.push(now - last, work.sim, work.draw, work.rest, work.steps);
       last = now;
       began = performance.now(); simMs = drawMs = steps = 0;
+      gpu.begin();
       if (root.hidden) return;
       if (now - textAt >= TEXT_EVERY) { textAt = now; texts(); }
       if (detailed && now - drawAt >= DRAW_EVERY) { drawAt = now; graph(now); }
     },
     end() {
+      gpu.end();
       work.sim = simMs; work.draw = drawMs; work.steps = steps;
       work.rest = Math.max(0, performance.now() - began - simMs - drawMs);
     },
     /// Abre ou fecha os detalhes. Com o medidor desligado nas opções, a tecla ainda os abre.
-    toggle() { detailed = !detailed; meter.refresh(); onToggle(detailed); },
+    toggle() { detailed = !detailed; meter.refresh(); },
     /// Depois de mudar as opções ou o tamanho da janela.
     refresh() {
       root.hidden = !prefs().fps && !detailed;
@@ -175,7 +211,7 @@ export function createFpsMeter({ root, sim, drawer, prefs, onToggle = () => {} }
     },
     get detailed() { return detailed; },
     /// Para conferir no console: `jogo.fps.ler()` traz os números crus dos últimos 8 s.
-    ler: (span = WINDOW) => ({ ...log.read(span) }),
+    ler: (span = WINDOW) => { const r = { ...log.read(span) }; return { ...r, can: possibleFps(r.sim + r.draw + r.rest, gpu.ms), gpu: gpu.ms }; },
   };
   // sem foco: o espaço da isca não pode acionar o botão
   button.addEventListener('mousedown', ev => ev.preventDefault());

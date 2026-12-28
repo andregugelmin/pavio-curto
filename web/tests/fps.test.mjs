@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFrameLog } from '../fps.mjs';
+import { createFrameLog, possibleFps } from '../fps.mjs';
 
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} não é ${b}`);
 
@@ -34,4 +34,8 @@ test('no gráfico um engasgo ocupa o tempo que durou e não muda de tamanho ao a
     const wide = log.columns(bars, 1000, now).filter(v => v === 200).length;
     assert.ok(wide === 20 || wide === 21, `${wide} colunas`);
   }
+});
+
+test('o FPS possível é o do mais lento entre processador e placa', () => {
+  assert.deepEqual([possibleFps(2, 0), possibleFps(2, 4), possibleFps(5, 4), possibleFps(0, 4)], [500, 250, 200, 0]);
 });

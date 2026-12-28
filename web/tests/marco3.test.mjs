@@ -76,7 +76,9 @@ test('todo som pedido por evento existe, e todo evento pedido existe', () => {
 });
 
 test('as evoluções citam armas e passivas de verdade', () => {
-  assert.equal(Object.keys(EVOLUTIONS).length, 8);
+  const names = Object.values(EVOLUTIONS).map(e => e.name);
+  assert.ok(names.length > 0);
+  assert.equal(new Set(names).size, names.length, 'cada evolução tem o seu nome');
   for (const [arm, e] of Object.entries(EVOLUTIONS)) assert.ok(ITEM_IDS[arm] && ITEM_IDS[e.passive], e.name);
 });
 

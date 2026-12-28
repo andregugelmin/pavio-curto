@@ -6,7 +6,9 @@ Código em `web/fps.mjs`; estilo no fim de `web/game.css`; contas testadas em `w
 
 ## O que cada número diz
 
-- **Número simples:** quadros mostrados no último meio segundo, atualizado 4 vezes por segundo.
+- **Número simples:** "75 FPS · até 169" é o FPS de agora e o possível. Média de meio segundo, atualizada 4 vezes por segundo.
+- **FPS possível:** 1000 dividido pelo maior entre o tempo do processador (simulação + desenho + resto) e o da placa, porque os dois trabalham ao mesmo tempo. É só uma conta: nenhum quadro a mais é desenhado. Some nas telas de menu que não desenham. É estimativa e tende a ficar abaixo do real, porque com mais quadros cada um levaria menos passos de simulação.
+- **Placa:** tempo da placa de vídeo por quadro (extensão `EXT_disjoint_timer_query_webgl2`). Sem a extensão fica "–", e o possível conta só o processador.
 - **Detalhes:** últimos 8 s. "1% pior" é o FPS dos quadros que formam o 1% mais lento.
 - **Simulação, desenho, resto do jogo:** tempo do processador por quadro. "Desenho" não inclui a placa de vídeo.
 - **Espera:** o que sobra do quadro: a tela, a placa ou outro programa. Espera alta com FPS baixo aponta para fora do código do jogo.
@@ -32,10 +34,14 @@ Comparado com contadores meus, por fora dos dele, ao longo dos mesmos quadros (t
 - **Custo:** 0,015 ms por quadro com os detalhes abertos e 0,0005 ms só com o número.
 - **Painel a 150% com chefe em 1600 × 900:** os detalhes sobem e não cobrem a vida do chefe.
 
+## Sem modo sem limite
+
+Houve por pouco tempo um modo que desenhava sem esperar a tela. O dono do projeto pediu para tirar: gastava energia e os quadros a mais não apareciam. O "até N" responde à mesma pergunta sem esse custo.
+
 ## Sem verificar
 
 - Tela acima de 75 Hz. O medidor guarda 4.096 quadros, o que cobre os 8 s até uns 500 por segundo.
 - Outros navegadores.
 - Com o painel do navegador atrás de outra janela, os quadros caem para 1 a 30 por segundo. O medidor mostra isso, mas não é o jogo.
 
-Capturas: `fps-simples-pequena.jpg`, `fps-detalhes-pequena.jpg`, `fps-simples-grande.jpg`, `fps-detalhes-grande.jpg`, `fps-detalhes-menu.jpg`.
+Capturas: `fps-simples-pequena.jpg`, `fps-detalhes-pequena.jpg`, `fps-simples-grande.jpg`, `fps-detalhes-grande.jpg`, `fps-detalhes-menu.jpg`. Com o FPS possível: `fps-possivel-pequena.jpg`, `fps-possivel-grande.jpg` (nesta, a barra vermelha à esquerda é da montagem da cena).

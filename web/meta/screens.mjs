@@ -16,7 +16,7 @@ const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda' };
 
 const SWITCHES = {
   muted: 'Sem som', calm: 'Reduzir piscadas e tremor', colorblind: 'Cores para daltônicos',
-  fps: 'Medidor de FPS', autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida',
+  autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida', fps: 'Medidor de FPS',
 };
 
 /// `render/renderer.mjs` (QUALITY) diz o que cada uma liga.
