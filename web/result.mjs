@@ -5,7 +5,7 @@ import { EVENT, ITEM_IDS } from './sim.mjs';
 export function createTally() {
   let chests = 0;
   return {
-    listen(sim) { chests += sim.eventCount(EVENT.chest); },
+    listen(sim) { chests += sim.eventCount(EVENT.loot); },
     /// O resultado até agora, no formato de `readResult`.
     result: sim => ({ ...sim.result(), chests, evolved: ITEM_IDS.filter((_, i) => sim.evolved(i)) }),
   };

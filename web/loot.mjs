@@ -1,6 +1,6 @@
 // O que saiu do baú e o ritmo do sorteio. Só lógica, sem página: a simulação já sorteou e aplicou; aqui se decide
 // em que ordem e em que hora cada coisa aparece. A tela é chest.mjs.
-import { EVENT, EVOLUTIONS, H, ITEM_IDS } from './sim.mjs';
+import { EVOLUTIONS, ITEM_IDS } from './sim.mjs';
 
 const MAX_LEVEL = 5;
 
@@ -11,23 +11,10 @@ export const RARITY = {
   epic: { name: 'Nível máximo', color: '#ffc43d', rank: 2 },
   evolution: { name: 'Evolução', color: '#ff6a2b', rank: 3 },
 };
-/// Um item do baú: { item, from, to, evolved }. `item` fora da lista é cura.
+/// Um item do baú, como `sim.chests()` devolve: { item, from, to, evolved }. `item` fora da lista é cura.
 export function rarityOf({ from, to, evolved }) {
   return evolved ? 'evolution' : from === 0 && to > 0 ? 'rare' : to >= MAX_LEVEL ? 'epic' : 'common';
 }
-
-/// Lê os baús abertos no último passo: [{ boss, drops }]. `before`: os níveis de antes do passo, que dizem de quanto cada item subiu.
-export function readChests(sim, before) {
-  const drops = [], levels = Float32Array.from(before);
-  sim.eachEvent((type, x, y, item, level) => {
-    if (type === EVENT.evolve) drops.push({ item, from: MAX_LEVEL, to: MAX_LEVEL, evolved: true });
-    if (type !== EVENT.chest) return;
-    drops.push({ item, from: levels[item] ?? 0, to: level, evolved: false });
-    if (item < levels.length) levels[item] = level;
-  });
-  return drops.length ? [{ boss: false, drops }] : [];
-}
-export const levelsOf = sim => sim.w.slice(H.items, H.items + ITEM_IDS.length);
 
 /// Para `jogo.bau` e as capturas: [['saw', 3], ['missile', 'evolve']] vira os itens de um baú.
 export const fakeDrops = list => list.map(([id, to, from = to - 1]) => {
@@ -36,26 +23,34 @@ export const fakeDrops = list => list.map(([id, to, from = to - 1]) => {
   return to === 'evolve' ? { item, from: MAX_LEVEL, to: MAX_LEVEL, evolved: true } : { item, from: id === 'heal' ? 0 : from, to: id === 'heal' ? 0 : to, evolved: false };
 });
 
-/// Segundos: até a tampa abrir; da tampa à primeira parada; quanto cada espera cresce; a mais para uma evolução; o destaque dela.
-const OPEN = 0.55, FIRST = 0.85, GAP = 0.5, GROWTH = 1.2, HOLD = 0.9, SHOW = 2.3, CALM_GAP = 0.45;
+/// O ritmo de cada baú, em segundos. `land`: o baú bate no chão (o de elite já está lá); `open`: a tampa abre; `first`: da
+/// tampa à primeira parada; `gap`: até a segunda, e cada espera cresce `growth`; `last`: a mais na última; `after`: da
+/// última parada ao resumo. Evolução: `hold` a mais de giro, e `show` de tela cheia.
+/// A tampa do chefe abre 0,88 s depois da batida, e a de elite em 0,55: é quando o som `chest` a abre.
+export const PACE = {
+  elite: { land: 0, open: 0.55, first: 0.85, gap: 0.5, growth: 1.2, last: 0, after: 0.45, hold: 0.5, show: 1.5 },
+  boss: { land: 0.45, open: 1.33, first: 0.85, gap: 0.5, growth: 1.2, last: 0.85, after: 0.7, hold: 0, show: 1.5 },
+};
+const CALM_GAP = 0.45;
 
-/// O roteiro: { open, drops, stops, shows, end }. A evolução fica por último, que é onde o suspense está; o resto, na
+/// O roteiro: { land, open, drops, stops, shows, end }. A evolução fica por último, que é onde o suspense está; o resto, na
 /// ordem em que saiu. `shows[i]`: [começo, fim] do destaque, ou null.
 export function planLoot({ boss, drops }, calm = false) {
-  const order = [...drops.filter(d => !d.evolved), ...drops.filter(d => d.evolved)], open = calm ? 0.1 : boss ? OPEN * 1.6 : OPEN;
-  let t = open + (calm ? 0 : FIRST), gap = GAP;
-  const stops = [], shows = [];
+  const pace = PACE[boss ? 'boss' : 'elite'], order = [...drops.filter(d => !d.evolved), ...drops.filter(d => d.evolved)];
+  const open = calm ? 0.1 : pace.open, stops = [], shows = [];
+  let t = open + (calm ? 0 : pace.first), gap = pace.gap;
   order.forEach((d, i) => {
     if (calm) t += CALM_GAP;
     else {
-      if (i) { t += gap; gap *= GROWTH; }
-      if (d.evolved) t += HOLD;
+      if (i) { t += gap; gap *= pace.growth; }
+      if (i && i === order.length - 1) t += pace.last;
+      if (d.evolved) t += pace.hold;
     }
     stops.push(t);
-    shows.push(d.evolved ? [t + (calm ? 0 : 0.35), t + SHOW] : null);
-    if (d.evolved) t += SHOW;
+    shows.push(d.evolved ? [t + (calm ? 0 : 0.35), t + 0.35 + pace.show] : null);
+    if (d.evolved) t += 0.35 + pace.show;
   });
-  return { open, drops: order, stops, shows, end: t + (calm ? 0.1 : 0.45) };
+  return { land: calm ? 0 : pace.land, open, drops: order, stops, shows, end: t + (calm || shows.at(-1) ? 0.1 : pace.after) };
 }
 
 /// A que distância do resultado, em ícones, a coluna está `left` segundos antes de parar. Corre firme e freia no fim;
@@ -66,8 +61,8 @@ export function reelAt(left, brake = 0.7) {
   return left < brake ? SPEED * left * left / (2 * brake) : SPEED * (left - brake / 2);
 }
 
-/// O resumo em uma linha: '1 evolução, 1 arma nova e 2 níveis a mais'. `isPassive(item)` separa arma de passiva.
-export function summarize(drops, isPassive) {
+/// O que o baú rendeu, somado: [[2, 'níveis a mais'], ...], do melhor ao mais comum. `isPassive(item)` separa arma de passiva.
+export function countLoot(drops, isPassive) {
   const n = { evo: 0, arm: 0, passive: 0, level: 0, heal: 0 };
   for (const d of drops) {
     if (d.evolved) n.evo++;
@@ -75,8 +70,11 @@ export function summarize(drops, isPassive) {
     else if (d.from) n.level += d.to - d.from;
     else { n[isPassive(d.item) ? 'passive' : 'arm']++; n.level += d.to - 1; }
   }
-  const say = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
-  const parts = [...say(n.evo, 'evolução', 'evoluções'), ...say(n.arm, 'arma nova', 'armas novas'), ...say(n.passive, 'passiva nova', 'passivas novas'),
-    ...say(n.level, 'nível a mais', 'níveis a mais'), ...say(n.heal, 'cura', 'curas')];
+  return [[n.evo, 'evolução', 'evoluções'], [n.arm, 'arma nova', 'armas novas'], [n.passive, 'passiva nova', 'passivas novas'], [n.level, 'nível a mais', 'níveis a mais'], [n.heal, 'cura', 'curas']]
+    .filter(([k]) => k).map(([k, one, many]) => [k, k === 1 ? one : many]);
+}
+/// O mesmo em uma linha: '1 evolução, 1 arma nova e 2 níveis a mais'.
+export function summarize(drops, isPassive) {
+  const parts = countLoot(drops, isPassive).map(p => p.join(' '));
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts.at(-1)}` : parts[0] ?? '';
 }

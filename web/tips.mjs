@@ -16,7 +16,7 @@ const ripe = sim => Object.keys(EVOLUTIONS).map(Number).find(i => sim.level(i) >
 /// que o jogador fez, e quantas vezes. `time`: some sozinha depois de tantos segundos e conta como vista.
 const TIPS = [
   { id: 'chest', time: 15, when: (sim, s) => s.chest !== null, target: s => s.chest,
-    view: () => ({ note: 'Baú', text: 'Pegue: ele melhora uma arma sua' }), done: [EVENT.chest, 1] },
+    view: () => ({ note: 'Baú', text: 'Pegue: ele sorteia itens para você' }), done: [EVENT.loot, 1] },
   { id: 'butcher', time: 12, when: (sim, s) => s.boss === KIND.butcher, done: [EVENT.charge, 3],
     view: () => ({ note: 'Açougueiro', text: 'Ele avisa e corre reto: saia da faixa vermelha' }) },
   { id: 'hive', time: 10, when: (sim, s) => s.boss === KIND.hive, done: [EVENT.split, 1],

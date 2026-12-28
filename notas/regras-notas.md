@@ -9,7 +9,7 @@ O formato está na seção "Baús" do `AGENTS.md`. Constantes em `progress.blood
 - **Item novo é regra nova.** O baú antigo só subia nível do que o jogador tinha. A chance de um em cinco é uma escolha, não uma medida: mais que isso e o baú enche os 12 espaços no lugar do jogador.
 - **Uma evolução por baú.** Com duas armas prontas, a segunda espera o próximo.
 - **Falta medir o equilíbrio.** O jogador passa a receber o triplo por elite e o quíntuplo por chefe. Rodar `--montagem` e `--cheia`: o `GDD.md` (0.9) registra que baú generoso tira o valor de escolher bem.
-- **Na página:** `readChests` pode virar `sim.chests()`; `result.mjs` conta baús por `chest` e agora conta itens, precisa passar para `loot`; a dica em `tips.mjs` fala em uma arma só; `loot` ainda não tem som próprio.
+- **Na página:** `text` do Regenerador em `web/meta/codex.mjs` ainda diz que ele "recupera vida o tempo todo"; agora só se cura depois de 3 s sem apanhar.
 
 ## Regenerador
 
@@ -31,7 +31,7 @@ O "depois" já inclui o leque novo dos mísseis; só com a regra da cura, 3:00 n
 
 - **Veloz, Explosivo e Escoltado** caem no mesmo tempo (até 1,2 s de diferença). O modificador não os torna mais duros.
 - **Isolante** cai no mesmo tempo com míssil, mas leva mais com armas de estado: aos 1:30, 31,6 s contra 26,4 com o Rifle Tesla no nível 2. É o que ele promete ser. Aos 3:00 ele não cai em 60 s com o Rifle Tesla.
-- **O problema que sobra é de todos os elites:** a partir dos 4:00 nenhum cai em 15 s só com a arma inicial, e o Rifle Tesla sozinho já leva 26 s ou mais aos 1:30. Vem de `ELITE_HP` (25) vezes o endurecimento da horda. O Gordo é o pior: 101 mil de vida aos 4:30. É número de equilíbrio e ficou como está.
+- **O problema que sobra é de todos os elites:** aos 4:30 nenhum cai em 15 s só com o Lança-mísseis, o Morteiro ou o Rifle Tesla, e o Rifle Tesla já leva 26 s ou mais aos 1:30. Só o Lança-chamas dá conta (12 s no Andarilho, medido com a regra antiga). Vem de `ELITE_HP` (25) vezes o endurecimento da horda. O Gordo é o pior: 101 mil de vida aos 4:30. É número de equilíbrio e ficou como está.
 
 ## Projéteis
 
@@ -53,3 +53,17 @@ O que fazia o tiro atravessar, do lado da simulação:
 - **Não mudou:** a explosão mede a distância ao centro do elite, não à beirada. Bala e chumbo não ganharam a folga do desenho.
 
 Tempo por passo, mediana, com 16 mil zumbis e outra sessão usando a máquina, versões intercaladas: só a horda, 12,5 ms antes e 12,4 depois; com até 542 projéteis no ar, 9,3 e 9,4.
+
+## O que mudou para o robô
+
+`--so-robo`, sementes 1 a 6, com o wasm de antes, o de baús com Regenerador e o de tudo. São poucas partidas: serve de aviso, não de medida.
+
+| critério | antes | baús e Regenerador | tudo |
+|---|---|---|---|
+| descuidado, tempo médio | 2:54 | 2:49 | **4:28, falha** |
+| só Lança-mísseis morre antes dos 5:00 | 50%, falha | 33%, falha | passa (4 de 6) |
+| quem prepara cai abaixo de metade da vida | falha | falha | falha |
+| nível 20 perto dos 6:00 | 5:18, falha | passa | passa |
+
+- **O descuidado mais longo vem da mira.** Só apareceu com os projéteis novos: o tiro que atravessava agora acerta. Precisa de um acerto no equilíbrio.
+- **As outras falhas já existiam** no wasm de antes, nestas sementes.

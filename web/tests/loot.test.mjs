@@ -18,12 +18,13 @@ test('a evolução para por último e nada se perde', () => {
     assert.ok(plan.end >= plan.shows.at(-1)[1]);
   }
 });
-test('o suspense cresce e o sorteio não se arrasta', () => {
-  const plain = five.filter(d => !d.evolved), { stops, end } = planLoot({ boss: true, drops: plain });
-  const gaps = stops.slice(1).map((s, i) => s - stops[i]);
-  assert.ok(gaps.every((g, i) => !i || g > gaps[i - 1]));
-  assert.ok(end < 5);
-  assert.ok(planLoot({ boss: true, drops: five }).end < 9);
+test('o suspense cresce, o de elite é rápido e o de chefe dura mais', () => {
+  const plain = five.filter(d => !d.evolved), boss = planLoot({ boss: true, drops: [...plain, plain[0]] }), small = planLoot({ boss: false, drops: plain.slice(0, 3) });
+  for (const { stops } of [boss, small]) { const gaps = stops.slice(1).map((s, i) => s - stops[i]); assert.ok(gaps.every((g, i) => !i || g > gaps[i - 1])); }
+  assert.equal(boss.stops.length, 5);
+  assert.ok(boss.end >= 6 && boss.end <= 7, `chefe ${boss.end}`);
+  assert.ok(small.end >= 2.5 && small.end <= 3.2, `elite ${small.end}`);
+  assert.ok(planLoot({ boss: true, drops: five }).end < 8);
 });
 test('a fita anda sempre para o resultado e para nele', () => {
   for (const brake of [0.7, 1.1, 1.7]) for (let t = 3; t > 0; t -= 0.01) assert.ok(reelAt(t, brake) >= reelAt(t - 0.01, brake) - 0.14);

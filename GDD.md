@@ -259,7 +259,7 @@ Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segu
 
 **Cercos:** o primeiro minuto é calmo. A partir de 1:15, a cada 45 s, chegam 55 zumbis a mais por segundo durante 6 s, e quase metade dos andarilhos vira Corredor em disparada, mais rápido que o jogador por 5 s. Com um chefe avisado ou em campo não há cerco. É o que põe em perigo quem joga bem antes do Açougueiro.
 
-**Contato, por segundo e por zumbi encostado:** 0,5 no primeiro minuto, 8 aos 2:00, 16 aos 3:00, 26 aos 4:00 e 31 aos 5:00; depois, mais 14 por minuto. **Vida da horda:** 3 vezes a inicial aos 2:00, 12 aos 4:00 e 22 aos 5:00; depois, mais 28 vezes por minuto. É depois dos 5:00 que a construção decide a partida.
+**Contato, por segundo e por zumbi encostado:** 0,5 no primeiro minuto, 8 aos 2:00, 18 aos 3:00, 31 aos 4:00 e 36 aos 5:00; depois, mais 14 por minuto. **Vida da horda:** 3 vezes a inicial aos 2:00, 12 aos 4:00 e 22 aos 5:00; depois, mais 28 vezes por minuto. É depois dos 5:00 que a construção decide a partida.
 
 Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado.
 

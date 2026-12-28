@@ -13,7 +13,7 @@ const FIELDS = {
   flashes: { x: 0, y: 1, age: 2, radius: 3 },
   puddles: { x: 0, y: 1, time: 2, radius: 3, kind: 4, tame: 6 },
   orbs: { x: 0, y: 1, value: 2, pull: 3 },
-  picks: { x: 0, y: 1, kind: 2 },
+  picks: { x: 0, y: 1, kind: 2, big: 3 },
   mines: { x: 0, y: 1, arming: 2 },
   bombs: { x: 0, y: 1, time: 2 },
   spits: { x: 0, y: 1, vx: 2, vy: 3 },

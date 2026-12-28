@@ -75,7 +75,7 @@ const FIELDS = {
   zombies: { x: 0, y: 0, kx: 0, ky: 0, hp: 0, kind: 0, state: 0, stateTime: 0, age: 0, fuse: 0, phase: 0, radius: 0, elite: 0, buried: 0, haste: 0 },
   puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100], kind: [6, 0], tame: [2, 0] },
   orbs: { x: [0, 0], y: [1, 0], pull: [2, 0], value: [4, 1] },
-  picks: { x: [0, 0], y: [1, 0], kind: [4, 0] },
+  picks: { x: [0, 0], y: [1, 0], kind: [4, 0], big: [5, 0] },
   mines: { x: [0, 0], y: [1, 0], arming: [4, 0] },
   barrels: { x: [0, 0], y: [1, 0], fuse: [4, 0], kind: [5, 0] },
   spits: { x: [0, 0], y: [1, 0], vx: [2, 1], vy: [3, 0] },
@@ -471,7 +471,7 @@ class Renderer {
     range.hero = s.count;
 
     // por cima da horda
-    each('picks', v => { const def = PICKS[r.names.picks[v.kind | 0]] ?? PICKS.kit, k = def.beam ?? 1; glyphs.add(v.x, v.y, 26 * k, 5, ...def.color, 0.42 * k, 0, 0); this.#thing(s, def.name, v.x, v.y, { h: 3 + (calm ? 0 : 2 * Math.sin(clock * 3.4 + v.x)), shadow: 11, angle: 1.1 }); light(v.x, v.y, 130 * k, def.color, 0.9); });
+    each('picks', v => { const def = PICKS[r.names.picks[v.kind | 0]] ?? PICKS.kit, k = (def.beam ?? 1) * (v.big > 0 ? 1.5 : 1); glyphs.add(v.x, v.y, 26 * k, 5, ...def.color, 0.42 * k, 0, 0); this.#thing(s, def.name, v.x, v.y, { size: v.big > 0 ? 1.7 : 1, h: 3 + (calm ? 0 : 2 * Math.sin(clock * 3.4 + v.x)), shadow: v.big > 0 ? 18 : 11, angle: 1.1 }); light(v.x, v.y, 130 * k, def.color, 0.9); });
     each('missiles', v => { const big = evolved('missile'), x = v.x - v.vx * back, y = v.y - v.vy * back, a = Math.atan2(v.vy, v.vx), n = Math.hypot(v.vx, v.vy) || 1; glyphs.add(x - v.vx / n * 9, y - v.vy / n * 9 - SHOT_HEIGHT, big ? 40 : 26, 7, ...(big ? [2, 0.25, 0.5] : [1.7, 0.5, 0.08]), 1, a, 0); this.#thing(s, 'missile', x, y, { h: SHOT_HEIGHT, angle: a, size: big ? 1.4 : 1, shadow: 5 }); light(x, y, big ? 210 : 150, [1.7, 0.85, 0.3]); if (Math.random() < 0.55 * q.density) { r.sparks.now = clock; r.sparks.cloud(PUFF.smoke, x, y - 12, -v.vx * 0.05, -v.vy * 0.05, 0, 0.75, 3, 11, 6); } });
     each('throws', v => {
       const def = THROWS[r.names.throws[v.kind | 0]] ?? THROWS.can, left = v.time + back, u = Math.max(0, Math.min(1, 1 - left / def.time)), h = 14 * (1 - u) + 4 * def.rise * u * (1 - u), x = v.x - v.vx * back, y = v.y - v.vy * back;

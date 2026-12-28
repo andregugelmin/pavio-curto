@@ -1,32 +1,39 @@
 # Baú com sorteio
 
-A simulação sorteia e aplica; a tela só revela. `web/loot.mjs` tem a lógica (leitura dos eventos, raridade, roteiro, resumo), `web/chest.mjs` a tela, `web/tests/loot.test.mjs` os testes. Capturas: `bau-*.jpg`.
+A simulação sorteia e aplica; a tela só revela, a partir de `sim.chests()` (seção "Baús" do `AGENTS.md`). `web/loot.mjs` tem a lógica (raridade, roteiro, contagem), `web/chest.mjs` a tela. Capturas de uma partida real: `bau-real-chefe.jpg` e `bau-real-elite.jpg`; a de `bau-real-evolucao.jpg` é de demonstração, com `jogo.bau`. As outras `bau-*.jpg` são da versão antiga.
 
 ## Como anda
 
-- A tampa treme e abre, as colunas giram e param uma a uma, com espera 20% maior a cada parada. A evolução para sempre por último, com 0,9 s a mais de giro, e toma a tela por 2 s.
-- Duração até o resumo: elite 3 s, chefe 4 s; com uma evolução, cerca de 6 s e 8 s.
+- Elite: 3 colunas, 2,95 s até o resumo; 4,95 s com evolução.
+- Chefe: 5 colunas, 6,41 s; 7,66 s com evolução. A tela escurece, o baú cai no meio dela, treme cada vez mais com luz saindo pela fresta e abre em 1,33 s. Moedas e papel picado aumentam a cada parada; a última coluna demora 0,85 s a mais, com as outras apagadas. No fim, a contagem do que foi ganho sobe de 0.
+- O ritmo dos dois está em `PACE`, em `loot.mjs`. A tampa do chefe abre 0,88 s depois da batida porque é quando o som `chest` a abre: mudou um, mude o outro.
+- A evolução para sempre por último e toma a tela por 1,5 s; no de chefe, com tremor e chuva.
+- O tremor segue a força escolhida nas opções.
+- No chão, o baú de chefe é 1,7 vez maior.
 - Raridade é o que o jogador ganhou: cinza, nível a mais; azul, arma ou passiva nova; dourado, chegou ao nível 5; laranja, evolução.
 - Clique em qualquer lugar, Enter, Espaço ou Esc: girando, mostra tudo; no fim, fecha. Cada fase começa travada (abaixo).
-- Reduzir piscadas: nada gira, treme nem solta faísca; os itens aparecem um a cada 0,45 s.
+- Reduzir piscadas: nada gira, treme, cai nem solta faísca; os itens aparecem um a cada 0,45 s.
 
 `jogo.bau([['saw', 3], ['luck', 1], ['missile', 'evolve']], true)` mostra um baú de chefe sem mexer na partida e devolve a tela; `.at(2)` leva a animação ao segundo 2.
 
-## Sons pedidos (para a sessão de som)
+## Sons
+
+Todos já existem; não falta nenhum. `chest` leva `size` (1 elite, 2 chefe) e, no de chefe, toca quando o baú bate no chão, não quando a tela abre.
 
 | nome | quando | opções |
 |---|---|---|
-| `chest` | a tela abre, tampa fechada (já existe) | |
+| `chest` | o baú chega, tampa fechada | `size` |
 | `lootSpin` | a tampa abriu e as colunas giram | `columns`; `seconds`, até a última parar |
 | `lootStop` | cada coluna que para | `step`, de 0 em diante; `rarity`, de 0 (nível a mais) a 3 (evolução) |
 | `lootEvolve` | o destaque da evolução | |
 | `lootEnd` | o resumo | `rarity`, a maior do baú |
 
-Vão por `log.play`, como os sons das cartas. O que ainda não existe em `SOUNDS` não quebra: `lootStop` usa `cardPick`, `lootEvolve` usa `evolve`, os outros calam (`SPARE`, em `game.mjs`). Quando os sons entrarem, passam a tocar sem mudar a página. Ao pular, só `lootEnd` toca, e um `lootSpin` em curso precisa calar nele: a página não tem como parar um som.
+Ao pular, só `lootEnd` toca, e um `lootSpin` em curso precisa calar nele: a página não tem como parar um som.
 
-## Falta ligar à simulação
+## Conferido
 
-Hoje um baú dá um item só e o evento não diz se era de chefe, então todos aparecem como de elite. O ponto de ligação é um só: `readChests`, em `loot.mjs`, que devolve `[{ boss, drops: [{ item, from, to, evolved }] }]`. Também conferir `result.mjs`, que conta baús por evento `chest`, e a dica do baú em `tips.mjs`, que fala em uma arma só.
+- `web/tests/bau.test.mjs` joga na página, com o robô, até o primeiro baú de elite e o primeiro de chefe, e compara a tela com os níveis de antes e de depois. O robô leva vida a mais para chegar vivo ao chefe; o baú segue a regra normal. `CAPTURAS=pasta` guarda as fotos.
+- Fora da página, com vida normal: 59 baús em 10 partidas (49 de elite, 10 de chefe), com 18 evoluções, 11 itens novos, 24 níveis duplos do Trevo e 4 curas. A lista bateu com os níveis em todos.
 
 ## A trava de clique (`web/gate.mjs`)
 

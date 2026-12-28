@@ -347,7 +347,7 @@ O baú de elite dá 3 itens e o de chefe, 5 (`CHEST_ELITE` e `CHEST_BOSS`, em `p
 2. **Nível a mais** em algo que o jogador tem ou, em um de cada cinco (`CHEST_FRESH`), **item novo**, se houver espaço e a partida o libera. O novo é sorteado sem preferência por quem completa um par.
 3. **Cura** de 30, se não há mais nada a dar.
 
-Para ler, chame `sim.chests()` depois de cada `step`. Devolve os baús abertos naquele passo, já no formato de `readChests` e de `planLoot`, com os itens na ordem em que saíram:
+Para ler, chame `sim.chests()` depois de cada `step`. Devolve os baús abertos naquele passo, já no formato de `planLoot`, com os itens na ordem em que saíram:
 
 ```js
 [{ x, y, boss: true, drops: [{ item: 0, from: 5, to: 5, evolved: true }, { item: 32, from: 2, to: 3, evolved: false }] }]

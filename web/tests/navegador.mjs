@@ -1,6 +1,6 @@
 // A página de verdade no Edge ou no Chrome sem janela, com cliques e teclas de verdade, para os testes. NAVEGADOR=caminho usa outro.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,6 +43,11 @@ export async function open() {
     } catch { res.writeHead(404).end(); }
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
+  // perfis que testes antigos não puderam apagar, com o navegador ainda segurando os arquivos
+  for (const name of readdirSync(tmpdir()).filter(n => /^pavio-\w{6}$/.test(n))) try {
+    const old = join(tmpdir(), name);
+    if (Date.now() - statSync(old).mtimeMs > 600000) rmSync(old, { recursive: true, force: true });
+  } catch { /* fica para a próxima */ }
   profile = mkdtempSync(join(tmpdir(), 'pavio-'));
   browser = spawn(browserPath, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1366,768', '--mute-audio', '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
   const file = join(profile, 'DevToolsActivePort');
@@ -61,12 +66,16 @@ export async function open() {
   };
   await send('Runtime.enable');
   await send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
-  await until(`typeof jogo === 'object' && !!jogo.sim`);
+  await until(`(typeof jogo === 'object' && !!jogo.sim) || !!document.getElementById('erro')?.textContent`);
+  const error = await run(`document.getElementById('erro').textContent`);
+  if (error) throw new Error(`a página não abriu: ${error}`);
   await run(`jogo.store.setPrefs({ autoPause: false, tips: false }); 0`);
 }
 export async function close() {
   server?.close(); server?.closeAllConnections();
   if (socket) { await Promise.race([send('Browser.close').catch(() => {}), wait(2000)]); socket.close(); }
-  if (browser && browser.exitCode === null) { await Promise.race([new Promise(r => browser.once('exit', r)), wait(3000)]); browser.kill(); }
-  if (profile) try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* o navegador ainda segura um arquivo: fica na pasta temporária */ }
+  if (browser && browser.exitCode === null) { await Promise.race([new Promise(r => browser.once('exit', r)), wait(1500)]); browser.kill(); }
+  // o sistema às vezes segura por muito tempo o processo já encerrado: o teste não espera por ele
+  browser?.unref();
+  if (profile) try { rmSync(profile, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 }); } catch { /* o navegador ainda segura um arquivo: fica na pasta temporária */ }
 }

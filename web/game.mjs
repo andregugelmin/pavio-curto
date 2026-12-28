@@ -18,7 +18,7 @@ import { createHud } from './hud.mjs';
 import { createChest } from './chest.mjs';
 import { createGate } from './gate.mjs';
 import { ground } from './aim.mjs';
-import { fakeDrops, levelsOf, readChests } from './loot.mjs';
+import { fakeDrops } from './loot.mjs';
 import { createFpsMeter } from './fps.mjs';
 import { createQualityKeeper } from './quality.mjs';
 import { SaveStore } from './meta/save.mjs';
@@ -294,7 +294,7 @@ function openChest() {
   if (chest.open) return;
   release();
   audio.pause(true);
-  chest.start(chests[0], sim, { calm: store.prefs.calm });
+  chest.start(chests[0], sim, { calm: store.prefs.calm, shake: store.prefs.shake });
 }
 /// O jogo espera por uma tela: cartas, baú ou vitória.
 const waiting = () => sim.choosing || chests.length > 0 || !$('vitoria').hidden;
@@ -330,13 +330,12 @@ function readInput() {
 const marks = {};
 function step(input = readInput()) {
   if (guide?.locked && input.fire) { input.fire = false; guide.refuse(); }
-  const before = levelsOf(sim);
   sim.step(input);
   run.tally.listen(sim);
   sounds.listen(sim);
   feel.listen(sim);
   effects.listen(sim);
-  chests.push(...readChests(sim, before));
+  chests.push(...sim.chests());
   if (guide) {
     guide.update(input);
     if (guide.done) { guide = null; store.setPrefs({ tips: false }); }
@@ -502,6 +501,8 @@ const debug = {
   /// Liga a partida guiada na partida atual, mesmo já aprendida.
   guia() { if (!run) debug.recomecar(); return guide = createGuide(sim); },
   /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
+  /// Em que segundo está a animação do baú aberto.
+  tempoDoBau: () => chest.clock,
   /// Mostra um baú sem mexer na partida: jogo.bau([['saw', 3], ['luck', 1], ['missile', 'evolve']], true) é o de um chefe.
   /// Devolve a tela: `.at(2)` leva a animação ao segundo 2.
   bau(itens, chefe = false) { if (!run) debug.recomecar(); chests = [{ boss: chefe, drops: fakeDrops(itens) }]; chest.close(); debug.avancar(0); return chest; },

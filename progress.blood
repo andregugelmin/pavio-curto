@@ -212,9 +212,10 @@ priv fn open_chest(mut w: [f32], x: f32, y: f32, boss: bool) {
 priv fn chest_item(mut w: [f32], x: f32, y: f32) {
     let owned: f32 = 0.0
     let fresh: f32 = 0.0
+    let low = lowest_level(w)
     for id in 0..N_ITEMS {
-        if chest_gives(w, id, false) { owned += 1.0 }
-        if chest_gives(w, id, true) { fresh += 1.0 }
+        if chest_gives(w, id, false, low) { owned += 1.0 }
+        if chest_gives(w, id, true, low) { fresh += 1.0 }
     }
     if owned + fresh == 0.0 {
         heal(mut w, CARD_HEAL_HP)
@@ -226,7 +227,7 @@ priv fn chest_item(mut w: [f32], x: f32, y: f32) {
     if owned > 0.0 && fresh > 0.0 { novelty = rnd(mut w) < CHEST_FRESH }
     let r = std.f32.floor(rnd(mut w) * (if novelty { fresh } else { owned }) * 0.9999)
     for id in 0..N_ITEMS {
-        if chest_gives(w, id, novelty) {
+        if chest_gives(w, id, novelty, low) {
             if r == 0.0 {
                 raise_from_chest(mut w, id, x, y)
                 return
@@ -236,11 +237,22 @@ priv fn chest_item(mut w: [f32], x: f32, y: f32) {
     }
 }
 
-/// O baú pode dar este item? `fresh` pergunta pelos que o jogador ainda não tem.
-priv fn chest_gives(w: [f32], id: u64, fresh: bool) -> bool {
+/// O nível do item mais atrasado que o jogador tem.
+priv fn lowest_level(w: [f32]) -> u64 {
+    let low = MAX_LEVEL
+    for id in 0..N_ITEMS {
+        let level = level_of(w, id)
+        if level > 0 && level < low { low = level }
+    }
+    low
+}
+
+/// O baú pode dar este item? `fresh` pergunta pelos que o jogador ainda não tem. Dos que tem, só os mais atrasados,
+/// no nível `low`: levar uma arma até o 5 e evoluir é trabalho das cartas, senão o baú montaria no lugar do jogador.
+priv fn chest_gives(w: [f32], id: u64, fresh: bool, low: u64) -> bool {
     let level = level_of(w, id)
     if fresh { return level == 0 && card_for(w, id) is .Some(_) }
-    level > 0 && level < MAX_LEVEL
+    level == low && level < MAX_LEVEL
 }
 
 priv fn raise_from_chest(mut w: [f32], id: u64, x: f32, y: f32) {

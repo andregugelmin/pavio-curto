@@ -532,7 +532,7 @@ pub fn horde_toughness(t: f32) -> f32 {
 /// O primeiro minuto quase não fere; daí em diante a mordida cresce em linha reta, para um cerco dos 2:00 já assustar.
 pub fn contact_damage(t: f32) -> f32 {
     let early = std.f32.clamp((t - CALM) / (RAMP_END - CALM), 0.0, 1.0)
-    0.5 + 20.0 * early + 6.0 * ramp(t) + after_ramp(t) / 12.0
+    0.5 + 21.0 * early + 10.0 * ramp(t) + after_ramp(t) / 12.0
 }
 
 // o alívio de quem está aprendendo
