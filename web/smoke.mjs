@@ -10,7 +10,7 @@
 import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { Sim, H, Z, ITEMS, EVENT, EVENT_NAMES } from './sim.mjs';
+import { Sim, H, Z, ITEMS, ITEM_IDS, STATE, EVENT, EVENT_NAMES } from './sim.mjs';
 import { look, pickCard, strategies } from './robo.mjs';
 import { CHARACTERS } from './meta/data.mjs';
 import { MAX_THREAT, buildConfig, newProgress, readResult } from './meta/rules.mjs';
@@ -24,12 +24,14 @@ const module = isMainThread ? await WebAssembly.compile(readFileSync(arg('wasm',
 
 // a partida de quem abre o jogo pela primeira vez, salvo --personagem e --ameaca
 const progress = { ...newProgress(), threat: MAX_THREAT, achievements: ['eletricista', 'geada'] };
-const config = buildConfig(progress, arg('personagem', 'sapador'), Number(arg('ameaca', 1)));
+const configFor = character => buildConfig(progress, arg('personagem', character ?? 'sapador'), Number(arg('ameaca', 1)));
 
-async function play({ make, prefer, every = 6 }, seed, seconds, trace, watch) {
+async function play({ make, prefer, character, every = 6 }, seed, seconds, trace, watch) {
   const lines = [];
-  const sim = await Sim.create(module, seed, config), think = make();
+  const sim = await Sim.create(module, seed, configFor(character)), think = make();
   const marks = {};
+  // cadeia que não saiu do Tambor: ele encharca a tela por até 21 s, com Sangue frio no máximo
+  let drum = -99, plain = 0;
   let act, lost = 0, low = 1, worst = 0, total = 0, frames = 0, peak = 0;
   for (let i = 0; i < seconds * 60 && !sim.w[H.over]; i++) {
     while (sim.choosing) {
@@ -42,6 +44,8 @@ async function play({ make, prefer, every = 6 }, seed, seconds, trace, watch) {
     sim.step(act);
     const ms = performance.now() - t0;
     watch?.(sim);
+    if (sim.eventCount(EVENT.drum)) drum = sim.w[H.time];
+    if (sim.w[H.time] - drum > 22) plain = Math.max(plain, sim.w[H.chain]);
     worst = Math.max(worst, ms); total += ms; frames++;
     const w = sim.w;
     peak = Math.max(peak, w[H.nz]);
@@ -53,7 +57,7 @@ async function play({ make, prefer, every = 6 }, seed, seconds, trace, watch) {
     }
   }
   const w = sim.w;
-  return { sim, lines, marks, xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], level: w[H.level], low, lost, peak,
+  return { sim, lines, marks, xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], plain, level: w[H.level], low, lost, peak,
     dead: !!w[H.over], time: w[H.time], worst, mean: total / frames };
 }
 
@@ -81,10 +85,20 @@ if (!isMainThread) {
   await main();
 }
 
+/// Uma partida com `size` zumbis já fechando em volta de um jogador que não morre, sem nascer mais ninguém.
+async function crowd(size) {
+  const sim = await Sim.create(module, 42);
+  const quiet = () => { sim.w[H.hp] = 1e9; sim.step({}); while (sim.choosing) sim.choose(0); };
+  while (sim.w[H.nz] < size) { sim.w[H.spawnAcc] = Math.min(900, size - sim.w[H.nz]); quiet(); }
+  sim.w[H.spawnOn] = 0;
+  for (let i = 0; i < 120; i++) quiet();
+  return sim;
+}
+
 async function main() {
   const seeds = arg('sementes', '42,7,1234,99,2026,1,2,3,4,5,6,8,9,10,11,12,13,14,15,16').split(',').map(Number);
   const seconds = Number(arg('segundos', 300));
-  const only = arg('so', 'a,b,c,d,e').split(',');
+  const only = arg('so', 'a,b,c,d,e,f,g,h,i,j,k').split(',');
   const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
   console.log(`Robô de equilíbrio: até ${clock(seconds)} por partida, sementes ${seeds.join(', ')}`);
   // quando se chega a um nível, na média das partidas que chegaram
@@ -103,7 +117,7 @@ async function main() {
       const r = rs[i];
       r.lines.forEach(l => console.log(l));
       const at = n => r.marks[n] ? clock(r.marks[n]) : '—';
-      console.log(`  semente ${String(seed).padEnd(5)} ${(r.dead ? `morreu ${clock(r.time)}` : 'sobreviveu').padEnd(11)} | nível ${String(r.level).padStart(2)} (2: ${at(2)}, 10: ${at(10)}, 20: ${at(20)}) | XP ${r.xp.toFixed(0).padStart(6)} (${(100 * r.xp / (r.dropped || 1)).toFixed(0)}% do solto) | abates ${String(r.kills).padStart(5)} | cadeia ${String(r.best).padStart(4)} | vida mínima ${(r.low * 100).toFixed(0).padStart(3)}%, perdeu ${r.lost.toFixed(0)} | ${r.peak} vivos no pico, ${r.mean.toFixed(2)} ms/quadro, pior ${r.worst.toFixed(1)}`);
+      console.log(`  semente ${String(seed).padEnd(5)} ${(r.dead ? `morreu ${clock(r.time)}` : 'sobreviveu').padEnd(11)} | nível ${String(r.level).padStart(2)} (2: ${at(2)}, 10: ${at(10)}, 20: ${at(20)}) | XP ${r.xp.toFixed(0).padStart(6)} (${(100 * r.xp / (r.dropped || 1)).toFixed(0)}% do solto) | abates ${String(r.kills).padStart(5)} | cadeia ${String(r.best).padStart(4)} (sem Tambor ${r.plain}) | vida mínima ${(r.low * 100).toFixed(0).padStart(3)}%, perdeu ${r.lost.toFixed(0)} | ${r.peak} vivos no pico, ${r.mean.toFixed(2)} ms/quadro, pior ${r.worst.toFixed(1)}`);
     }
     const m = f => rs.reduce((t, r) => t + f(r), 0) / rs.length;
     console.log(`  média: tempo ${clock(m(r => r.time))}, nível ${m(r => r.level).toFixed(1)}, XP ${m(r => r.xp).toFixed(0)}, abates ${m(r => r.kills).toFixed(0)}, mortes ${rs.filter(r => r.dead).length}/${rs.length}, ${[10, 20].map(n => reach(rs, n)).join(', ')}`);
@@ -128,6 +142,35 @@ async function main() {
     check(got.length > most(long) && at20 >= 330 && at20 <= 390, `em partidas de 8 minutos, preparar e detonar chega ao nível 20 perto dos 6:00 (${reach(long, 20)})`);
   }
 
+  if (seconds === 300 && ['b', 'c', 'f', 'g', 'h', 'i', 'j', 'k'].every(key => all[key])) {
+    const sum = (rs, f) => rs.reduce((t, r) => t + f(r), 0) / rs.length;
+    const xp = key => sum(all[key], r => r.xp), time = key => sum(all[key], r => r.time);
+    console.log('Critérios do marco 2');
+    for (const key of ['c', 'f', 'g', 'h']) {
+      const live = all[key].filter(r => !r.dead).length;
+      check(live > seeds.length / 2, `${strategies[key].name} sobrevive aos 5:00 na maioria (${live}/${seeds.length})`);
+    }
+    for (const key of ['f', 'g', 'h']) {
+      const part = xp(key) / xp('c');
+      check(part >= 0.6 && part <= 1.6, `${strategies[key].name} rende de 60% a 160% do XP do óleo (${(part * 100).toFixed(0)}%)`);
+    }
+    for (const [shoot, prepare] of [['b', 'c'], ['i', 'f'], ['j', 'g'], ['k', 'h']])
+      check(xp(shoot) < xp(prepare) && time(shoot) < time(prepare),
+        `${strategies[shoot].name} é pior que preparar: ${clock(time(shoot))} contra ${clock(time(prepare))}, ${(100 * xp(shoot) / xp(prepare)).toFixed(0)}% do XP`);
+    const big = (keys, f) => keys.flatMap(key => all[key]).filter(r => f(r) >= 400).length;
+    // o descuidado fica fora: ele pega a carta do meio, e às vezes ela é o Rastro de óleo, que prepara sozinho
+    const prepare = ['c', 'f', 'g', 'h'], shoot = Object.keys(all).filter(key => !['a', 'e', ...prepare].includes(key));
+    check(big(prepare, r => r.plain) > 0, `cadeia de 400 ou mais acontece para quem prepara, sem Tambor (${big(prepare, r => r.plain)} de ${prepare.length * seeds.length} partidas)`);
+    check(big(shoot, r => r.best) === 0, `e nunca para quem só atira (a maior foi ${Math.max(...shoot.flatMap(key => all[key].map(r => r.best)))}, em ${shoot.length * seeds.length} partidas)`);
+    // em 10 minutos: o critério é do óleo; as outras famílias são só informação
+    const ten = await playAll(prepare.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 600 }))));
+    for (const [k, key] of prepare.entries()) {
+      const rs = ten.slice(k * seeds.length, (k + 1) * seeds.length), live = rs.filter(r => !r.dead).length;
+      const text = `${strategies[key].name}: ${live}/${seeds.length} chegam aos 10:00, média ${clock(sum(rs, r => r.time))}, nível ${sum(rs, r => r.level).toFixed(1)}`;
+      if (key === 'c') check(live > seeds.length / 2, text); else console.log(`  info  ${text}`);
+    }
+  }
+
   if (!has('so-robo')) {
     console.log('Repetição');
     const [r1, r2] = [await play(strategies.c, 42, 90), await play(strategies.c, 42, 90)];
@@ -143,7 +186,7 @@ async function main() {
       for (let i = 0; i < 120; i++) s.step({ mx: s.w[H.px] + 200, my: s.w[H.py], fire: true, prep: true });
       const r = readResult(s.result());
       // todo personagem começa com um detonador e um preparador que funcionam
-      fits &&= s.w[H.spawned] > 0 && s.level(0) === 1 && s.level(1) + s.level(2) === 1 && r.character === character && r.threat === threat
+      fits &&= s.w[H.spawned] > 0 && ITEMS.every((it, k) => s.level(k) === (c.items[ITEM_IDS[k]] ?? 0)) && r.character === character && r.threat === threat
         && Math.abs(s.info.furyAge - c.rules.furyAge) < 1e-3 && s.w[H.rerolls] === c.bonus.rerolls;
     }
     check(fits, 'os quatro personagens começam e terminam nas ameaças 1 e 10');
@@ -190,23 +233,35 @@ async function main() {
     }
     check(sim.w[H.nz] === born && sim.grows >= 3, `nenhum zumbi se perdeu nas ${sim.grows} vezes que o buffer dobrou`);
 
-    // o pior caso do jogo: a tela inteira encharcada e um míssil
-    let oiled = 0;
-    for (let i = 0; i < sim.w[H.nz]; i++) {
-      sim.z[i * sim.ZS + Z.state] = 1; sim.z[i * sim.ZS + Z.stateT] = 12; oiled++;
+    // o pior caso de cada reação: a horda inteira preparada, e um só zumbi, ao lado do jogador, aceso
+    console.log('Uma reação gigante de cada tipo, durante 5 s');
+    const cases = [
+      ['deflagração', STATE.oil, STATE.none], ['curto-circuito', STATE.oil, STATE.shorting],
+      ['estilhaço', STATE.ice, STATE.shattering], ['plasma', STATE.fire, STATE.plasma],
+      ['todos em chamas', STATE.fire, null], ['vapor', STATE.fire, 'cryo'],
+    ];
+    for (const size of [16000, 32000]) for (const [name, state, spark] of cases) {
+      const s = await crowd(size), { w, z, ZS } = s;
+      let first = 0, near = Infinity;
+      for (let i = 0; i < w[H.nz]; i++) {
+        const o = i * ZS, d = Math.hypot(z[o + Z.x] - w[H.px], z[o + Z.y] - w[H.py]);
+        z[o + Z.state] = state; z[o + Z.stateT] = state === STATE.fire ? 4 : 12; z[o + Z.origin] = 1e6;
+        if (d < near) { near = d; first = o; }
+      }
+      if (typeof spark === 'number') { z[first + Z.state] = spark; z[first + Z.fuse] = 0.05; }
+      if (spark === 'cryo') { w[H.items + ITEM_IDS.indexOf('can')] = 0; w[H.items + ITEM_IDS.indexOf('cryo')] = 5; w[H.prepCd] = 0; }
+      const kills = w[H.kills];
+      let total = 0, worst = 0;
+      for (let n = 0; n < 300; n++) {
+        s.w[H.hp] = 1e9;
+        while (s.choosing) s.choose(0);
+        const t0 = performance.now();
+        s.step({ mx: s.w[H.px] + 200, my: s.w[H.py], prep: spark === 'cryo' });
+        const ms = performance.now() - t0;
+        total += ms; worst = Math.max(worst, ms);
+      }
+      console.log(`  ${String(size).padStart(5)} ${name.padEnd(15)}: ${String(s.w[H.kills] - kills).padStart(5)} mortos, média ${(total / 300).toFixed(2)} ms, pior ${worst.toFixed(1)} ms`);
     }
-    const kills = sim.w[H.kills];
-    let total = 0, worst = 0, n = 0;
-    sim.w[H.spawnOn] = 0;
-    for (; n < 300; n++) {
-      sim.w[H.hp] = 1e9;
-      while (sim.choosing) sim.choose(0);
-      const t0 = performance.now();
-      sim.step({ mx: sim.w[H.px] + 200, my: sim.w[H.py], fire: n < 5 });
-      const ms = performance.now() - t0;
-      total += ms; worst = Math.max(worst, ms);
-    }
-    console.log(`  ${oiled} encharcados e um míssil: ${sim.w[H.kills] - kills} mortos em 5 s, média ${(total / n).toFixed(2)} ms, pior ${worst.toFixed(1)} ms`);
   }
   if (failed) process.exitCode = 1;
 }

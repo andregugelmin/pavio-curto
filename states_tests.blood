@@ -1,0 +1,302 @@
+namespace zumbis
+
+/// Um andarilho parado em (x, FY), resistente o bastante para não morrer do que não interessa ao teste.
+priv fn tough(mut w: [f32], mut z: [f32], x: f32, state: f32) -> u64 {
+    let o = put(mut w, mut z, x, FY, KIND_WALKER)
+    z[o + Z_HP] = 5000.0
+    z[o + Z_STATE] = state
+    z[o + Z_STATE_T] = 4.0
+    o
+}
+
+/// Soma quantas vezes cada evento aconteceu em `steps` passos.
+priv fn tally(mut w: [f32], mut z: [f32], mut g: [i32], steps: u64, mut seen: [f32]) {
+    for _ in 0..steps {
+        run(mut w, mut z, mut g, idle(), 1)
+        for k in 0..N_EVENTS { seen[k] += w[EVC0 + k] }
+    }
+}
+
+priv fn counts() -> Vec<f32> { Vec.filled(N_EVENTS, 0.0) }
+
+test "fogo tira 20 por segundo durante 4 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let o = tough(mut w, mut z, FX, STATE_NONE)
+    let time = fire_time(w)
+    apply_state(mut w, mut z, o, STATE_FIRE, time, 1.0)
+    run(mut w, mut z, mut g, idle(), 300)
+    assert z[o + Z_STATE] == STATE_NONE
+    let lost = 5000.0 - z[o + Z_HP]
+    // a força dos estados cresce um pouco com o tempo de partida
+    assert lost > 79.0 && lost < 90.0
+}
+
+test "fogo passa por contato e acaba sozinho, mesmo numa horda densa" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    for i in 0..200u64 {
+        let o = put(mut w, mut z, FX + (i % 20).to_f32() * 12.0, FY + (i / 20).to_f32() * 12.0, KIND_WALKER)
+        z[o + Z_HP] = 5000.0
+    }
+    for i in 0..10u64 { apply_state(mut w, mut z, i * 21 * ZS % (200 * ZS), STATE_FIRE, 4.0, 9.0) }
+    let seen = counts()
+    tally(mut w, mut z, mut g, 180, mut seen)
+    assert seen[EV_IGNITE] >= 3.0
+    // quem pegou o fogo leva os abates para a mesma cadeia
+    for i in 0..200u64 {
+        if z[i * ZS + Z_STATE] == STATE_FIRE { assert z[i * ZS + Z_ORIGIN] == 9.0 }
+    }
+    run(mut w, mut z, mut g, idle(), 120)
+    for i in 0..200u64 { assert z[i * ZS + Z_STATE] == STATE_NONE }
+}
+
+test "zumbi em chamas fere o dobro, e o congelado nao fere" {
+    let lost: [f32; 3] = [0.0, 0.0, 0.0]
+    let states: [f32; 3] = [STATE_NONE, STATE_FIRE, STATE_ICE]
+    for round in 0..3u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let px = w[H_PX]
+        let py = w[H_PY]
+        let o = put(mut w, mut z, px + 8.0, py, KIND_WALKER)
+        z[o + Z_HP] = 5000.0
+        z[o + Z_STATE] = states[round]
+        z[o + Z_STATE_T] = 9.0
+        run(mut w, mut z, mut g, idle(), 60)
+        lost[round] = 100.0 - w[H_HP]
+    }
+    assert lost[0] > 0.0
+    assert std.f32.abs(lost[1] / lost[0] - 2.0) < 0.05
+    assert lost[2] == 0.0
+}
+
+test "gelo para, choque e piche deixam pela metade" {
+    let walked: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let states: [f32; 4] = [STATE_NONE, STATE_ICE, STATE_SHOCK, STATE_TAR]
+    for round in 0..4u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let py = w[H_PY]
+        add_zombie(mut w, mut z, FX, py, KIND_WALKER)
+        z[Z_SPEED] = 60.0
+        z[Z_HP] = 5000.0
+        z[Z_STATE] = states[round]
+        z[Z_STATE_T] = 9.0
+        run(mut w, mut z, mut g, idle(), 60)
+        walked[round] = z[0] - FX
+    }
+    assert std.f32.abs(walked[0] - 60.0) < 1.0
+    assert walked[1] == 0.0
+    assert std.f32.abs(walked[2] - 30.0) < 1.0
+    assert std.f32.abs(walked[3] - 30.0) < 1.0
+}
+
+test "o choque salta entre vizinhos, uma vez em cada" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    for i in 0..5u64 { tough(mut w, mut z, FX + i.to_f32() * 40.0, STATE_NONE) }
+    build_grid(w, z, mut g)
+    shock(mut w, mut z, g, 0, 3, 50.0, 4.0)
+    for i in 0..4u64 {
+        assert z[i * ZS + Z_STATE] == STATE_SHOCK
+        assert z[i * ZS + Z_HP] == 4950.0
+        assert z[i * ZS + Z_ORIGIN] == 4.0
+    }
+    // acabaram os saltos
+    assert z[4 * ZS + Z_STATE] == STATE_NONE
+    assert w[EVC0 + EV_ARC] == 3.0
+}
+
+test "oleo com fogo deflagra e a onda corre so pelos encharcados" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 8, 30.0, true)
+    tough(mut w, mut z, FX + 240.0, STATE_NONE)
+    apply_state(mut w, mut z, 0, STATE_FIRE, 4.0, 5.0)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 90, mut seen)
+    assert seen[EV_POP] == 8.0
+    assert w[H_KILLS] == 8.0
+    assert w[H_BEST] == 8.0
+    assert w[H_NZ] == 1.0
+}
+
+test "pisar no oleo em chamas tambem deflagra" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let o = tough(mut w, mut z, FX, STATE_FIRE)
+    add_puddle(mut w, FX, FY, 60.0, 5.0, PUDDLE_CAN)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 30, mut seen)
+    assert seen[EV_POP] == 1.0
+    // estourou, e a poça o encharca de novo
+    assert z[o + Z_STATE] == STATE_OIL
+}
+
+test "oleo com choque: o curto percorre os encostados e atordoa por 2 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    for i in 0..6u64 { tough(mut w, mut z, FX + i.to_f32() * 25.0, STATE_OIL) }
+    // encharcado, mas longe demais do último
+    let far = tough(mut w, mut z, FX + 220.0, STATE_OIL)
+    build_grid(w, z, mut g)
+    shock(mut w, mut z, g, 0, 0, 0.0, 3.0)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 60, mut seen)
+    assert seen[EV_SHORT] == 6.0
+    for i in 0..6u64 {
+        assert z[i * ZS + Z_STATE] == STATE_STUN
+        assert z[i * ZS + Z_ORIGIN] == 3.0
+        assert z[i * ZS + Z_HP] < 5000.0 - SHORT_DAMAGE + 0.1
+    }
+    assert z[far + Z_STATE] == STATE_OIL
+    run(mut w, mut z, mut g, idle(), 120)
+    assert z[Z_STATE] == STATE_NONE
+}
+
+test "oleo com gelo vira piche, que dura 8 s e ainda deflagra" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let a = tough(mut w, mut z, FX, STATE_OIL)
+    // na ordem contrária dá no mesmo
+    let b = tough(mut w, mut z, FX + 200.0, STATE_ICE)
+    apply_state(mut w, mut z, a, STATE_ICE, 3.0, 0.0)
+    apply_state(mut w, mut z, b, STATE_OIL, 12.0, 0.0)
+    assert z[a + Z_STATE] == STATE_TAR
+    assert z[b + Z_STATE] == STATE_TAR
+    assert z[a + Z_STATE_T] == TAR_TIME
+    boom(mut w, mut z, mut g, FX, FY, 25.0, 1.0)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 20, mut seen)
+    assert seen[EV_POP] == 1.0
+}
+
+test "fogo com gelo: os dois somem e a nuvem tira o alvo por 3 s" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let a = tough(mut w, mut z, FX, STATE_FIRE)
+    let b = tough(mut w, mut z, FX + 300.0, STATE_ICE)
+    add_zombie(mut w, mut z, FX + 20.0, FY, KIND_WALKER)
+    let other = 2 * ZS
+    // o rumo de quem está perdido sai da fase: esta aponta para a esquerda
+    z[other + Z_PHASE] = 0.06
+    apply_state(mut w, mut z, a, STATE_ICE, 3.0, 0.0)
+    apply_state(mut w, mut z, b, STATE_FIRE, 4.0, 1.0)
+    assert z[a + Z_STATE] == STATE_NONE
+    assert z[b + Z_STATE] == STATE_NONE
+    assert w[H_NCLOUD] == 2.0
+    run(mut w, mut z, mut g, idle(), 5)
+    // quem estava ao lado também se perde
+    assert z[other + Z_CD] > 2.8
+    let x = z[other]
+    run(mut w, mut z, mut g, idle(), 60)
+    // anda, mas não na direção do jogador, que está à direita
+    assert z[other] < x - 10.0
+    run(mut w, mut z, mut g, idle(), 300)
+    assert w[H_NCLOUD] == 0.0
+    assert z[other + Z_CD] == 0.0
+}
+
+test "fogo com choque: o plasma incendeia os vizinhos, e quem ele acendeu nao passa adiante" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    tough(mut w, mut z, FX, STATE_FIRE)
+    tough(mut w, mut z, FX + 30.0, STATE_FIRE)
+    // secos depois dos dois: o primeiro pega fogo, os outros não
+    for i in 0..4u64 { tough(mut w, mut z, FX + 60.0 + i.to_f32() * 30.0, STATE_NONE) }
+    build_grid(w, z, mut g)
+    shock(mut w, mut z, g, 0, 0, 0.0, 2.0)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 30, mut seen)
+    assert seen[EV_PLASMA] == 2.0
+    assert z[2 * ZS + Z_STATE] == STATE_FIRE
+    assert z[2 * ZS + Z_ORIGIN] == 2.0
+    assert z[5 * ZS + Z_STATE] == STATE_NONE
+}
+
+test "gelo com choque: dano triplo e estilhaco" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let o = tough(mut w, mut z, FX, STATE_ICE)
+    build_grid(w, z, mut g)
+    shock(mut w, mut z, g, 0, 0, 0.0, 2.0)
+    assert std.f32.abs(5000.0 - z[o + Z_HP] - SHOCK_DPS * SHOCK_TIME * 3.0) < 0.01
+    assert z[o + Z_STATE] == STATE_SHATTERING
+    let seen = counts()
+    tally(mut w, mut z, mut g, 12, mut seen)
+    assert seen[EV_SHATTER] == 1.0
+    assert w[H_KILLS] == 1.0
+}
+
+test "gelo com explosao: o congelado quebra, e a onda so corre por congelados" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    for i in 0..6u64 { tough(mut w, mut z, FX + i.to_f32() * 20.0, STATE_ICE) }
+    tough(mut w, mut z, FX + 120.0, STATE_NONE)
+    tough(mut w, mut z, FX + 125.0, STATE_OIL)
+    tough(mut w, mut z, FX + 240.0, STATE_ICE)
+    boom(mut w, mut z, mut g, FX, FY, 10.0, 1.0)
+    let seen = counts()
+    tally(mut w, mut z, mut g, 90, mut seen)
+    assert seen[EV_SHATTER] == 6.0
+    // o caco fere o seco e o encharcado, sem acender ninguém
+    assert seen[EV_POP] == 0.0
+    assert w[H_KILLS] == 6.0
+    assert w[H_BEST] == 6.0
+    assert w[H_NZ] == 3.0
+}
+
+test "reacoes diferentes da mesma origem somam numa cadeia so" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_row(mut w, mut z, 6, 25.0, true)
+    for i in 0..6u64 {
+        let o = put(mut w, mut z, FX + 150.0 + i.to_f32() * 20.0, FY, KIND_WALKER)
+        z[o + Z_STATE] = STATE_ICE
+        z[o + Z_STATE_T] = 9.0
+    }
+    boom(mut w, mut z, mut g, FX, FY, 20.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 120)
+    assert w[H_KILLS] == 12.0
+    assert w[H_BEST] == 12.0
+}
+
+test "Sangue frio e o traco da Piromaniaca alongam os estados" {
+    let w = empty_world()
+    set_item(mut w, ITEM_COLD, 5)
+    assert std.f32.abs(lasting(w, OIL_TIME) - 21.0) < 0.001
+    w[CFG0 + CFG_FIRE_TIME] = 1.5
+    assert std.f32.abs(fire_time(w) - 4.0 * 1.75 * 1.5) < 0.001
+}
+
+test "fogo no chao fere o jogador, menos quem e a prova de fogo" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_fire(mut w, px, py, 60.0, 5.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_IN_FIRE] == 1.0
+    assert std.f32.abs(100.0 - w[H_HP] - GROUND_FIRE_MIN) < 0.2
+    w[CFG0 + CFG_FIREPROOF] = 1.0
+    let hp = w[H_HP]
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_HP] == hp
+    assert w[H_IN_FIRE] == 0.0
+}

@@ -86,19 +86,37 @@ pub const H_XP_DROPPED: u64 = 66
 pub const H_SPITTERS: u64 = 67
 pub const H_RECYCLED: u64 = 68
 pub const H_RNG_LAP: u64 = 69
-// nível de cada item (0 = não tem), na ordem de ITEM_*
-pub const H_ITEMS: u64 = 70
 // passos simulados
 pub const H_STEPS: u64 = 82
 // eventos publicados no último passo
 pub const H_NEV: u64 = 83
 // segundos restantes do surto de nascimento
 pub const H_SURGE_T: u64 = 84
+// nuvens de vapor, estilhaços no ar e elites vivos (seções no fim do buffer)
+pub const H_NCLOUD: u64 = 85
+pub const H_NFRAG: u64 = 86
+pub const H_NELITE: u64 = 87
+// segundos até a próxima leva de elites, e o modificador anunciado (0 = ainda não anunciou)
+pub const H_ELITE_T: u64 = 88
+pub const H_ELITE_MOD: u64 = 89
+pub const H_COIL_T: u64 = 90
+pub const H_PULSE_T: u64 = 91
+pub const H_COCKTAIL_T: u64 = 92
+pub const H_DRUM_T: u64 = 93
+// 1 no passo em que o Lança-chamas está aberto
+pub const H_FLAME_ON: u64 = 94
+// 1 com o jogador sobre fogo no chão que o fere
+pub const H_IN_FIRE: u64 = 95
 pub const H_LAYOUT: u64 = 96
+// origem da cadeia do jato aberto e por quanto tempo ela ainda vale
+pub const H_FLAME_ORIGIN: u64 = 160
+pub const H_FLAME_T: u64 = 161
+// nível de cada item (0 = não tem), na ordem de ITEM_*
+pub const H_ITEMS: u64 = 200
 
 // zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade, estado,
 // tempo restante do estado, idade, origem da cadeia, pavio (0 = apagado),
-// fase (sorteio fixo de 0 a 1), recarga do cuspe, marca (MARK_*), reservado
+// fase (sorteio fixo de 0 a 1), recarga do cuspe ou tempo sem alvo, marca (MARK_*), elite (ELITE_*)
 pub const ZS: u64 = 16
 pub const Z_KX: u64 = 2
 pub const Z_KY: u64 = 3
@@ -111,42 +129,56 @@ pub const Z_AGE: u64 = 9
 pub const Z_ORIGIN: u64 = 10
 pub const Z_FUSE: u64 = 11
 pub const Z_PHASE: u64 = 12
+// Cuspidor: segundos até cuspir de novo. Os outros: segundos perdidos no vapor, sem alvo
 pub const Z_CD: u64 = 13
 pub const Z_MARK: u64 = 14
+pub const Z_ELITE: u64 = 15
 pub const STATE_NONE: f32 = 0.0
 pub const STATE_OIL: f32 = 1.0
+pub const STATE_FIRE: f32 = 2.0
+pub const STATE_ICE: f32 = 3.0
+pub const STATE_SHOCK: f32 = 4.0
+// piche: encharcado e lento
+pub const STATE_TAR: f32 = 5.0
+// atordoado pelo curto-circuito
+pub const STATE_STUN: f32 = 6.0
+// com o pavio aceso, o estado diz qual reação vem; 0 é deflagração
+pub const STATE_SHATTERING: f32 = 8.0
+pub const STATE_PLASMA: f32 = 9.0
+pub const STATE_SHORTING: f32 = 10.0
 pub const MARK_NONE: f32 = 0.0
-// aceso seco, pela Mistura instável: não acende outros secos
+// aceso sem preparo, pela Mistura instável ou por um plasma: não passa a reação a outros assim
 pub const MARK_DRY: f32 = 1.0
-// inflado que já estourou
+// Inflado ou elite Explosivo que já estourou
 pub const MARK_BURST: f32 = 2.0
 
 // míssil: x, y, vx, vy, vida, origem da cadeia
 pub const MAX_B: u64 = 300
 pub const BS: u64 = 6
-pub const B0: u64 = 160
+pub const B0: u64 = 256
 // partícula: x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca)
 pub const MAX_P: u64 = 6000
 pub const PS: u64 = 7
 pub const P0: u64 = B0 + MAX_B * BS
-// barril: x, y, pavio (0 = apagado), origem da cadeia, raio, dano
+// barril ou carga: x, y, pavio (0 = apagado), origem da cadeia, raio, dano, tipo (0 barril, 1 carga)
 pub const MAX_R: u64 = 128
-pub const RS: u64 = 6
+pub const RS: u64 = 7
 pub const R0: u64 = P0 + MAX_P * PS
-// arremesso no ar: x, y, vx, vy, tempo até cair, item (ITEM_CAN ou ITEM_BARREL)
-pub const MAX_CAN: u64 = 16
+// arremesso no ar: x, y, vx, vy, tempo até cair, item (preparador, Morteiro ou Coquetéis)
+pub const MAX_CAN: u64 = 32
 pub const CANS: u64 = 6
 pub const CAN0: u64 = R0 + MAX_R * RS
 // clarão de explosão: x, y, idade, raio
 pub const MAX_X: u64 = 256
 pub const XS: u64 = 4
 pub const X0: u64 = CAN0 + MAX_CAN * CANS
-// poça de óleo: x, y, tempo restante, raio, tipo (PUDDLE_*)
+// poça: x, y, tempo restante, raio, tipo (PUDDLE_*), origem da cadeia (só a de fogo)
 pub const MAX_PUD: u64 = 128
-pub const PUDS: u64 = 5
+pub const PUDS: u64 = 6
 pub const PUD0: u64 = X0 + MAX_X * XS
 pub const PUDDLE_CAN: f32 = 0.0
 pub const PUDDLE_TRAIL: f32 = 1.0
+pub const PUDDLE_FIRE: f32 = 2.0
 // cadeia em curso: origem, abates, tempo sem abate, x e y do último abate
 pub const MAX_CH: u64 = 64
 pub const CHS: u64 = 5
@@ -161,6 +193,8 @@ pub const PICKS: u64 = 3
 pub const PICK0: u64 = ORB0 + MAX_ORB * ORBS
 pub const PICK_KIT: f32 = 0.0
 pub const PICK_MAGNET: f32 = 1.0
+pub const PICK_DRUM: f32 = 2.0
+pub const PICK_CHEST: f32 = 3.0
 // mina: x, y, tempo até armar, vida
 pub const MAX_MINE: u64 = 64
 pub const MINES: u64 = 4
@@ -180,8 +214,20 @@ pub const EV0: u64 = SPIT0 + MAX_SPIT * SPITS
 pub const EV_PER_TYPE: u64 = 128
 // quantos eventos de cada tipo houve no passo, com ou sem vaga na lista
 pub const EVC0: u64 = EV0 + N_EVENTS * EV_PER_TYPE * EVS
+// nuvem de vapor: x, y, tempo restante, raio
+pub const MAX_CLOUD: u64 = 64
+pub const CLOUDS: u64 = 4
+pub const CLOUD0: u64 = EVC0 + N_EVENTS
+// estilhaço da passiva Estilhaços: x, y, vx, vy, vida, origem da cadeia
+pub const MAX_FRAG: u64 = 512
+pub const FRAGS: u64 = 6
+pub const FRAG0: u64 = CLOUD0 + MAX_CLOUD * CLOUDS
+// elite vivo, refeito a cada passo: x, y, vida, vida cheia, inimigo, modificador
+pub const MAX_ELITE: u64 = 32
+pub const ELITES: u64 = 6
+pub const ELITE0: u64 = FRAG0 + MAX_FRAG * FRAGS
 // configuração da partida (CFG_*). É a última seção: `begin` limpa tudo antes dela
-pub const CFG0: u64 = EVC0 + N_EVENTS
+pub const CFG0: u64 = ELITE0 + MAX_ELITE * ELITES
 pub const WORLD_LEN: u64 = CFG0 + CFG_LEN
 
 // grade espacial: células de 32 cobrindo o mapa todo
@@ -226,6 +272,15 @@ priv fn write_layout(mut w: [f32]) {
     w[t + 30] = EV0.to_f32()
     w[t + 31] = EVS.to_f32()
     w[t + 32] = EVC0.to_f32()
+    w[t + 33] = CLOUD0.to_f32()
+    w[t + 34] = CLOUDS.to_f32()
+    w[t + 35] = FRAG0.to_f32()
+    w[t + 36] = FRAGS.to_f32()
+    w[t + 37] = ELITE0.to_f32()
+    w[t + 38] = ELITES.to_f32()
+    w[t + 39] = FLAME_ANGLE
+    w[t + 40] = ELITE_SIZE
+    w[t + 41] = ELITE_EVERY
 }
 
 @overflow(wrap)

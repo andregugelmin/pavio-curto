@@ -139,6 +139,9 @@ test "nenhuma secao fixa passa da capacidade" (seed: u64, mut random: std.Tape) 
         assert w[H_NMINE] <= MAX_MINE.to_f32()
         assert w[H_NBOMB] <= MAX_BOMB.to_f32()
         assert w[H_NSPIT] <= MAX_SPIT.to_f32()
+        assert w[H_NCLOUD] <= MAX_CLOUD.to_f32()
+        assert w[H_NFRAG] <= MAX_FRAG.to_f32()
+        assert w[H_NELITE] <= MAX_ELITE.to_f32()
         assert w[H_HP] >= 0.0 && w[H_HP] <= w[H_HP_MAX]
         assert w[H_PX] >= 0.0 && w[H_PX] <= WORLD_W
     }

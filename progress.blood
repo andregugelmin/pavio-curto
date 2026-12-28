@@ -70,6 +70,12 @@ priv fn step_orbs(mut w: [f32], dt: f32) {
 }
 
 pub fn add_pickup(mut w: [f32], x: f32, y: f32, kind: f32) {
+    // itens não vencem: sem vaga, sai o mais antigo que não seja baú
+    if w[H_NPICK].to_u64() >= MAX_PICK {
+        let at: u64 = 0
+        while at + 1 < MAX_PICK && w[PICK0 + at * PICKS + 2] == PICK_CHEST { at += 1 }
+        swap_remove(mut w, H_NPICK, PICK0, PICKS, at)
+    }
     let .Some(o) = alloc_slot(mut w, H_NPICK, PICK0, PICKS, MAX_PICK) else { return }
     w[o] = x
     w[o + 1] = y
@@ -98,9 +104,10 @@ priv fn heal(mut w: [f32], amount: f32) {
 }
 
 /// Kit com a vida cheia fica no chão, para não ser desperdiçado.
-priv fn step_pickups(mut w: [f32], dt: f32) {
+priv fn step_pickups(mut w: [f32], mut z: [f32], dt: f32) {
     w[H_KIT_T] = std.f32.max(w[H_KIT_T] - dt, 0.0)
     w[H_MAGNET_T] = std.f32.max(w[H_MAGNET_T] - dt, 0.0)
+    w[H_DRUM_T] = std.f32.max(w[H_DRUM_T] - dt, 0.0)
     let i: u64 = 0
     while i < w[H_NPICK].to_u64() {
         let o = PICK0 + i * PICKS
@@ -110,11 +117,15 @@ priv fn step_pickups(mut w: [f32], dt: f32) {
         let dy = w[H_PY] - y
         let kind = w[o + 2]
         let near = dx * dx + dy * dy < 30.0 * 30.0
-        if near && (kind == PICK_MAGNET || w[H_HP] < w[H_HP_MAX]) {
+        if near && (kind != PICK_KIT || w[H_HP] < w[H_HP_MAX]) {
             swap_remove(mut w, H_NPICK, PICK0, PICKS, i)
             if kind == PICK_KIT {
                 heal(mut w, KIT_HEAL)
                 emit(mut w, EV_MEDKIT, x, y, KIT_HEAL, 0.0)
+            } else if kind == PICK_DRUM {
+                drum(mut w, mut z, x, y)
+            } else if kind == PICK_CHEST {
+                open_chest(mut w, x, y)
             } else {
                 emit(mut w, EV_MAGNET, x, y, 0.0, 0.0)
                 for k in 0..w[H_NORB].to_u64() {
@@ -124,6 +135,54 @@ priv fn step_pickups(mut w: [f32], dt: f32) {
             }
         } else {
             i += 1
+        }
+    }
+}
+
+/// O Tambor só cai de zumbi que reagiu pelo próprio estado: é prêmio de quem preparou.
+priv fn drop_drum(mut w: [f32], x: f32, y: f32) {
+    if w[H_DRUM_T] > 0.0 { return }
+    if rnd(mut w) >= DRUM_CHANCE { return }
+    w[H_DRUM_T] = DRUM_GAP
+    add_pickup(mut w, x, y, PICK_DRUM)
+}
+
+/// Tambor: encharca todos os zumbis na tela.
+priv fn drum(mut w: [f32], mut z: [f32], x: f32, y: f32) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let time = lasting(w, OIL_TIME)
+    let n: f32 = 0.0
+    for i in 0..w[H_NZ].to_u64() {
+        let o = i * ZS
+        if std.f32.abs(z[o] - px) < VIEW_W * 0.5 && std.f32.abs(z[o + 1] - py) < VIEW_H * 0.5 {
+            apply_state(mut w, mut z, o, STATE_OIL, time, 0.0)
+            n += 1.0
+        }
+    }
+    emit(mut w, EV_DRUM, x, y, n, 0.0)
+}
+
+/// Baú: sobe um nível de um item ao acaso entre os que o jogador tem. Com tudo no máximo, cura.
+priv fn open_chest(mut w: [f32], x: f32, y: f32) {
+    let n: f32 = 0.0
+    for id in 0..N_ITEMS {
+        if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL { n += 1.0 }
+    }
+    if n == 0.0 {
+        heal(mut w, CARD_HEAL_HP)
+        emit(mut w, EV_CHEST, x, y, CARD_HEAL_ID.to_f32(), 0.0)
+        return
+    }
+    let r = std.f32.floor(rnd(mut w) * n * 0.9999)
+    for id in 0..N_ITEMS {
+        if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL {
+            if r == 0.0 {
+                raise_item(mut w, id)
+                let level = w[H_ITEMS + id]
+                emit(mut w, EV_CHEST, x, y, id.to_f32(), level)
+            }
+            r -= 1.0
         }
     }
 }
@@ -193,9 +252,9 @@ priv fn card_weight(w: [f32], id: u64, forced: bool) -> f32 {
     if forced && !applies_state(id) { return 0.0 }
     let .Some(card) = card_for(w, id) else { return 0.0 }
     if card != CARD_SWAP || forced { return 1.0 }
-    // preparador no máximo não é trocado; com tudo no máximo as cartas viram cura
+    // arma no máximo não é trocada; com tudo no máximo as cartas viram cura
     if level_of(w, held_in(w, item_category(id))) >= MAX_LEVEL { return 0.0 }
-    0.4
+    0.15
 }
 
 /// Sorteia três cartas diferentes. Quem não tem nada que aplique estado recebe ao menos uma que aplica.
@@ -257,8 +316,12 @@ pub fn give_item(mut w: [f32], id: u64) {
         w[H_ITEMS + out] = 0.0
         w[H_ITEMS + id] = level
     } else {
-        w[H_ITEMS + id] += 1.0
+        raise_item(mut w, id)
     }
+}
+
+priv fn raise_item(mut w: [f32], id: u64) {
+    w[H_ITEMS + id] += 1.0
     if id == ITEM_VEST {
         let max = full_hp(w)
         let gain = max - w[H_HP_MAX]

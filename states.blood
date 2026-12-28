@@ -1,0 +1,263 @@
+namespace zumbis
+
+// Os estados e as reações: o que acontece quando um estado novo encontra o anterior.
+// Uma reação acende o pavio do zumbi (Z_FUSE) e o estado diz qual será; `step_reactions` a dispara.
+
+const JUMP_MIN: f32 = 0.06
+const JUMP_VAR: f32 = 0.06
+
+/// Encharcado, seja óleo puro ou piche.
+pub fn is_oily(state: f32) -> bool { state == STATE_OIL || state == STATE_TAR }
+
+/// Parado e sem ferir ninguém.
+pub fn is_still(state: f32) -> bool { state == STATE_ICE || state == STATE_STUN }
+
+/// Acende o pavio. `reaction` é STATE_NONE para a deflagração ou um dos STATE_*ING.
+priv fn ignite_fuse(mut w: [f32], mut z: [f32], o: u64, reaction: f32) {
+    z[o + Z_STATE] = reaction
+    z[o + Z_FUSE] = JUMP_MIN + rnd(mut w) * JUMP_VAR
+}
+
+priv fn set_state(mut z: [f32], o: u64, state: f32, time: f32) {
+    z[o + Z_STATE] = state
+    z[o + Z_STATE_T] = time
+}
+
+/// Fogo + gelo: os dois se anulam e fica uma nuvem, uma só para vizinhos próximos.
+priv fn make_vapor(mut w: [f32], x: f32, y: f32) {
+    for i in 0..w[H_NCLOUD].to_u64() {
+        let o = CLOUD0 + i * CLOUDS
+        let dx = w[o] - x
+        let dy = w[o + 1] - y
+        if dx * dx + dy * dy < VAPOR_RADIUS * VAPOR_RADIUS * 0.36 {
+            w[o + 2] = VAPOR_TIME
+            return
+        }
+    }
+    let .Some(o) = alloc_slot(mut w, H_NCLOUD, CLOUD0, CLOUDS, MAX_CLOUD) else { return }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = VAPOR_TIME
+    w[o + 3] = VAPOR_RADIUS
+    emit(mut w, EV_VAPOR, x, y, VAPOR_RADIUS, VAPOR_TIME)
+}
+
+/// Quem está na nuvem perde o alvo.
+priv fn step_clouds(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NCLOUD].to_u64() {
+        let o = CLOUD0 + i * CLOUDS
+        w[o + 2] -= dt
+        if w[o + 2] <= 0.0 {
+            swap_remove(mut w, H_NCLOUD, CLOUD0, CLOUDS, i)
+        } else {
+            let x = w[o]
+            let y = w[o + 1]
+            let r = w[o + 3]
+            let c = cells_around(x, y, r)
+            for yy in c.y0..=c.y1 {
+                for xx in c.x0..=c.x1 {
+                    let j = g[yy * GW + xx]
+                    while j >= 0 {
+                        let ju = j.to_u64()
+                        let q = ju * ZS
+                        let dx = z[q] - x
+                        let dy = z[q + 1] - y
+                        if dx * dx + dy * dy < r * r && z[q + Z_CD] <= 0.0 { z[q + Z_CD] = VAPOR_TIME }
+                        j = g[NCELL + ju]
+                    }
+                }
+            }
+            i += 1
+        }
+    }
+}
+
+/// Aplica óleo, fogo, gelo ou choque a um zumbi, com as reações que isso causa.
+/// `origin` é a cadeia que leva os abates; o óleo e o gelo não matam sozinhos e passam 0.
+pub fn apply_state(mut w: [f32], mut z: [f32], o: u64, state: f32, time: f32, origin: f32) {
+    if z[o + Z_FUSE] > 0.0 || z[o + Z_ELITE] == ELITE_INSULATED { return }
+    let old = z[o + Z_STATE]
+    let x = z[o]
+    let y = z[o + 1]
+    if state == STATE_OIL {
+        if old == STATE_FIRE {
+            // entrou em chamas no óleo: a cadeia é a de quem pôs o fogo
+            ignite_fuse(mut w, mut z, o, STATE_NONE)
+        } else if old == STATE_SHOCK {
+            ignite_fuse(mut w, mut z, o, STATE_SHORTING)
+        } else if old == STATE_ICE {
+            set_state(mut z, o, STATE_TAR, lasting(w, TAR_TIME))
+            emit(mut w, EV_TAR, x, y, 0.0, 0.0)
+        } else if old == STATE_NONE || old == STATE_OIL {
+            set_state(mut z, o, STATE_OIL, time)
+        }
+        return
+    }
+    if state == STATE_ICE {
+        if old == STATE_OIL {
+            set_state(mut z, o, STATE_TAR, lasting(w, TAR_TIME))
+            emit(mut w, EV_TAR, x, y, 0.0, 0.0)
+        } else if old == STATE_FIRE {
+            set_state(mut z, o, STATE_NONE, 0.0)
+            make_vapor(mut w, x, y)
+        } else if old == STATE_SHOCK || old == STATE_STUN {
+            superconduct(mut w, mut z, o)
+        } else if old == STATE_NONE || old == STATE_ICE {
+            if old == STATE_NONE { emit(mut w, EV_FREEZE, x, y, time, 0.0) }
+            let left: f32 = if old == STATE_ICE { z[o + Z_STATE_T] } else { 0.0 }
+            set_state(mut z, o, STATE_ICE, std.f32.max(time, left))
+        }
+        return
+    }
+    if state == STATE_FIRE {
+        if old == STATE_ICE {
+            set_state(mut z, o, STATE_NONE, 0.0)
+            make_vapor(mut w, x, y)
+            return
+        }
+        if origin > 0.0 { z[o + Z_ORIGIN] = origin }
+        if is_oily(old) {
+            ignite_fuse(mut w, mut z, o, STATE_NONE)
+        } else if old == STATE_SHOCK || old == STATE_STUN {
+            ignite_fuse(mut w, mut z, o, STATE_PLASMA)
+        } else {
+            if old == STATE_NONE { emit(mut w, EV_IGNITE, x, y, time, 0.0) }
+            let left: f32 = if old == STATE_FIRE { z[o + Z_STATE_T] } else { 0.0 }
+            set_state(mut z, o, STATE_FIRE, std.f32.max(time, left))
+            z[o + Z_MARK] = if z[o + Z_MARK] == MARK_BURST { MARK_BURST } else { MARK_NONE }
+        }
+        return
+    }
+    // choque
+    if old == STATE_STUN { return }
+    if origin > 0.0 { z[o + Z_ORIGIN] = origin }
+    if is_oily(old) {
+        ignite_fuse(mut w, mut z, o, STATE_SHORTING)
+    } else if old == STATE_FIRE {
+        ignite_fuse(mut w, mut z, o, STATE_PLASMA)
+    } else if old == STATE_ICE {
+        superconduct(mut w, mut z, o)
+    } else {
+        set_state(mut z, o, STATE_SHOCK, time)
+    }
+}
+
+/// Gelo + choque: dano triplo na hora, e o zumbi estilhaça.
+priv fn superconduct(mut w: [f32], mut z: [f32], o: u64) {
+    let x = z[o]
+    let y = z[o + 1]
+    z[o + Z_HP] -= SHOCK_DPS * SHOCK_TIME * SUPER_FACTOR * state_power(w[H_TIME])
+    emit(mut w, EV_SUPER, x, y, 0.0, 0.0)
+    ignite_fuse(mut w, mut z, o, STATE_SHATTERING)
+}
+
+/// O zumbi mais próximo de um ponto que passe no filtro: `want` é STATE_SHOCK para achar quem o choque
+/// ainda pode pegar, ou STATE_FIRE para achar quem ainda não está em chamas. Devolve -1 se não houver.
+priv fn nearest_open(z: [f32], g: [i32], x: f32, y: f32, reach: f32, skip: u64, want: f32) -> i32 {
+    let best = reach * reach
+    let at: i32 = -1
+    let c = cells_around(x, y, reach)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                let d2 = dx * dx + dy * dy
+                if d2 < best && ju != skip && z[q + Z_FUSE] == 0.0 && z[q + Z_ELITE] != ELITE_INSULATED {
+                    let s = z[q + Z_STATE]
+                    if s != want && (want != STATE_SHOCK || s != STATE_STUN) {
+                        best = d2
+                        at = j
+                    }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    at
+}
+
+/// Dá choque no zumbi `i` e o deixa saltar para os vizinhos.
+pub fn shock(mut w: [f32], mut z: [f32], g: [i32], i: u64, jumps: u64, damage: f32, origin: f32) {
+    let time = lasting(w, SHOCK_TIME)
+    let at = i
+    let left = jumps
+    loop {
+        let o = at * ZS
+        let x = z[o]
+        let y = z[o + 1]
+        z[o + Z_HP] -= damage
+        if z[o + Z_FUSE] == 0.0 { z[o + Z_ORIGIN] = origin }
+        apply_state(mut w, mut z, o, STATE_SHOCK, time, origin)
+        if left == 0 { return }
+        left -= 1
+        let next = nearest_open(z, g, x, y, SHOCK_REACH, at, STATE_SHOCK)
+        if next < 0 { return }
+        at = next.to_u64()
+        let tx = z[at * ZS]
+        let ty = z[at * ZS + 1]
+        emit(mut w, EV_ARC, x, y, tx, ty)
+    }
+}
+
+/// Saltos de choque da partida: o de base, o Capacitor e o traço do personagem.
+priv fn shock_jumps(w: [f32]) -> u64 {
+    SHOCK_JUMPS + stat(w, ITEM_CAPACITOR, 0).to_u64() + cfg(w, CFG_JUMPS).to_u64()
+}
+
+/// Curto-circuito: fere e atordoa este zumbi e corre para os encharcados encostados.
+priv fn short_circuit(mut w: [f32], mut z: [f32], g: [i32], i: u64) {
+    let o = i * ZS
+    let x = z[o]
+    let y = z[o + 1]
+    let origin = z[o + Z_ORIGIN]
+    z[o + Z_HP] -= SHORT_DAMAGE * state_power(w[H_TIME])
+    set_state(mut z, o, STATE_STUN, lasting(w, STUN_TIME))
+    emit(mut w, EV_SHORT, x, y, 0.0, 0.0)
+    burst(mut w, x, y, 4, 160.0, 0.3, 3.0, 0.0, 0.0)
+    let c = cells_around(x, y, SHORT_REACH)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                if dx * dx + dy * dy < SHORT_REACH * SHORT_REACH && z[q + Z_FUSE] == 0.0 && is_oily(z[q + Z_STATE]) {
+                    z[q + Z_ORIGIN] = origin
+                    ignite_fuse(mut w, mut z, q, STATE_SHORTING)
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+/// Congela todos num raio (granada e pulso).
+priv fn freeze_area(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, time: f32) {
+    emit(mut w, EV_CRYO, x, y, radius, time)
+    apply_area(mut w, mut z, g, x, y, radius, STATE_ICE, lasting(w, time), 0.0)
+}
+
+/// Aplica um estado a todos num raio.
+priv fn apply_area(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, state: f32, time: f32, origin: f32) {
+    let c = cells_around(x, y, radius)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - x
+                let dy = z[o + 1] - y
+                if dx * dx + dy * dy < radius * radius { apply_state(mut w, mut z, o, state, time, origin) }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}

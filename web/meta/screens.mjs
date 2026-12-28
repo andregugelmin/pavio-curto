@@ -11,7 +11,7 @@ import { installNav } from './nav.mjs';
 
 const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda' };
 
-const SWITCHES = { muted: 'Sem som', calm: 'Reduzir piscadas e tremor' };
+const SWITCHES = { muted: 'Sem som', calm: 'Reduzir piscadas e tremor', tips: 'Dicas na próxima partida' };
 
 const NOTICES = {
   corrupt: 'O progresso salvo estava ilegível, então o jogo começou do zero. O arquivo antigo ficou guardado no navegador.',

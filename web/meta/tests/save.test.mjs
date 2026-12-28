@@ -103,7 +103,7 @@ test('apagar zera o progresso e mantém os volumes', () => {
 
 test('volume fica entre 0 e 1', () => {
   const s = new SaveStore(fakeStorage());
-  assert.deepEqual(s.setPrefs({ master: 7, sfx: -1, bed: NaN }), { master: 1, sfx: 0, bed: 1, muted: false, calm: false });
+  assert.deepEqual(s.setPrefs({ master: 7, sfx: -1, bed: NaN }), { master: 1, sfx: 0, bed: 1, muted: false, tips: true, calm: false });
 });
 
 test('sem som e menos piscadas são gravados, e valor inválido volta ao padrão', () => {

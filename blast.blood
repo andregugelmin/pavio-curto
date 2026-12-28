@@ -1,14 +1,18 @@
 namespace zumbis
 
-// Explosões, deflagração em onda, contagem da cadeia e os efeitos visuais delas.
+// Explosões, as reações em onda, contagem da cadeia e os efeitos visuais delas.
 
-// cada salto da reação espera entre JUMP_MIN e JUMP_MIN + JUMP_VAR segundos
-const JUMP_MIN: f32 = 0.06
-const JUMP_VAR: f32 = 0.06
 // pavio que já acabou, à espera de vaga no teto de reações do quadro
 const FUSE_READY: f32 = 0.0001
 pub const MAX_REACTIONS: u64 = 120
 pub const CHAIN_GAP: f32 = 0.6
+// o elite Explosivo morto espera isto para estourar
+const ELITE_FUSE: f32 = 0.35
+
+// o que uma explosão acende além de ferir
+pub const ELEM_BLAST: u64 = 0 // encharcados deflagram e congelados estilhaçam
+pub const ELEM_SHARD: u64 = 1 // só congelados estilhaçam
+pub const ELEM_PLASMA: u64 = 2 // põe fogo em todos; quem já queimava faz plasma
 
 /// Uma explosão. `hurt` é o dano máximo ao jogador (as dele passam zero), `origin` liga os abates
 /// à cadeia de quem começou, `wild` deixa a Mistura instável acender zumbis secos e `event` é o EV_* dela.
@@ -22,6 +26,12 @@ pub struct Blast {
     pub origin: f32
     pub wild: bool
     pub event: u64
+    pub elem: u64
+}
+
+/// Explosão do jogador: não o fere.
+priv fn own_blast(x: f32, y: f32, radius: f32, damage: f32, origin: f32, event: u64) -> Blast {
+    Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event, elem: ELEM_BLAST }
 }
 
 /// Cada disparo do jogador é uma origem: tudo que ele matar, direta ou indiretamente, soma na mesma cadeia.
@@ -36,7 +46,8 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
     let r2 = b.radius * b.radius
     // empurrão cresce com a área: a deflagração, pequena, não pode soprar a horda para fora do alcance da onda
     let push = std.f32.min(r2 * 0.19, 1100.0)
-    let mix = if b.wild { stat(w, ITEM_MIX, 0) } else { 0.0 }
+    let mix = if b.wild && b.elem == ELEM_BLAST { stat(w, ITEM_MIX, 0) } else { 0.0 }
+    let shrapnel = if b.elem == ELEM_BLAST { stat(w, ITEM_SHRAPNEL, 0).to_u64() } else { 0 }
     let c = cells_around(b.x, b.y, b.radius)
     for yy in c.y0..=c.y1 {
         for xx in c.x0..=c.x1 {
@@ -50,12 +61,18 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
                 if d2 < r2 {
                     let d = std.f32.sqrt(d2) + 0.001
                     let f = 1.0 - d / b.radius
+                    let alive = z[o + Z_HP] > 0.0
                     z[o + Z_HP] -= b.damage * (0.25 + 0.75 * f)
+                    if shrapnel > 0 && alive && z[o + Z_HP] <= 0.0 {
+                        let fx = z[o]
+                        let fy = z[o + 1]
+                        for _ in 0..shrapnel { add_fragment(mut w, fx, fy, b.origin) }
+                    }
                     z[o + Z_KX] += dx / d * push * f
                     z[o + Z_KY] += dy / d * push * f
                     if z[o + Z_FUSE] == 0.0 {
                         z[o + Z_ORIGIN] = b.origin
-                        light(mut w, mut z, o, mix)
+                        light(mut w, mut z, o, b.elem, mix)
                     }
                 }
                 j = g[NCELL + ju]
@@ -67,7 +84,7 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
         let o = R0 + i * RS
         let dx = w[o] - b.x
         let dy = w[o + 1] - b.y
-        if dx * dx + dy * dy < r2 * 1.3 && w[o + 2] == 0.0 {
+        if b.elem != ELEM_SHARD && dx * dx + dy * dy < r2 * 1.3 && w[o + 2] == 0.0 {
             let fuse = 0.07 + rnd(mut w) * 0.2
             light_barrel(mut w, o, fuse, b.origin)
         }
@@ -89,22 +106,37 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
     w[H_SHAKE] = std.f32.min(w[H_SHAKE] + b.radius * 0.06, 22.0)
 }
 
-/// Decide se o zumbi atingido vai estourar: encharcado, inflado morto, ou seco com azar.
-priv fn light(mut w: [f32], mut z: [f32], o: u64, mix: f32) {
-    let lit = false
-    if z[o + Z_STATE] == STATE_OIL {
-        // a deflagração consome o óleo; o zumbi só estoura quando o pavio acaba
-        z[o + Z_STATE] = STATE_NONE
-        lit = true
+/// Decide se o zumbi atingido vai reagir: pelo estado dele, por ser um Inflado morto ou, seco, por azar.
+priv fn light(mut w: [f32], mut z: [f32], o: u64, elem: u64, mix: f32) {
+    if z[o + Z_ELITE] == ELITE_INSULATED { return }
+    let state = z[o + Z_STATE]
+    if elem == ELEM_PLASMA {
+        // quem outro plasma acendeu não passa adiante: a onda só corre por quem já estava em chamas
+        if state == STATE_FIRE {
+            if z[o + Z_MARK] == MARK_NONE { ignite_fuse(mut w, mut z, o, STATE_PLASMA) }
+        } else {
+            let time = fire_time(w)
+            let fresh = state == STATE_NONE
+            apply_state(mut w, mut z, o, STATE_FIRE, time, 0.0)
+            if fresh && z[o + Z_MARK] == MARK_NONE { z[o + Z_MARK] = MARK_DRY }
+        }
+        return
+    }
+    if state == STATE_ICE {
+        ignite_fuse(mut w, mut z, o, STATE_SHATTERING)
     } else if z[o + Z_KIND] == KIND_BLOATED && z[o + Z_HP] <= 0.0 && z[o + Z_MARK] != MARK_BURST {
-        lit = true
-    } else if mix > 0.0 && z[o + Z_MARK] == MARK_NONE {
-        if rnd(mut w) < mix {
-            z[o + Z_MARK] = MARK_DRY
-            lit = true
+        ignite_fuse(mut w, mut z, o, STATE_NONE)
+    } else if elem == ELEM_BLAST {
+        if is_oily(state) {
+            // a deflagração consome o óleo; o zumbi só estoura quando o pavio acaba
+            ignite_fuse(mut w, mut z, o, STATE_NONE)
+        } else if mix > 0.0 && z[o + Z_MARK] == MARK_NONE {
+            if rnd(mut w) < mix {
+                z[o + Z_MARK] = MARK_DRY
+                ignite_fuse(mut w, mut z, o, STATE_NONE)
+            }
         }
     }
-    if lit { z[o + Z_FUSE] = JUMP_MIN + rnd(mut w) * JUMP_VAR }
 }
 
 /// A fila de reações é o próprio pavio de cada zumbi, então não tem capacidade a estourar.
@@ -125,31 +157,68 @@ priv fn step_reactions(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             if z[o + Z_FUSE] <= FUSE_READY && ran < MAX_REACTIONS {
                 ran += 1
                 z[o + Z_FUSE] = 0.0
-                let bloated = z[o + Z_KIND] == KIND_BLOATED
-                let wild = z[o + Z_MARK] != MARK_DRY
-                if bloated {
-                    // estourou de vez: não sobra inflado para estourar de novo
-                    z[o + Z_MARK] = MARK_BURST
-                    z[o + Z_HP] = 0.0
-                }
-                let radius = if bloated { BLOATED_RADIUS } else { DEFLAG_RADIUS }
-                let b = Blast {
-                    x: z[o]
-                    y: z[o + 1]
-                    radius: radius * scale
-                    damage: DEFLAG_DAMAGE
-                    hurt: if bloated { BLOATED_HURT } else { 0.0 }
-                    origin: z[o + Z_ORIGIN]
-                    wild
-                    event: if bloated { EV_BLOATED_BLAST } else { EV_POP }
-                }
-                explode(mut w, mut z, g, b)
+                react(mut w, mut z, g, i, scale)
             } else {
                 waiting += 1.0
             }
         }
     }
     w[H_PENDING] = waiting
+}
+
+/// O pavio do zumbi `i` acabou: dispara a reação que o estado dele anuncia.
+priv fn react(mut w: [f32], mut z: [f32], g: [i32], i: u64, scale: f32) {
+    let o = i * ZS
+    let kind = z[o + Z_STATE]
+    let x = z[o]
+    let y = z[o + 1]
+    let origin = z[o + Z_ORIGIN]
+    let elite = z[o + Z_ELITE] != ELITE_NONE
+    if kind == STATE_SHORTING {
+        drop_drum(mut w, x, y)
+        short_circuit(mut w, mut z, g, i)
+        return
+    }
+    z[o + Z_STATE] = STATE_NONE
+    if kind == STATE_SHATTERING {
+        drop_drum(mut w, x, y)
+        if elite { z[o + Z_HP] -= elite_full_hp(w, z, o) * SHATTER_ELITE } else { z[o + Z_HP] = 0.0 }
+        let radius = SHATTER_RADIUS * scale * cfg(w, CFG_SHATTER)
+        let b = own_blast(x, y, radius, SHATTER_DAMAGE * state_power(w[H_TIME]), origin, EV_SHATTER)
+        explode(mut w, mut z, g, Blast { elem: ELEM_SHARD, ..b })
+        return
+    }
+    if kind == STATE_PLASMA {
+        let b = own_blast(x, y, PLASMA_RADIUS * scale, PLASMA_DAMAGE, origin, EV_PLASMA)
+        explode(mut w, mut z, g, Blast { elem: ELEM_PLASMA, ..b })
+        return
+    }
+    let dead = z[o + Z_HP] <= 0.0
+    if z[o + Z_ELITE] == ELITE_EXPLOSIVE && dead {
+        z[o + Z_MARK] = MARK_BURST
+        let b = own_blast(x, y, ELITE_BLAST * scale, BARREL_DAMAGE, origin, EV_BLOATED_BLAST)
+        explode(mut w, mut z, g, Blast { hurt: ELITE_BLAST_HURT, ..b })
+        return
+    }
+    let bloated = z[o + Z_KIND] == KIND_BLOATED
+    let wild = z[o + Z_MARK] != MARK_DRY
+    if wild && !bloated { drop_drum(mut w, x, y) }
+    if bloated && !elite { z[o + Z_HP] = 0.0 }
+    // estourou de vez: não sobra inflado para estourar de novo
+    if bloated && z[o + Z_HP] <= 0.0 { z[o + Z_MARK] = MARK_BURST }
+    let b = Blast {
+        x
+        y
+        // o Inflado é do inimigo: a Pólvora não o aumenta, e uma fila deles não vira cadeia de graça
+        radius: if bloated { BLOATED_RADIUS } else { DEFLAG_RADIUS * scale }
+        damage: DEFLAG_DAMAGE
+        hurt: if bloated { BLOATED_HURT } else { 0.0 }
+        origin
+        wild
+        event: if bloated { EV_BLOATED_BLAST } else { EV_POP }
+        elem: ELEM_BLAST
+    }
+    explode(mut w, mut z, g, b)
 }
 
 /// Quanto vale cada abate de uma cadeia com `kills` abates.
@@ -186,13 +255,17 @@ priv fn count_kill(mut w: [f32], origin: f32, x: f32, y: f32) -> f32 {
     w[o + 3] = x
     w[o + 4] = y
     w[H_BEST] = std.f32.max(w[H_BEST], after)
-    let mult = chain_multiplier(after)
-    if mult > chain_multiplier(before) { emit(mut w, EV_CHAIN_UP, x, y, mult, after) }
-    after * mult - before * chain_multiplier(before)
+    // a Ganância encurta as faixas
+    let ease = 1.0 - stat(w, ITEM_GREED, 0)
+    let mult = chain_multiplier(after / ease)
+    let old = chain_multiplier(before / ease)
+    if mult > old { emit(mut w, EV_CHAIN_UP, x, y, mult, after) }
+    after * mult - before * old
 }
 
 /// Fecha as cadeias paradas há CHAIN_GAP segundos e publica a maior das que ainda correm.
 priv fn step_chains(mut w: [f32], z: [f32], dt: f32) {
+    let ease = 1.0 - stat(w, ITEM_GREED, 0)
     let i: u64 = 0
     let top: f32 = 0.0
     while i < w[H_NCH].to_u64() {
@@ -203,7 +276,7 @@ priv fn step_chains(mut w: [f32], z: [f32], dt: f32) {
             let x = w[o + 3]
             let y = w[o + 4]
             swap_remove(mut w, H_NCH, CH0, CHS, i)
-            let mult = chain_multiplier(kills)
+            let mult = chain_multiplier(kills / ease)
             if mult > 1.0 { emit(mut w, EV_CHAIN_END, x, y, mult, kills) }
             surge_if_cleared(mut w, z, kills)
         } else {
@@ -212,7 +285,7 @@ priv fn step_chains(mut w: [f32], z: [f32], dt: f32) {
         }
     }
     w[H_CHAIN] = top
-    w[H_MULT] = chain_multiplier(top)
+    w[H_MULT] = chain_multiplier(top / ease)
 }
 
 /// Tira os zumbis mortos do mundo, deixando sangue, XP e às vezes um item.
@@ -222,7 +295,14 @@ priv fn reap(mut w: [f32], mut z: [f32]) {
     while i < w[H_NZ].to_u64() {
         let o = i * ZS
         // quem está com o pavio aceso só sai do mundo depois de estourar
-        if z[o + Z_HP] <= 0.0 && z[o + Z_FUSE] == 0.0 {
+        if z[o + Z_HP] <= 0.0 && z[o + Z_ELITE] == ELITE_EXPLOSIVE && z[o + Z_MARK] != MARK_BURST {
+            z[o + Z_MARK] = MARK_BURST
+            z[o + Z_STATE] = STATE_NONE
+            z[o + Z_FUSE] = ELITE_FUSE
+            i += 1
+        } else if z[o + Z_HP] <= 0.0 && z[o + Z_FUSE] == 0.0 {
+            let elite = z[o + Z_ELITE]
+            let kind = z[o + Z_KIND]
             let origin = z[o + Z_ORIGIN]
             let x = z[o]
             let y = z[o + 1]
@@ -236,8 +316,14 @@ priv fn reap(mut w: [f32], mut z: [f32]) {
             w[H_NZ] = last.to_f32()
             burst(mut w, x, y, 9, 130.0, 0.7, 0.0, kx, ky)
             let xp = count_kill(mut w, origin, x, y)
-            drop_xp(mut w, x, y, xp)
-            drop_item(mut w, x, y)
+            if elite == ELITE_NONE {
+                drop_xp(mut w, x, y, xp)
+                drop_item(mut w, x, y)
+            } else {
+                drop_xp(mut w, x, y, xp + ELITE_XP)
+                add_pickup(mut w, x, y, PICK_CHEST)
+                emit(mut w, EV_ELITE_DEATH, x, y, elite, kind)
+            }
         } else {
             i += 1
         }

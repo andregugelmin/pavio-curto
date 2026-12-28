@@ -1,11 +1,15 @@
 // A página do jogo: entrada, passo fixo, cartas, pausa e a passagem entre menus e partida.
 // Quem desenha é render/, quem toca é audio/, quem guarda o progresso é meta/, e as regras do jogo
 // ficam na simulação em Blood (sim.mjs faz a ponte).
-import { Sim, H, Z, STEP } from './sim.mjs';
+import { Sim, H, Z, EVENT, PICK, ITEM_IDS, STEP } from './sim.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
 import { createAudio } from './audio/audio.mjs';
-import { createEventSounds } from './sound.mjs';
+import { createEventSounds, createSoundLog } from './sound.mjs';
+import { createFeel } from './feel.mjs';
+import { createEffects } from './effects.mjs';
+import { createGuide, canGuide } from './guide.mjs';
+import { createMarkers } from './markers.mjs';
 import { createHud } from './hud.mjs';
 import { SaveStore } from './meta/save.mjs';
 import { createMenus } from './meta/screens.mjs';
@@ -23,13 +27,19 @@ const MAX_STEPS = 6;
 // função, e não o objeto: em janela com armazenamento bloqueado, só citar localStorage já lança
 const store = new SaveStore(() => localStorage);
 const audio = createAudio();
-const sounds = createEventSounds(audio);
-const hud = createHud();
+const log = createSoundLog(audio, $('sons'));
+const sounds = createEventSounds(log.play, log);
+const hud = createHud(), feel = createFeel(), markers = createMarkers(), effects = createEffects();
 let sim, drawer, frames, menus;
 
 /// A partida em curso, ou null nos menus. `practice`: começou pelo console e não vale progresso.
 let run = null;
 let paused = false;
+/// A partida guiada, enquanto o jogador não aprendeu.
+let guide = null;
+/// Baús abertos que ainda não foram mostrados: [item, nível].
+let chests = [];
+const GREED = ITEM_IDS.indexOf('greed');
 
 // ---- entrada ----
 
@@ -59,6 +69,7 @@ function onKey(ev) {
   // com as cartas abertas, o espaço de quem jogava a isca não pode escolher por ele
   if (!paused && (ev.code === 'Space' || ev.code.startsWith('Arrow'))) ev.preventDefault();
   if (ev.repeat) return;
+  if (!$('bau').hidden) return;
   if (sim.choosing) {
     const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(ev.code);
     if (i >= 0) pick(i);
@@ -86,18 +97,19 @@ function listen() {
   addEventListener('contextmenu', ev => ev.preventDefault());
 
   $('rerrolar').onclick = reroll;
+  $('bau-ok').onclick = closeChest;
   $('continuar').onclick = () => setPaused(false);
   $('opcoes').onclick = () => menus.open('options', { back: () => $('opcoes').focus() });
   $('encerrar').onclick = () => finishRun(true);
   installNav({
-    scope: () => !inRun() ? null : !$('subir').hidden ? $('subir') : !$('pausa').hidden ? $('pausa') : null,
+    scope: () => !inRun() ? null : !$('bau').hidden ? $('bau') : !$('subir').hidden ? $('subir') : !$('pausa').hidden ? $('pausa') : null,
     back: () => {}, // o Esc da partida é o de onKey
   });
   // os mesmos dois sons para cartas, pausa e menus: um ao passar de um botão a outro, outro ao escolher
-  addEventListener('focusin', ev => { if (ev.target.closest?.('[data-nav]') && ev.relatedTarget) audio.play('cardHover'); });
+  addEventListener('focusin', ev => { if (ev.target.closest?.('[data-nav]') && ev.relatedTarget) log.play('cardHover'); });
   addEventListener('click', ev => {
     const el = ev.target.closest?.('button');
-    if (el && el.getAttribute('aria-disabled') !== 'true') audio.play('cardPick');
+    if (el && el.getAttribute('aria-disabled') !== 'true') log.play('cardPick');
   }, true);
 }
 
@@ -108,10 +120,11 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
   sim.restart(seed, config);
   run = { config, practice, ending: 0, diedAt: 0 };
   menus.hide();
-  late = 0; paused = false;
-  frames.reset(); drawer.reset(); hud.reset(); sounds.clear(); audio.reset();
+  late = 0; paused = false; chests = [];
+  guide = !practice && store.prefs.tips && canGuide(sim) ? createGuide(sim) : null;
+  frames.reset(); drawer.reset(); hud.reset(); feel.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
   $('painel').hidden = false;
-  $('subir').hidden = $('pausa').hidden = true;
+  $('subir').hidden = $('pausa').hidden = $('bau').hidden = true;
   document.activeElement?.blur();
   release();
   resize();
@@ -125,7 +138,7 @@ function finishRun(quit = false) {
   if (diedAt) result.time = diedAt;
   run = null; paused = false;
   release();
-  $('painel').hidden = $('subir').hidden = $('pausa').hidden = true;
+  $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('bau').hidden = true;
   if (practice) menus.open(); else menus.finish(result);
 }
 
@@ -145,7 +158,7 @@ function openCards() {
   opened = performance.now();
   release();
   hud.cards(sim, pick);
-  if ($('subir').hidden) { audio.play('levelUp'); audio.pause(true); }
+  if ($('subir').hidden) { log.play('levelUp'); audio.pause(true); }
   $('subir').hidden = false;
   $('cartas').firstElementChild.focus();
 }
@@ -155,6 +168,29 @@ function closeCards() {
   audio.pause(false);
   document.activeElement?.blur();
 }
+/// O baú para o jogo e mostra o que veio; a simulação já aplicou.
+function openChest() {
+  if (!$('bau').hidden) return;
+  opened = performance.now();
+  release();
+  hud.chest(sim, ...chests[0]);
+  $('bau').classList.toggle('calmo', store.prefs.calm);
+  $('bau').hidden = false;
+  audio.pause(true);
+  log.play('chest');
+  $('bau-ok').focus();
+}
+function closeChest() {
+  // quem estava com o botão apertado não fecha sem ver
+  if (performance.now() - opened < 500) return;
+  $('bau').hidden = true;
+  chests.shift();
+  audio.pause(false);
+  document.activeElement?.blur();
+}
+/// O jogo espera por uma tela: cartas ou baú.
+const waiting = () => sim.choosing || chests.length > 0;
+
 function pick(i) {
   // quem estava clicando na horda não escolhe carta sem querer
   if (performance.now() - opened < 250) return;
@@ -179,17 +215,47 @@ function readInput() {
 
 const marks = {};
 function step(input = readInput()) {
+  if (guide?.locked && input.fire) { input.fire = false; guide.refuse(); }
   sim.step(input);
   sounds.listen(sim);
+  feel.listen(sim);
+  effects.listen(sim);
+  sim.eachEvent((type, x, y, item, level) => { if (type === EVENT.chest) chests.push([item, level]); });
+  if (guide) {
+    guide.update(input);
+    if (guide.done) { guide = null; store.setPrefs({ tips: false }); }
+  }
   drawer.stamp(sectionsFromSim(sim, marks));
   if (sim.w[H.over]) { run.diedAt ||= sim.w[H.time]; run.ending += STEP; }
 }
 
+/// O que merece uma seta na borda quando está fora da tela. Kit, só o mais próximo e só para quem precisa.
+function offscreen() {
+  const { w } = sim, out = [], { picks, elites } = sim.sections;
+  for (let i = 0; i < w[elites.count]; i++) { const o = elites.base + i * elites.stride; out.push({ kind: 'elite', x: w[o], y: w[o + 1] }); }
+  let kit = null, near = Infinity;
+  for (let i = 0; i < w[picks.count]; i++) {
+    const o = picks.base + i * picks.stride;
+    if (w[o + 2] === PICK.chest) out.push({ kind: 'chest', x: w[o], y: w[o + 1] });
+    if (w[o + 2] !== PICK.kit || w[H.hp] >= w[H.hpMax]) continue;
+    const d = Math.hypot(w[o] - w[H.px], w[o + 1] - w[H.py]);
+    if (d < near) { near = d; kit = { kind: 'kit', x: w[o], y: w[o + 1] }; }
+  }
+  if (kit) out.push(kit);
+  return out;
+}
+
 /// Desenha o estado atual e atualiza o painel. `steps`: quantos passos andaram desde o último desenho.
 function show(t, steps, alpha) {
-  drawer.draw(frames.next({ time: t, steps, alpha, zoom, calm: store.prefs.calm }));
-  hud.update(sim, t, store.prefs.calm);
-  if (sim.choosing) { if ($('subir').hidden) openCards(); } else closeCards();
+  const { calm } = store.prefs, tip = sim.w[H.over] ? null : guide?.view;
+  const scene = frames.next({ time: t, steps, alpha, zoom, calm, shake: feel.shake });
+  drawer.draw(effects.into(scene, sim));
+  hud.update(sim, t, { calm, prize: feel.prize, tip });
+  markers.update(sim, { scale: zoom / dpr, camera: scene.camera, mouse, things: offscreen(), target: tip?.target });
+  log.draw();
+  // o baú primeiro: as cartas de um nível ganho junto esperam
+  if (chests.length) openChest();
+  else if (sim.choosing) { if ($('subir').hidden) openCards(); } else closeCards();
 }
 
 // ---- laço ----
@@ -201,16 +267,18 @@ function frame(ms) {
   last = t;
   if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1 }); return; }
   let steps = 0;
-  if (!paused && !sim.choosing) {
-    late = Math.min(late + passed, MAX_STEPS * STEP);
-    while (late >= STEP && !sim.choosing) { late -= STEP; step(); steps++; }
+  if (!paused && !waiting()) {
+    late = Math.min(late + passed * feel.speed(passed), MAX_STEPS * STEP);
+    while (late >= STEP && !waiting()) { late -= STEP; step(); steps++; }
     // as cartas abriram: mostra o passo inteiro, sem deixar a cena a meio caminho
-    if (sim.choosing) late = STEP;
+    if (waiting()) late = STEP;
   }
   show(t, steps, late / STEP);
   const w = sim.w;
   sounds.flush(w[H.px], w[H.py]);
-  audio.frame({ horde: w[H.nz], chain: w[H.chain], mult: w[H.mult] });
+  // com a Ganância as faixas são menores: o som recebe a cadeia na medida das faixas normais
+  const ease = 1 - sim.stat(GREED, sim.level(GREED), 0);
+  audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult] });
   if (run.ending > DEATH_PAUSE) finishRun();
 }
 
@@ -237,10 +305,11 @@ const debug = {
     let i = 0;
     for (; i < n; i++) {
       while (sim.choosing && carta !== undefined) sim.choose(carta);
-      if (sim.choosing) break;
+      if (carta !== undefined) chests = [];
+      if (waiting()) break;
       step();
+      sounds.flush(0, 0, log.ask);
     }
-    sounds.clear();
     show(performance.now() / 1000, Math.max(1, i), 1);
     if (run.ending > DEATH_PAUSE) finishRun();
     return i;
@@ -251,17 +320,41 @@ const debug = {
     if (!run) debug.recomecar();
     const { prefer, make } = strategies[estrategia], think = make();
     let act;
-    paused = true;
+    // o robô não segue dicas, e a trava do detonador o deixaria sem atirar
+    guide = null; paused = true;
     for (let i = 0; sim.w[H.time] < segundos && !sim.w[H.over] && !parar?.(sim.w); i++) {
       while (sim.choosing) sim.choose(pickCard(sim, prefer));
+      chests = [];
       if (i % 6 === 0) act = think(look(sim), sim.w);
-      step(act);
+      step({ ...act });
+      sounds.flush(0, 0, log.ask);
     }
     debug.avancar(0);
     const w = sim.w;
     return { tempo: w[H.time], vida: w[H.hp], nivel: w[H.level], abates: w[H.kills], maior: w[H.best], fim: !!w[H.over] };
   },
+  /// Joga como quem só faz o que as dicas mandam (novato.mjs), até `parar(dica)` ou `segundos`; congela no fim.
+  async novato(parar = () => false, segundos = 60) {
+    const { createNovice } = await import('./novato.mjs');
+    if (!guide) debug.guia();
+    const think = createNovice(Math.random);
+    paused = true;
+    while (guide && sim.w[H.time] < segundos && !sim.w[H.over] && !parar(guide.view, sim.w)) {
+      while (sim.choosing) sim.choose(0);
+      chests = [];
+      step(think(sim, guide.view, STEP));
+      sounds.flush(0, 0, log.ask);
+    }
+    debug.avancar(0);
+    return { dica: guide?.view?.id ?? null, tempo: sim.w[H.time], maior: sim.w[H.best] };
+  },
   pausar: v => { paused = v; },
+  /// O que os eventos pediram de som desde o começo: { eventos, sons, faltam }. jogo.sons.painel() mostra ao vivo.
+  sons: Object.assign(() => log.report(), { painel: log.panel, limpar: log.clear }),
+  /// Liga a partida guiada na partida atual, mesmo já aprendida.
+  guia() { if (!run) debug.recomecar(); return guide = createGuide(sim); },
+  /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
+  bau(item, nivel) { if (!run) debug.recomecar(); chests.push([item, nivel]); debug.avancar(0); },
   escolher: i => { opened = 0; pick(i); },
 };
 
@@ -274,6 +367,7 @@ try {
   menus = createMenus({ root: $('menus'), store, onPlay: config => startRun(config), onPrefs: applyPrefs });
   applyPrefs(store.prefs);
   audio.unlockOn(window);
+  if (new URLSearchParams(location.search).has('sons')) log.panel(true);
   listen();
   resize();
   menus.open();

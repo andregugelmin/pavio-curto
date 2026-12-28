@@ -128,20 +128,66 @@ export const EVENTS = {
     });
   } },
 
-  // ---- reservados para o marco 2: repita a cada quadro enquanto a arma solta; o intervalo emenda os sons ----
-  fire: { label: 'Fogo (reservado)', group: 'small', gap: 0.14, make(v, { count }) {
+  // ---- estados: o jato repete a cada disparo da simulação, e o intervalo emenda os sons ----
+  fire: { label: 'Fogo', group: 'small', gap: 0.14, make(v, { count }) {
     v.noise({ type: 'lowpass', f: 700, to: 420, a: 0.07, hold: 0.05, d: 0.18, g: 0.4 + 0.15 * many(count), am: { rate: 23, depth: 0.5 } });
     v.noise({ f: 2300, to: 1500, q: 0.8, a: 0.05, d: 0.2, g: 0.18 });
   } },
-  ice: { label: 'Gelo (reservado)', group: 'small', gap: 0.08, make(v) {
+  ice: { label: 'Gelo', group: 'small', gap: 0.08, make(v) {
     for (let i = 0; i < 5; i++) {
       v.osc({ f: 2300 + v.rnd() * 2600, at: i * 0.028, a: 0.001, d: 0.1 + v.rnd() * 0.15, g: 0.1 });
     }
     v.noise({ type: 'highpass', f: 3500, to: 7000, a: 0.004, d: 0.22, g: 0.2 });
   } },
-  shock: { label: 'Choque (reservado)', group: 'small', gap: 0.07, make(v) {
+  shock: { label: 'Choque', group: 'small', gap: 0.07, make(v) {
     v.osc({ type: 'sawtooth', f: 118, to: 96, a: 0.001, d: 0.16, g: 0.2, am: { rate: 57, depth: 1 } });
     v.noise({ f: 3200, to: 1700, q: 1.5, a: 0.001, d: 0.14, g: 0.45, am: { rate: 43, depth: 1 } });
+  } },
+
+  // ---- armas e reações do marco 2 ----
+  tesla: { label: 'Rifle Tesla', group: 'small', gap: 0.08, make(v) {
+    v.noise({ type: 'highpass', f: 2600, to: 1600, a: 0.001, d: 0.05, g: 0.5 });
+    v.osc({ type: 'sawtooth', f: 1900, to: 90, lp: 4200, a: 0.001, d: 0.16, g: 0.26, am: { rate: 61, depth: 0.7 } });
+  } },
+  shatter: { label: 'Estilhaço', group: 'pops', gap: 0.05, make(v, { count }) {
+    const k = many(count);
+    v.noise({ type: 'highpass', f: 3800, to: 6500, a: 0.001, d: 0.07 + 0.06 * k, g: 0.3 + 0.2 * k });
+    for (let i = 0; i < 4; i++) v.osc({ f: 1900 + v.rnd() * 3000, at: 0.01 + i * 0.018, a: 0.001, d: 0.05 + v.rnd() * 0.07, g: 0.1 + 0.05 * k });
+  } },
+  shortCircuit: { label: 'Curto-circuito', group: 'pops', gap: 0.07, make(v, { count }) {
+    const k = many(count);
+    v.osc({ type: 'square', f: 100, to: 58, lp: 1500, a: 0.001, d: 0.14 + 0.12 * k, g: 0.2 + 0.14 * k, am: { rate: 50, depth: 1 } });
+    v.noise({ f: 4200, to: 2200, q: 2, a: 0.001, d: 0.1 + 0.1 * k, g: 0.3 + 0.2 * k, am: { rate: 37, depth: 1 } });
+  } },
+  plasma: { label: 'Plasma', group: 'pops', gap: 0.06, make(v, { count }) {
+    const k = many(count);
+    v.osc({ type: 'sawtooth', f: 70, to: 190, lp: 900, a: 0.01, d: 0.16, g: 0.3 + 0.15 * k });
+    v.noise({ f: 1700, to: 4600, q: 2.5, a: 0.01, d: 0.13, g: 0.35 + 0.15 * k });
+  } },
+  vapor: { label: 'Vapor', group: 'small', gap: 0.15, make(v) {
+    v.noise({ type: 'highpass', f: 1800, to: 4200, a: 0.03, hold: 0.12, d: 0.5, g: 0.26 });
+    v.noise({ type: 'lowpass', f: 500, to: 160, a: 0.02, d: 0.25, g: 0.25 });
+  } },
+  tar: { label: 'Piche', group: 'small', gap: 0.18, make(v) {
+    v.osc({ f: 150, to: 62, a: 0.02, d: 0.24, g: 0.32 });
+    v.noise({ type: 'lowpass', f: 600, to: 110, a: 0.02, d: 0.26, g: 0.34 });
+    v.osc({ f: 2300, at: 0.05, a: 0.001, d: 0.06, g: 0.06 });
+  } },
+  drum: { label: 'Tambor', group: 'alert', gap: 0.3, flat: true, make(v) {
+    v.osc({ f: 120, to: 44, a: 0.003, d: 0.55, g: 0.65 });
+    v.osc({ type: 'triangle', f: 1660, to: 1580, a: 0.001, d: 0.3, g: 0.1 });
+    v.noise({ type: 'lowpass', f: 1300, to: 170, at: 0.06, a: 0.08, d: 0.65, g: 0.5 });
+  } },
+  chest: { label: 'Baú aberto', group: 'alert', gap: 0.5, flat: true, make(v) {
+    // tranca, tampa e um acorde aberto só, para não lembrar a escada da cadeia
+    v.noise({ f: 2600, q: 2, a: 0.001, d: 0.04, g: 0.4 });
+    v.osc({ type: 'sawtooth', f: 84, to: 128, lp: 700, at: 0.05, a: 0.05, d: 0.3, g: 0.26, am: { rate: 24, depth: 0.7 } });
+    for (const f of [784, 988, 1175, 1568]) v.osc({ type: 'triangle', f, at: 0.45, a: 0.01, hold: 0.1, d: 0.8, g: 0.12 });
+    v.noise({ type: 'highpass', f: 5000, to: 9000, at: 0.45, a: 0.02, d: 0.6, g: 0.08 });
+  } },
+  eliteDeath: { label: 'Elite derrotado', group: 'alert', gap: 0.3, make(v) {
+    v.osc({ type: 'sawtooth', f: 180, to: 38, lp: 800, a: 0.005, d: 0.7, g: 0.45, am: { rate: 19, depth: 0.5 } });
+    v.noise({ type: 'lowpass', f: 1600, to: 90, a: 0.003, d: 0.5, g: 0.5 });
   } },
 };
 

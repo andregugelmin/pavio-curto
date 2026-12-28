@@ -26,7 +26,7 @@ export const KINDS = {
 
 /// Aparência de cada estado: miolo, contorno (largura em raios), detalhe e as duas cores da marca.
 /// `mix` é quanto a cor do estado cobre a do tipo. A ordem é a dos shaders.
-const LOOKS = ['none', 'oil', 'fire', 'ice', 'shock', 'fury', 'fuse'];
+const LOOKS = ['none', 'oil', 'fire', 'ice', 'shock', 'fury', 'fuse', 'tar', 'stun', 'fuseIce', 'fusePlasma', 'fuseShort'];
 const LOOK_STYLE = {
   none:  { fill: '#000000', mix: 0, line: '#000000', width: 0.14, detail: '#000000', a: '#000000', b: '#000000' },
   oil:   { fill: '#07070b', mix: 1, line: '#c9b8ff', width: 0.2, detail: '#5a4f85', a: '#ffffff', b: '#000000' },
@@ -34,24 +34,40 @@ const LOOK_STYLE = {
   ice:   { fill: '#3fb4dc', mix: 0.85, line: '#125a78', width: 0.12, detail: '#125a78', a: '#f2fdff', b: '#8fe6ff' },
   shock: { fill: '#f2cf1d', mix: 1, line: '#5c4a00', width: 0.14, detail: '#3a2f00', a: '#ffffff', b: '#fff04d' },
   fury:  { fill: '#a03338', mix: 0.92, line: '#4a0f14', width: 0.14, detail: '#4a0f14', a: '#ffe14d', b: '#ff5a4a' },
+  tar:   { fill: '#0d1318', mix: 1, line: '#6fd0e6', width: 0.2, detail: '#2f5a68', a: '#c9b8ff', b: '#8fe6ff' },
+  stun:  { fill: '#8d7a2a', mix: 0.9, line: '#2e2600', width: 0.14, detail: '#2e2600', a: '#ffee70', b: '#ffee70' },
+  // o pavio aceso é sempre claro; a cor da estrela diz a reação que vem
   fuse:  { fill: '#fff3c0', mix: 1, line: '#ff7a00', width: 0.22, detail: '#ff9a1f', a: '#ffffff', b: '#ff9a1f' },
+  fuseIce:    { fill: '#e8fbff', mix: 1, line: '#2aa7d6', width: 0.22, detail: '#5cc8ea', a: '#ffffff', b: '#7fe0ff' },
+  fusePlasma: { fill: '#ffe6fa', mix: 1, line: '#d62ab0', width: 0.22, detail: '#ff5cdc', a: '#ffffff', b: '#ff5cdc' },
+  fuseShort:  { fill: '#fffbd0', mix: 1, line: '#b89a00', width: 0.22, detail: '#ffe83d', a: '#ffffff', b: '#ffe83d' },
 };
 
 /// Campos que cada seção pode ter e o atributo do shader que os recebe: [posição, valor se faltar].
 /// `x` e `y` são obrigatórios; o resto pode faltar no buffer.
 const FIELDS = {
   zombies: { x: [0, 0], y: [1, 0], kind: [2, 0], state: [3, 0], stateTime: [4, 99], age: [5, 0], fuse: [6, 0], phase: [7, -1], radius: [8, 0], elite: [9, 0], buried: [10, 0] },
-  puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100] },
+  puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100], kind: [6, 0] },
   orbs: { x: [0, 0], y: [1, 0], pull: [2, 0], value: [4, 1] },
   picks: { x: [0, 0], y: [1, 0], kind: [4, 0] },
   mines: { x: [0, 0], y: [1, 0], arming: [4, 0] },
-  barrels: { x: [0, 0], y: [1, 0], fuse: [4, 0] },
+  barrels: { x: [0, 0], y: [1, 0], fuse: [4, 0], kind: [5, 0] },
   spits: { x: [0, 0], y: [1, 0], vx: [2, 1], vy: [3, 0] },
-  bombs: { x: [0, 0], y: [1, 0], time: [4, 0] },
+  bombs: { x: [0, 0], y: [1, 0], time: [4, 0], radius: [5, 0] },
+  charges: { x: [0, 0], y: [1, 0], fuse: [4, 0] },
+  // onde vai cair o tiro do morteiro
+  targets: { x: [0, 0], y: [1, 0], time: [4, 0], radius: [5, 0] },
+  shards: { x: [0, 0], y: [1, 0], vx: [2, 0], vy: [3, 0] },
+  // vapor; sem `kind`, vale o sexto nome de puddleKinds
+  clouds: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 70], kind: [6, 5] },
+  // raio entre (x, y) e (x2, y2)
+  bolts: { x: [0, 0], y: [1, 0], x2: [2, 0], y2: [3, 0], age: [4, 0], power: [5, 1] },
   missiles: { x: [0, 0], y: [1, 0], vx: [2, 1], vy: [3, 0] },
   throws: { x: [0, 0], y: [1, 0], vx: [2, 0], vy: [3, 0], kind: [5, 0] },
   particles: { x: [0, 0], y: [1, 0], vx: [2, 0], vy: [3, 0], life: [4, 1], lifeMax: [5, 1], kind: [6, 0] },
-  flashes: { x: [0, 0], y: [1, 0], age: [4, 0], radius: [5, 60] },
+  flashes: { x: [0, 0], y: [1, 0], age: [4, 0], radius: [5, 60], kind: [6, 0] },
+  // como os clarões, mas montados pela página a partir dos eventos; não marcam o chão
+  effects: { x: [0, 0], y: [1, 0], angle: [2, 0], age: [4, 0], radius: [5, 60], kind: [6, 0] },
 };
 // itens únicos (jogador, drone, isca): montados aqui, seis números
 const SINGLE = { stride: 6, fields: { x: 0, y: 1, vx: 2, vy: 3, a: 4, b: 5 } };
@@ -61,15 +77,22 @@ const DEFAULTS = {
   world: { w: 4000, h: 4000 },
   /// Aparência na ordem dos valores do campo `kind`: nome em KINDS ou { ...KINDS.x, radius: 30 }.
   kinds: Object.keys(KINDS),
-  /// Aparência na ordem dos valores do campo `state`: none, oil, fire, ice, shock.
-  states: ['none', 'oil', 'fire', 'ice', 'shock'],
+  /// Aparência na ordem dos valores do campo `state`. As que começam por `fuse` só valem com o pavio aceso.
+  states: ['none', 'oil', 'fire', 'ice', 'shock', 'tar', 'stun', 'none', 'fuseIce', 'fusePlasma', 'fuseShort'],
   particleKinds: ['blood', 'fire', 'smoke', 'spark'],
-  pickKinds: ['kit', 'magnet'],
-  throwKinds: ['can', 'barrel'],
+  pickKinds: ['kit', 'magnet', 'drum', 'chest'],
+  throwKinds: ['can', 'barrel', 'cryo', 'cocktail', 'charge', 'shell'],
+  barrelKinds: ['barrel', 'charge'],
+  puddleKinds: ['oil', 'oil', 'fire', 'ice', 'goo', 'steam'],
   /// Idade em segundos a partir da qual o zumbi aparece enfurecido.
   furyAge: 40,
   /// Quanto tempo dura um clarão, em segundos.
   flashLife: 0.4,
+  boltLife: 0.22,
+  /// Quantas vezes o corpo de um elite é maior que o do tipo dele.
+  eliteSize: 2.2,
+  /// Meia abertura do jato do lança-chamas, em radianos.
+  flameAngle: 0.38,
   /// Pixels da textura de marcas por unidade do mapa.
   decalScale: 0.5,
   grid: 100,
@@ -208,10 +231,18 @@ class Renderer {
     gl.bindVertexArray(r.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
+    const areas = (from, to, name = 'puddles') => {
+      view(r.area);
+      gl.uniform1i(r.area.u.uFrom, from); gl.uniform1i(r.area.u.uTo, to);
+      this.#run(name, frame[name]);
+    };
     if (frame.puddles?.count) {
       view(r.puddle);
+      gl.uniform1i(r.puddle.u.uFrom, 0); gl.uniform1i(r.puddle.u.uTo, 0);
       gl.uniform1f(r.puddle.u.uGrow, 2.5); this.#run('puddles', frame.puddles);
       gl.uniform1f(r.puddle.u.uGrow, 0); this.#run('puddles', frame.puddles);
+      // o fogo por cima do óleo que ele queima
+      areas(1, 3);
     }
 
     view(r.thing);
@@ -223,8 +254,9 @@ class Renderer {
       if (map) gl.uniform1iv(r.thing.u.uKindMap, map);
       this.#run(name, frame[name]);
     };
+    things('charges');
     if (frame.bait) this.#one('bait', frame.bait.x, frame.bait.y, 0, 0, frame.bait.radius, frame.bait.left ?? 1);
-    things('orbs'); things('picks'); things('mines'); things('barrels');
+    things('orbs'); things('mines'); things('barrels');
 
     if (frame.zombies?.count) {
       view(r.zombie);
@@ -238,8 +270,11 @@ class Renderer {
       gl.uniform1i(r.zombie.u.uPass, 1); this.#run('zombies', frame.zombies);
     }
 
+    if (frame.puddles?.count) areas(4, 4);
+    if (frame.clouds?.count) areas(4, 4, 'clouds');
     gl.useProgram(r.thing.id);
-    things('spits'); things('bombs'); things('missiles'); things('throws');
+    // kit, tambor e baú por cima da horda: quem precisa deles tem de achar
+    things('picks'); things('spits'); things('bombs'); things('targets'); things('shards'); things('missiles'); things('throws');
     if (player && player.visible !== false) this.#one('player', player.x, player.y, Math.cos(player.angle ?? 0), Math.sin(player.angle ?? 0), player.hurt ? 1 : 0, player.oiled ? 1 : 0);
     if (frame.drone) this.#one('drone', frame.drone.x, frame.drone.y, 0, 0, 0, 0);
 
@@ -253,6 +288,12 @@ class Renderer {
       gl.uniform1f(r.flash.u.uDim, dim);
       this.#run('flashes', frame.flashes);
     }
+    if (frame.effects?.count) {
+      view(r.flash);
+      gl.uniform1f(r.flash.u.uDim, Math.max(0.15, Math.min(1, 30 / frame.effects.count)));
+      this.#run('effects', frame.effects);
+    }
+    if (frame.bolts?.count) { view(r.bolt); this.#run('bolts', frame.bolts); }
     gl.bindVertexArray(null);
   }
 
@@ -402,6 +443,8 @@ class Renderer {
 
     r.ground = this.#program(S.GROUND_VS, S.GROUND_FS);
     r.puddle = this.#program(S.PUDDLE_VS, S.PUDDLE_FS);
+    r.area = this.#program(S.PUDDLE_VS, S.AREA_FS);
+    r.bolt = this.#program(S.BOLT_VS, S.BOLT_FS);
     r.thing = this.#program(S.THING_VS, S.THING_FS);
     r.zombie = this.#program(S.ZOMBIE_VS, S.ZOMBIE_FS);
     r.particle = this.#program(S.PARTICLE_VS, S.PARTICLE_FS);
@@ -430,18 +473,20 @@ class Renderer {
   #constants() {
     const { gl } = this, r = this.#res, o = this.#o;
     const index = (names, all, what) => {
-      const m = new Int32Array(16);
+      const m = new Int32Array(32);
       names.forEach((n, i) => {
         m[i] = all.indexOf(n);
-        if (m[i] < 0 || i > 15) throw new RenderError('configuracao', `${what} desconhecido ou além de 16: "${n}".`);
+        if (m[i] < 0 || i > 31) throw new RenderError('configuracao', `${what} desconhecido ou além de 32: "${n}".`);
       });
       return m;
     };
     r.kindMaps = {
-      picks: index(o.pickKinds, ['kit', 'magnet'], 'Item'),
-      throws: index(o.throwKinds, ['can', 'barrel'], 'Arremesso'),
+      picks: index(o.pickKinds, ['kit', 'magnet', 'drum', 'chest'], 'Item'),
+      throws: index(o.throwKinds, ['can', 'barrel', 'cryo', 'cocktail', 'charge', 'shell'], 'Arremesso'),
+      barrels: index(o.barrelKinds, ['barrel', 'charge'], 'Barril'),
     };
-    const particleMap = index(o.particleKinds, ['blood', 'fire', 'smoke', 'spark'], 'Tipo de partícula');
+    const particleMap = index(o.particleKinds, ['blood', 'fire', 'smoke', 'spark', 'ice', 'steam'], 'Tipo de partícula');
+    const puddleMap = index(o.puddleKinds, ['oil', 'fire', 'ice', 'goo', 'steam'], 'Tipo de poça');
     if (o.kinds.length > 16) throw new RenderError('configuracao', 'O módulo aceita até 16 tipos de inimigo.');
 
     let p = r.ground;
@@ -449,11 +494,13 @@ class Renderer {
     gl.uniform2f(p.u.uWorld, o.world.w, o.world.h); gl.uniform1f(p.u.uGrid, o.grid);
     gl.uniform3fv(p.u.uGround, rgb('#22271c')); gl.uniform3fv(p.u.uOutside, rgb('#0b0d0a')); gl.uniform3fv(p.u.uBorder, rgb('#6b705c'));
 
-    p = r.puddle; gl.useProgram(p.id);
+    p = r.area; gl.useProgram(p.id); gl.uniform1iv(p.u.uKindMap, puddleMap);
+    p = r.bolt; gl.useProgram(p.id); gl.uniform1f(p.u.uLife, o.boltLife);
+    p = r.puddle; gl.useProgram(p.id); gl.uniform1iv(p.u.uKindMap, puddleMap);
     gl.uniform3fv(p.u.uFill, rgb('#0a0a10')); gl.uniform3fv(p.u.uLine, rgb('#6f5fa8'));
 
     p = r.particle; gl.useProgram(p.id); gl.uniform1iv(p.u.uKindMap, particleMap);
-    p = r.flash; gl.useProgram(p.id); gl.uniform1f(p.u.uLife, o.flashLife);
+    p = r.flash; gl.useProgram(p.id); gl.uniform1f(p.u.uLife, o.flashLife); gl.uniform1f(p.u.uCone, o.flameAngle);
     p = r.stamp; gl.useProgram(p.id); gl.uniform1iv(p.u.uKindMap, particleMap); gl.uniform2f(p.u.uWorld, o.world.w, o.world.h);
 
     const kinds = o.kinds.map(k => {
@@ -463,6 +510,7 @@ class Renderer {
     });
     const looks = LOOKS.map(n => LOOK_STYLE[n]);
     p = r.zombie; gl.useProgram(p.id);
+    gl.uniform1f(p.u.uEliteSize, o.eliteSize);
     gl.uniform1i(p.u.uBody, 0); gl.uniform1i(p.u.uMarks, 1);
     gl.uniform4fv(p.u.uKind, kinds.flatMap(k => [k.shape, k.radius, k.turns ? 1 : 0, k.elite ? 1 : 0]));
     gl.uniform3fv(p.u.uKindFill, kinds.flatMap(k => rgb(k.color)));

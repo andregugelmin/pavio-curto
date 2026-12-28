@@ -24,6 +24,7 @@ priv fn empty_world() -> Vec<f32> {
     // nenhum morto solta kit ou ímã por acaso no meio de um teste
     w[H_KIT_T] = 1.0e6
     w[H_MAGNET_T] = 1.0e6
+    w[H_DRUM_T] = 1.0e6
     w
 }
 
@@ -56,7 +57,7 @@ priv fn add_row(mut w: [f32], mut z: [f32], n: u64, gap: f32, oiled: bool) {
 priv fn boom(mut w: [f32], mut z: [f32], mut g: [i32], x: f32, y: f32, radius: f32, damage: f32) {
     build_grid(w, z, mut g)
     let origin = new_origin(mut w)
-    explode(mut w, mut z, g, Blast { x, y, radius, damage, hurt: 0.0, origin, wild: true, event: EV_MISSILE_BLAST })
+    explode(mut w, mut z, g, own_blast(x, y, radius, damage, origin, EV_MISSILE_BLAST))
 }
 
 /// Põe um item direto no nível pedido, sem passar pelas cartas.

@@ -27,7 +27,27 @@ pub const EV_ENRAGED: u64 = 19 // zumbi entrou em fúria
 pub const EV_CHAIN_UP: u64 = 20 // cadeia passou de faixa: multiplicador, abates
 pub const EV_CHAIN_END: u64 = 21 // cadeia de 10 ou mais acabou: multiplicador, abates
 pub const EV_SURGE: u64 = 22 // surto de nascimento: segundos
-pub const N_EVENTS: u64 = 23
+pub const EV_FLAME: u64 = 23 // jato do Lança-chamas: ângulo, alcance
+pub const EV_IGNITE: u64 = 24 // zumbi pegou fogo
+pub const EV_FREEZE: u64 = 25 // zumbi congelou
+pub const EV_CRYO: u64 = 26 // granada ou pulso: raio
+pub const EV_TESLA: u64 = 27 // raio do Rifle Tesla: ângulo, comprimento
+pub const EV_ARC: u64 = 28 // salto de choque: x e y do destino
+pub const EV_MORTAR_BLAST: u64 = 29 // raio
+pub const EV_CHARGE_BLAST: u64 = 30 // raio
+pub const EV_SHORT: u64 = 31 // zumbi em curto-circuito
+pub const EV_TAR: u64 = 32 // zumbi virou piche
+pub const EV_VAPOR: u64 = 33 // nuvem: raio, duração
+pub const EV_PLASMA: u64 = 34 // raio
+pub const EV_SUPER: u64 = 35 // zumbi supercondutor
+pub const EV_SHATTER: u64 = 36 // raio
+pub const EV_FIRE_POOL: u64 = 37 // fogo no chão: raio, duração
+pub const EV_ELITE_WARNING: u64 = 38 // aviso, no jogador: modificador, segundos até chegar
+pub const EV_ELITE: u64 = 39 // chegou: modificador, inimigo
+pub const EV_ELITE_DEATH: u64 = 40 // modificador, inimigo
+pub const EV_CHEST: u64 = 41 // baú aberto: item, nível novo (0 = curou)
+pub const EV_DRUM: u64 = 42 // tambor: quantos encharcou
+pub const N_EVENTS: u64 = 43
 
 /// Publica um evento. Sem vaga para o tipo, ele só entra na contagem.
 priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
@@ -60,11 +80,19 @@ pub const CFG_KIT: u64 = 6
 pub const CFG_FURY_AGE: u64 = 7
 pub const CFG_CONTACT: u64 = 8
 pub const CFG_SPAWN: u64 = 9
+pub const CFG_FIRE_TIME: u64 = 10
+// 1 se o fogo no chão não fere o jogador
+pub const CFG_FIREPROOF: u64 = 11
+// saltos de choque a mais
+pub const CFG_JUMPS: u64 = 12
+pub const CFG_SHATTER: u64 = 13
+// elites por leva
+pub const CFG_ELITES: u64 = 14
 // nível inicial de cada item, na ordem de ITEM_*
-pub const CFG_ITEMS: u64 = 10
+pub const CFG_ITEMS: u64 = 16
 // 1 se o item pode sair nas cartas
-pub const CFG_POOL: u64 = 22
-pub const CFG_LEN: u64 = 34
+pub const CFG_POOL: u64 = 40
+pub const CFG_LEN: u64 = 64
 
 priv fn cfg(w: [f32], key: u64) -> f32 { w[CFG0 + key] }
 
@@ -72,6 +100,8 @@ priv fn cfg(w: [f32], key: u64) -> f32 { w[CFG0 + key] }
 pub fn default_config(mut w: [f32]) {
     for i in 0..CFG_LEN { w[CFG0 + i] = 1.0 }
     w[CFG0 + CFG_FURY_AGE] = FURY_AGE
+    w[CFG0 + CFG_FIREPROOF] = 0.0
+    w[CFG0 + CFG_JUMPS] = 0.0
     for i in 0..N_ITEMS { w[CFG0 + CFG_ITEMS + i] = 0.0 }
     w[CFG0 + CFG_ITEMS + ITEM_MISSILE] = 1.0
     w[CFG0 + CFG_ITEMS + ITEM_CAN] = 1.0

@@ -62,21 +62,23 @@ Cada zumbi tem no máximo um estado por vez. Um estado novo reage com o anterior
 | Estado | Cor | Dura | Efeito sozinho |
 |---|---|---|---|
 | Óleo | preto brilhante | 12 s | nenhum |
-| Fogo | laranja | 4 s | 15 de dano por segundo; passa por contato com 30% de chance por segundo |
+| Fogo | laranja | 4 s | 20 de dano por segundo; passa por contato com 30% de chance por segundo, com o tempo que resta |
 | Gelo | ciano | 3 s | parado |
-| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento |
+| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento; salta para 1 vizinho a até 60 |
+
+O dano de fogo, choque, curto-circuito, estilhaço, jato, barril e carga cresce com 90% do aumento da vida da horda. O do óleo não precisa: cada encharcado leva o dano de vários vizinhos.
 
 ### Reações
 
 | Combinação | Nome | Resultado |
 |---|---|---|
 | Óleo + fogo ou explosão | Deflagração | o zumbi explode (raio 55, dano 120) e passa a reação aos encharcados no raio |
-| Óleo + choque | Curto-circuito | o choque percorre todos os encharcados encostados e os atordoa por 2 s |
+| Óleo + choque | Curto-circuito | o choque percorre todos os encharcados encostados e os atordoa por 2 s, com 120 de dano |
 | Óleo + gelo | Piche | fica 50% mais lento por 8 s e continua valendo como encharcado |
 | Fogo + gelo | Vapor | anula os dois e cria uma nuvem; zumbis dentro dela perdem o alvo por 3 s |
-| Fogo + choque | Plasma | pulso que incendeia os vizinhos no raio 40 |
+| Fogo + choque | Plasma | pulso (dano 60) que incendeia os vizinhos no raio 40; quem ele acendeu não faz outro plasma |
 | Gelo + choque | Supercondutor | o choque causa dano triplo e estilhaça |
-| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 35 (dano 80) |
+| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 48 (dano 160); elite não quebra, perde 12% da vida cheia |
 
 ### Regras da cadeia
 
@@ -113,16 +115,16 @@ Você carrega **1 detonador, 1 preparador, 3 automáticas e 4 passivas**. Cada i
 | Arma | Como funciona | Aplica |
 |---|---|---|
 | Lança-mísseis | explode no contato, raio 75 | explosão |
-| Lança-chamas | cone curto e contínuo | fogo |
-| Rifle Tesla | raio em linha que atravessa 6 zumbis | choque |
+| Lança-chamas | cone contínuo de alcance 168; também acende barris | fogo |
+| Rifle Tesla | raio em linha que atravessa 6 zumbis, alcance 520 | choque |
 | Morteiro | cai onde está o cursor depois de 0,8 s, raio 140 | explosão |
 
 ### Preparadores (botão direito)
 
 | Arma | Como funciona | Aplica |
 |---|---|---|
-| Galão de óleo | poça de raio 110 que encharca quem passa, dura 10 s | óleo |
-| Granada criogênica | congela no raio 80 | gelo |
+| Galão de óleo | poça de raio 102 que encharca quem passa, dura 10 s | óleo |
+| Granada criogênica | congela no raio 110 por 3 s | gelo |
 | Barril | planta um barril explosivo no cursor | explosão sob demanda |
 | Carga de demolição | gruda no chão; explode grande (raio 200) ao receber fogo ou explosão | explosão |
 
@@ -181,8 +183,8 @@ Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
 | Fragmento de XP | três tamanhos; fragmentos próximos se fundem quando há muitos |
 | Kit médico | cura 25 |
 | Ímã | puxa todo o XP do mapa |
-| Tambor | encharca todos os zumbis na tela |
-| Baú | solto por elites e chefes: uma melhoria ou uma evolução |
+| Tambor | encharca todos os zumbis na tela; só cai de zumbi que reagiu pelo próprio estado |
+| Baú | solto por elites e chefes: uma melhoria ou uma evolução. No marco 2, sobe um nível de um item seu ao acaso, ou cura se tudo estiver no máximo |
 
 ## 8. Inimigos
 
@@ -190,7 +192,7 @@ Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
 |---|---|---|---|
 | Andarilho | 0:00 | anda reto até você | nada; é o combustível |
 | Corredor | 0:00 | rápido, em zigue-zague, pouca vida | não basta fugir |
-| Inflado | 2:00 | explode ao morrer (raio 60) | ótimo dentro da horda, perigoso perto de você |
+| Inflado | 2:00 | explode ao morrer (raio 52, que a Pólvora não aumenta) | ótimo dentro da horda, perigoso perto de você |
 | Cuspidor | 3:00 | para a 300 de distância e atira devagar | ir até ele |
 | Gordo | 4:00 | lento, muita vida, deixa gosma que atrasa você | cuidar da rota |
 | Uivador | 6:00 | acelera em 40% os zumbis à volta | alvo prioritário |
@@ -203,9 +205,9 @@ Mudanças em relação ao primeiro rascunho, para respeitar o pilar 4: o Blindad
 
 ### Elites
 
-Versão grande de um inimigo comum, com um modificador, a cada 90 s. Solta um baú.
+Versão grande de um inimigo comum, com um modificador, a cada 90 s, com aviso 3 s antes. Solta um baú. Tem 25 vezes a vida do comum, 2,2 vezes o tamanho e fere o triplo.
 
-Modificadores: Veloz, Regenerador, Explosivo (deflagra ao morrer), Isolante (imune a estados), Escoltado (anda com 30 andarilhos em volta).
+Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo), Explosivo (estoura em raio 150 ao morrer), Isolante (imune a estados), Escoltado (anda com 30 andarilhos em volta).
 
 ### Chefes
 
@@ -275,7 +277,7 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 ## 13. Técnica
 
 - **Simulação em Blood**, compilada para WebAssembly, com três buffers alocados pela página: mundo, zumbis e grade. O formato completo está no `AGENTS.md`, seção "Buffers e funções exportadas".
-- **Zumbi tem 16 números:** posição, empurrão, vida, tipo, velocidade, estado, tempo do estado, idade (para a fúria), origem da cadeia, pavio, fase, recarga do cuspe, marca e um reservado.
+- **Zumbi tem 16 números:** posição, empurrão, vida, tipo, velocidade, estado, tempo do estado, idade (para a fúria), origem da cadeia, pavio, fase, recarga do cuspe (nos outros, tempo sem alvo), marca e modificador de elite.
 - **Grade espacial de 125 × 125 células de 32**, cobrindo o mapa de 4000 × 4000.
 - **Passo fixo de 60 por segundo**, com acumulador na página, e semente única por partida, para a mesma entrada dar sempre o mesmo resultado. Isso permite repetir partidas e testar equilíbrio com um robô. As escolhas de carta fazem parte da entrada.
 - **Explosões pela grade espacial**, não percorrendo todos os zumbis, e uma fila de reações com atraso que limita quantas rodam por quadro.
@@ -359,3 +361,16 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Surto de nascimento (seção 9):** "limpar a tela" é uma cadeia de 60 ou mais que matou mais zumbis do que sobraram à vista. Tela vazia de verdade não acontece, porque a horda chega por todos os lados: com um limite de 25% de sobra, o surto nunca saía. Assim sai de 2 a 6 vezes em 5 minutos.
   - **Ameaça "Metade dos kits":** corta a chance e também dobra o intervalo mínimo. Só a chance quase não mudaria nada, porque numa cadeia grande quem manda é o intervalo.
   - **Arma inicial que ainda não existe** é trocada pela que existe na mesma categoria, para todo personagem ser jogável.
+- 0.6 — marco 2 na simulação: os quatro estados, as sete reações, todas as armas e passivas da seção 6, elites, baú e Tambor. **Os números daqui substituem os da 0.5.** Medido com 20 sementes; a saída está em `notas/marco2-robo.txt`, e a tabela dos três conjuntos de sementes, em `notas/marco2-notas.md`.
+  - **Uma estratégia por personagem inicial:** óleo e mísseis, barris e Lança-chamas, granada e Morteiro, granada e Rifle Tesla. Todas sobrevivem aos 5:00 na maioria das partidas, e só atirar com o mesmo detonador é sempre pior.
+  - **O dano dos estados acompanha a vida da horda.** Sem isso, fogo, gelo e choque sumiam depois dos 3 minutos. É o ajuste que separou quem prepara de quem só atira; reforçar o detonador ajudava os dois por igual.
+  - **O Tambor só cai de quem reagiu.** Caindo de qualquer morto, dava cadeia de 400 a quem só atirava em mais da metade das partidas.
+  - **A Pólvora não aumenta mais o Inflado.** Uma fila deles chegou a 676 abates sem preparo nenhum. O raio foi de 60 para 52.
+  - **Plasma não se espalha sozinho,** pelo mesmo motivo da Mistura instável: numa horda densa, nunca pararia.
+  - **Fogo passa com o tempo que resta,** e não com 4 s novos, para sempre acabar.
+  - **Troca de arma por carta:** vale para o detonador também. A chance caiu de 0,4 para 0,15 do peso de uma carta comum, porque agora há seis armas a oferecer.
+  - **Zumbi em chamas acende o barril** em que encosta, e a cadeia continua sendo de quem pôs o fogo.
+  - **O jato conta como um disparo por segundo** para a cadeia; cada jato sozinho dividiria a recompensa.
+  - **Contato aos 4:00:** de 24 para 30,5 por segundo por zumbi. Barril fere 15, e não 30. Galão: raio de 110 para 102.
+  - **Depois dos 5:00 aperta mais devagar:** vida e contato crescem a 20% do ritmo anterior, e a taxa de nascimento, à metade. É o que leva o óleo aos 10:00.
+  - **Ainda desigual depois dos 5:00:** choque quase sempre chega aos 10:00, óleo na maioria, gelo às vezes e fogo quase nunca. Rever com as evoluções, no marco 3.

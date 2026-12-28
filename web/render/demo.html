@@ -68,18 +68,21 @@ const KIND = ['walker', 'runner', 'bloated', 'spitter', 'fat', 'howler', 'armore
 const NAMES = ['andarilho', 'corredor', 'inflado', 'cuspidor', 'gordo', 'uivador', 'blindado', 'faxineiro', 'escavador', 'ninho', 'elite', 'chefe'];
 const SPEED = [50, 130, 40, 50, 28, 45, 40, 48, 60, 0, 60, 30];
 const RADIUS = [8, 7, 12, 9, 17, 11, 12, 11, 11, 26, 20, 46];
-const OIL = 1, FIRE = 2, ICE = 3, SHOCK = 4;
+const OIL = 1, FIRE = 2, ICE = 3, SHOCK = 4, TAR = 5;
 
 const shuffled = query.get('formato') === 'embaralhado';
 const ZS = shuffled ? 9 : 16;
 const Z = shuffled
   ? { fuse: 0, age: 1, y: 2, state: 4, x: 5, kind: 7, stateTime: 8 }
-  : { x: 0, y: 1, kind: 5, state: 7, stateTime: 8, age: 9, fuse: 11, phase: 12, radius: 15 };
+  : { x: 0, y: 1, kind: 5, state: 7, stateTime: 8, age: 9, elite: 10, fuse: 11, phase: 12, radius: 15 };
 const PS = 7, layout = {
   zombies: { stride: ZS, fields: Z },
   particles: { stride: PS, fields: { x: 0, y: 1, vx: 2, vy: 3, life: 4, lifeMax: 5, kind: 6 } },
   flashes: { stride: 4, fields: { x: 0, y: 1, age: 2, radius: 3 } },
-  puddles: { stride: 4, fields: { x: 0, y: 1, time: 2, radius: 3 } },
+  puddles: { stride: 5, fields: { x: 0, y: 1, time: 2, radius: 3, kind: 4 } },
+  charges: { stride: 3, fields: { x: 0, y: 1, fuse: 2 } },
+  effects: { stride: 5, fields: { x: 0, y: 1, age: 2, radius: 3, kind: 4 } },
+  bolts: { stride: 5, fields: { x: 0, y: 1, x2: 2, y2: 3, age: 4 } },
   orbs: { stride: 3, fields: { x: 0, y: 1, value: 2 } },
   picks: { stride: 3, fields: { x: 0, y: 1, kind: 2 } },
   mines: { stride: 3, fields: { x: 0, y: 1, arming: 2 } },
@@ -193,10 +196,11 @@ function detonate() {
 const F = (...v) => ({ data: new Float32Array(v), offset: 0 });
 const props = {
   orbs: (() => { const v = []; for (let i = 0; i < 90; i++) v.push(home.x + (rnd() - 0.5) * 500, home.y + (rnd() - 0.5) * 300, [1, 1, 1, 8, 8, 60][i % 6]); return { ...F(...v), count: 90 }; })(),
-  picks: { ...F(1900, 1880, 0, 2110, 1870, 1), count: 2 },
+  picks: { ...F(1900, 1880, 0, 2110, 1870, 1, 1960, 1850, 2, 2035, 1845, 3), count: 4 },
+  charges: { ...F(2050, 2110, 0), count: 1 },
   mines: { ...F(1930, 2060, 0, 1960, 2085, 0, 1995, 2095, 1), count: 3 },
   barrels: { ...F(2140, 2050, 0, 2190, 1960, 0.1, 1700, 2250, 0), count: 3 },
-  throws: { ...F(1840, 1960, 0, 1850, 2010, 1), count: 2 },
+  throws: { ...F(1840, 1960, 0, 1850, 2010, 1, 1800, 1930, 2, 1800, 1980, 3, 1800, 2030, 4), count: 5 },
   bombs: { ...F(2240, 1880, 0.35), count: 1 },
   missiles: { ...F(1910, 1985, -400, -60, 2100, 1930, 400, -280), count: 2 },
   spits: { ...F(2080, 2075, -90, -80, 1880, 2110, 80, -90, 2060, 1900, -60, 90), count: 3 },
@@ -204,15 +208,16 @@ const props = {
 
 // ---- vitrine: 12 tipos por 8 estados, em tamanho aumentado ----
 
-const LOOK_ROWS = [['normal', {}], ['óleo', { state: OIL }], ['fogo', { state: FIRE }], ['gelo', { state: ICE }], ['choque', { state: SHOCK }], ['enfurecido', { age: 99 }], ['óleo e fúria', { state: OIL, age: 99 }], ['pavio aceso', { state: OIL, fuse: 0.1 }]];
-const CELL_W = 118, CELL_H = 92;
+const LOOK_ROWS = [['normal', {}], ['óleo', { state: OIL }], ['fogo', { state: FIRE }], ['gelo', { state: ICE }], ['choque', { state: SHOCK }], ['enfurecido', { age: 99 }], ['óleo e fúria', { state: OIL, age: 99 }], ['pavio aceso', { state: OIL, fuse: 0.1 }], ['piche', { state: TAR }], ['elite: veloz a escoltado', { elite: 1 }]];
+const CELL_W = 118, CELL_H = 76;
 function setShowcase() {
   n = 0; np = nx = 0;
   LOOK_ROWS.forEach(([, s], row) => KIND.forEach((_, k) => {
     const o = n++ * ZS;
     z.fill(0, o, o + ZS);
-    z[o + Z.x] = home.x + (k - 4.9) * CELL_W; z[o + Z.y] = home.y + (row - 3.2) * CELL_H;
+    z[o + Z.x] = home.x + (k - 4.9) * CELL_W; z[o + Z.y] = home.y + (row - 4.3) * CELL_H;
     z[o + Z.kind] = k; z[o + Z.state] = s.state ?? 0; z[o + Z.stateTime] = 9; z[o + Z.age] = s.age ?? 0; z[o + Z.fuse] = s.fuse ?? 0;
+    if (s.elite && Z.elite !== undefined) z[o + Z.elite] = 1 + k % 5;
     if (Z.radius !== undefined) { z[o + Z.radius] = 14 + RADIUS[k] * 0.32; z[o + Z.phase] = 0.5; }
   }));
 }
@@ -226,8 +231,8 @@ function labels(cam) {
     return s;
   };
   box.replaceChildren(
-    ...NAMES.map((t, k) => put(t, home.x + (k - 4.9) * CELL_W, home.y - 3.85 * CELL_H)),
-    ...LOOK_ROWS.map(([t], r) => put(t, home.x - 5.85 * CELL_W, home.y + (r - 3.2) * CELL_H)));
+    ...NAMES.map((t, k) => put(t, home.x + (k - 4.9) * CELL_W, home.y - 5 * CELL_H)),
+    ...LOOK_ROWS.map(([t], r) => put(t, home.x - 5.85 * CELL_W, home.y + (r - 4.3) * CELL_H)));
 }
 
 // ---- quadro ----
@@ -245,7 +250,7 @@ function draw(dt) {
   Object.assign(frame, show ? props : Object.fromEntries(Object.keys(props).map(k => [k, null])), {
     time: clock, dt, camera: camera(),
     zombies: slice(z, n), particles: slice(p, np), flashes: slice(flashes, nx),
-    puddles: show ? slice(puddlesView(), puddles.length / 4) : null,
+    puddles: show ? puddlesView() : null, effects: show ? effectsView() : null, bolts: show ? boltsView() : null,
     player: { x: home.x, y: home.y, angle: show ? clock * 0.7 : 0, visible: show },
     target: show ? home : { x: 1e6, y: home.y },
     drone: show ? { x: home.x + 45, y: home.y - 40 } : null,
@@ -253,8 +258,24 @@ function draw(dt) {
   });
   renderer.draw(frame);
 }
-let puddleData = new Float32Array(0);
-function puddlesView() { if (puddleData.length !== puddles.length) puddleData = new Float32Array(puddles); else puddleData.set(puddles); return puddleData; }
+// poças de óleo, mais uma de cada tipo: 2 fogo, 3 gelo, 4 gosma, 5 vapor
+function puddlesView() {
+  const out = [];
+  for (let k = 0; k < puddles.length; k += 4) out.push(...puddles.slice(k, k + 4), 0);
+  for (const [x, y, r, kind] of [[1920, 2324, 95, 2], [2608, 1730, 95, 3], [2300, 2330, 80, 4], [1650, 2060, 110, 5]]) out.push(x, y, 9, r, kind);
+  return slice(new Float32Array(out), out.length / 5);
+}
+// cada reação se repete num lugar, para dar para olhar
+function effectsView() {
+  const out = [];
+  for (let kind = 1; kind <= 5; kind++) out.push(1800 + kind * 90, 2190, (clock + kind * 0.08) % 0.4, 40, kind);
+  return slice(new Float32Array(out), 5);
+}
+function boltsView() {
+  const pts = [[2060, 1990], [2130, 1950], [2180, 2000], [2250, 1970], [2320, 2010]], out = [];
+  for (let i = 1; i < pts.length; i++) out.push(...pts[i - 1], ...pts[i], (clock * 0.7) % 0.2);
+  return slice(new Float32Array(out), 4);
+}
 
 function resize() {
   dpr = Math.min(devicePixelRatio || 1, 2);
@@ -384,6 +405,7 @@ try {
   $('detonar').onclick = detonate;
   $('medir').onclick = async () => { $('medir').disabled = true; $('medir').textContent = 'Medindo…'; await sleep(50); showTable(await measure()); $('medir').disabled = false; $('medir').textContent = 'Medir 10, 50 e 100 mil'; };
   addEventListener('resize', () => { if (!measuring) resize(); });
+  if (query.has('calmo')) frame.calm = true;
   if (query.has('vitrine')) $('cena').value = 'vitrine';
   apply(); resize();
   // para conferir pelo console, mesmo com o painel do navegador oculto

@@ -14,7 +14,7 @@
 /* tela por cima da partida, que continua à vista */
 .pc-veil { position: fixed; inset: 0; z-index: 5; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 22px; padding: 24px; background: rgb(6 7 5 / 0.75); }
 
-.pc[hidden], .pc [hidden] { display: none; }
+.pc[hidden], .pc [hidden] { display: none !important; }
 .pc *, .pc *::before { box-sizing: border-box; }
 .pc :is(h1, h2, p, ul, dl, dd) { margin: 0; padding: 0; }
 .pc ul { list-style: none; }

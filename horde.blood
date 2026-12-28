@@ -52,7 +52,7 @@ pub fn add_zombie(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) {
     z[o + Z_KIND] = kind
     z[o + Z_SPEED] = (enemy_stat(k, 1) + r * enemy_stat(k, 2)) * cfg(w, CFG_ZOMBIE_SPEED)
     z[o + Z_PHASE] = phase
-    z[o + Z_CD] = phase * SPIT_INTERVAL
+    if kind == KIND_SPITTER { z[o + Z_CD] = phase * SPIT_INTERVAL }
 }
 
 @derive(Copy)
@@ -192,6 +192,10 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let fury_age = cfg(w, CFG_FURY_AGE)
     let turn = w[H_STEPS].to_u64() % 2
     let touching: f32 = 0.0
+    // quanto os que encostam ferem além do normal: em chamas o dobro, elite o triplo
+    let extra: f32 = 0.0
+    let power = state_power(w[H_TIME])
+    w[H_NELITE] = 0.0
     let spitters: f32 = 0.0
     for i in 0..nz {
         let o = i * ZS
@@ -204,9 +208,31 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         // fúria: quem está vivo há muito tempo acelera, para esperar não ser de graça
         if age > fury_age && age - dt <= fury_age { emit(mut w, EV_ENRAGED, x, y, 0.0, 0.0) }
         let speed = if age > fury_age { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
-        if z[o + Z_STATE] != STATE_NONE {
+        // com o pavio aceso o estado é a reação que vem, e não corre
+        if z[o + Z_STATE] != STATE_NONE && z[o + Z_FUSE] == 0.0 {
             z[o + Z_STATE_T] -= dt
             if z[o + Z_STATE_T] <= 0.0 { z[o + Z_STATE] = STATE_NONE }
+        }
+        let state = z[o + Z_STATE]
+        if state != STATE_NONE {
+            if state == STATE_FIRE {
+                z[o + Z_HP] -= FIRE_DPS * power * dt
+                if rnd(mut w) < FIRE_SPREAD * dt { spread_fire(mut w, mut z, g, i) }
+            } else if state == STATE_SHOCK {
+                z[o + Z_HP] -= SHOCK_DPS * power * dt
+                speed *= SHOCK_SLOW
+            } else if state == STATE_TAR {
+                speed *= TAR_SLOW
+            } else if is_still(state) || state == STATE_SHATTERING {
+                speed = 0.0
+            }
+        }
+        if z[o + Z_ELITE] != ELITE_NONE {
+            if z[o + Z_ELITE] == ELITE_REGEN && z[o + Z_HP] > 0.0 {
+                let full = elite_full_hp(w, z, o)
+                z[o + Z_HP] = std.f32.min(z[o + Z_HP] + full * ELITE_HEAL * dt, full)
+            }
+            list_elite(mut w, z, o)
         }
         let to_px = px - x
         let to_py = py - y
@@ -216,7 +242,15 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let dx = to_px + pvx * lead
         let dy = to_py + pvy * lead
         let lured = false
-        if bait_on {
+        // perdido no vapor: anda sem rumo
+        let lost = z[o + Z_CD] > 0.0 && kind != KIND_SPITTER
+        if lost {
+            z[o + Z_CD] = std.f32.max(z[o + Z_CD] - dt, 0.0)
+            let a = phase * 50.0 + age * 0.8
+            dx = std.f32.cos(a)
+            dy = std.f32.sin(a)
+        }
+        if bait_on && !lost {
             let bx = bait_x - x
             let by = bait_y - y
             if bx * bx + by * by < BAIT_RADIUS * BAIT_RADIUS {
@@ -233,7 +267,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         if lured && len < 6.0 { speed = 0.0 }
         let vx = ux * speed
         let vy = uy * speed
-        if kind == KIND_RUNNER && !lured && d > 70.0 {
+        if kind == KIND_RUNNER && !lured && !lost && d > 70.0 {
             let sway = std.f32.sin(age * 5.0 + phase * std.f32.TAU) * speed * 0.9
             vx -= uy * sway
             vy += ux * sway
@@ -243,14 +277,17 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             if !lured && d < SPITTER_RANGE {
                 vx = 0.0
                 vy = 0.0
-                if z[o + Z_CD] <= 0.0 && !over && z[o + Z_HP] > 0.0 {
+                if z[o + Z_CD] <= 0.0 && !over && z[o + Z_HP] > 0.0 && !is_still(state) {
                     z[o + Z_CD] = SPIT_INTERVAL
                     add_spit(mut w, x, y, to_px / d * SPIT_SPEED, to_py / d * SPIT_SPEED)
                 }
             }
         }
-        let body = enemy_stat(kind.to_u64(), 3)
-        if d < body + 7.0 { touching += 1.0 }
+        if d < body_of(z, o) + 7.0 && !is_still(state) {
+            touching += 1.0
+            if state == STATE_FIRE { extra += 1.0 }
+            if z[o + Z_ELITE] != ELITE_NONE { extra += 2.0 }
+        }
         let push_x: f32 = 0.0
         let push_y: f32 = 0.0
         // afasta dos vizinhos para a horda não virar um ponto só; é a parte cara, então
@@ -288,7 +325,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     }
     w[H_SPITTERS] = spitters
     if touching > 0.0 {
-        let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * std.f32.min(touching, CONTACT_CAP) * dt
+        let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * (std.f32.min(touching, CONTACT_CAP) + std.f32.min(extra, CONTACT_CAP)) * dt
         damage_player(mut w, hurt)
     }
 }
@@ -341,4 +378,94 @@ priv fn surge_if_cleared(mut w: [f32], z: [f32], kills: f32) {
     if left >= kills { return }
     w[H_SURGE_T] = SURGE_TIME
     emit(mut w, EV_SURGE, px, py, SURGE_TIME, 0.0)
+}
+
+const TOUCH_REACH: f32 = 24.0
+
+/// O fogo passa ao vizinho mais próximo que não está em chamas, com o tempo que lhe resta:
+/// assim ele corre um pouco pela horda e sempre acaba.
+priv fn spread_fire(mut w: [f32], mut z: [f32], g: [i32], i: u64) {
+    let o = i * ZS
+    let near = nearest_open(z, g, z[o], z[o + 1], TOUCH_REACH, i, STATE_FIRE)
+    if near < 0 { return }
+    let time = z[o + Z_STATE_T]
+    let origin = z[o + Z_ORIGIN]
+    apply_state(mut w, mut z, near.to_u64() * ZS, STATE_FIRE, time, origin)
+}
+
+/// Vida com que o elite nasceu: sai da idade dele, porque a horda endurece com o tempo.
+priv fn elite_full_hp(w: [f32], z: [f32], o: u64) -> f32 {
+    let born = std.f32.max(w[H_TIME] - z[o + Z_AGE], 0.0)
+    enemy_stat(z[o + Z_KIND].to_u64(), 0) * horde_toughness(born) * ELITE_HP
+}
+
+/// Publica o elite na lista que a página usa para a barra de vida e a seta.
+priv fn list_elite(mut w: [f32], z: [f32], o: u64) {
+    let full = elite_full_hp(w, z, o)
+    let .Some(q) = alloc_slot(mut w, H_NELITE, ELITE0, ELITES, MAX_ELITE) else { return }
+    w[q] = z[o]
+    w[q + 1] = z[o + 1]
+    w[q + 2] = std.f32.max(z[o + Z_HP], 0.0)
+    w[q + 3] = full
+    w[q + 4] = z[o + Z_KIND]
+    w[q + 5] = z[o + Z_ELITE]
+}
+
+/// Transforma um lugar da horda em elite: maior, com muito mais vida e um modificador.
+pub fn add_elite(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32, modifier: f32) {
+    let o = w[H_NZ].to_u64() * ZS
+    if o + ZS > z.len() { return }
+    add_zombie(mut w, mut z, x, y, kind)
+    z[o + Z_HP] *= ELITE_HP
+    z[o + Z_ELITE] = modifier
+    if modifier == ELITE_FAST { z[o + Z_SPEED] *= ELITE_SPEED }
+    if modifier == ELITE_ESCORTED {
+        for i in 0..ESCORT {
+            let a = std.f32.TAU * i.to_f32() / ESCORT.to_f32()
+            let ex = std.f32.clamp(x + std.f32.cos(a) * 60.0, 0.0, WORLD_W)
+            let ey = std.f32.clamp(y + std.f32.sin(a) * 60.0, 0.0, WORLD_H)
+            add_zombie(mut w, mut z, ex, ey, KIND_WALKER)
+            w[H_SPAWNED] += 1.0
+        }
+    }
+    emit(mut w, EV_ELITE, x, y, modifier, kind)
+}
+
+priv fn draw_modifier(mut w: [f32]) -> f32 {
+    1.0 + std.f32.floor(rnd(mut w) * (N_ELITES - 0.001))
+}
+
+/// A cada ELITE_EVERY segundos chega uma leva de elites, avisada antes.
+priv fn step_elites(mut w: [f32], mut z: [f32], dt: f32) {
+    if w[H_SPAWN_ON] == 0.0 { return }
+    w[H_ELITE_T] -= dt
+    if w[H_ELITE_MOD] == ELITE_NONE && w[H_ELITE_T] <= ELITE_NOTICE {
+        let modifier = draw_modifier(mut w)
+        w[H_ELITE_MOD] = modifier
+        let px = w[H_PX]
+        let py = w[H_PY]
+        let left = w[H_ELITE_T]
+        emit(mut w, EV_ELITE_WARNING, px, py, modifier, left)
+    }
+    if w[H_ELITE_T] > 0.0 { return }
+    for i in 0..cfg(w, CFG_ELITES).to_u64() {
+        let modifier = if i == 0 { w[H_ELITE_MOD] } else { draw_modifier(mut w) }
+        let at = ring_point(mut w)
+        let r = rnd(mut w)
+        let kind = pick_elite_kind(w[H_TIME], r)
+        if kind == KIND_SPITTER { w[H_SPITTERS] += 1.0 }
+        add_elite(mut w, mut z, at.x, at.y, kind, modifier)
+        w[H_SPAWNED] += 1.0
+    }
+    w[H_ELITE_T] += ELITE_EVERY
+    w[H_ELITE_MOD] = ELITE_NONE
+}
+
+/// O elite é um dos inimigos que já entraram, com chance igual.
+priv fn pick_elite_kind(t: f32, r: f32) -> f32 {
+    let n: u64 = 0
+    for k in 0..N_KINDS {
+        if t >= enemy_stat(k, 4) { n += 1 }
+    }
+    std.f32.floor(r * n.to_f32() * 0.9999)
 }

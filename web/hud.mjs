@@ -1,14 +1,21 @@
 // O painel da partida e as cartas, em HTML por cima do desenho. Só lê a simulação.
-import { H, ITEMS, CARD } from './sim.mjs';
+import { H, ITEMS, ITEM_IDS, HEAL_CARD, ELITES, CARD } from './sim.mjs';
 import { fuseBar } from './meta/art.mjs';
 import { formatNumber, formatTime } from './meta/rules.mjs';
+import { TIERS } from './audio/audio.mjs';
+import { PRIZE_TIME } from './feel.mjs';
 
 const $ = id => document.getElementById(id);
+const GREED = ITEM_IDS.indexOf('greed');
+/// O item da categoria que está na mão, ou -1.
+const inHand = (sim, slot) => ITEMS.findIndex((it, i) => it.slot === slot && sim.level(i) > 0);
+const SLOTS = ['detonador', 'preparador', 'automática', 'passiva'];
+const FEMININE = new Set(['cryo', 'charge']);
 const comma = n => String(n).replace('.', ',');
 const MAX_LEVEL = 5;
 // do branco ao fogo: a cadeia esquenta a cada faixa do multiplicador
 const TIER_COLORS = { 1: '#eef0e8', 1.5: '#ffe08a', 2: '#ffc04d', 3: '#ff9a1f', 4: '#ff6a2b', 5: '#ff3d3d' };
-const CARD_KINDS = { [CARD.fresh]: 'Item novo', [CARD.swap]: 'Troca o seu preparador, no mesmo nível', [CARD.heal]: 'Cura' };
+const CARD_KINDS = { [CARD.fresh]: 'Item novo', [CARD.heal]: 'Cura' };
 
 // escrever no documento custa mais que comparar: só vai o que mudou
 const written = new Map();
@@ -28,53 +35,104 @@ export function createHud() {
   // a cadeia some do cabeçalho quando fecha; o painel segura o último valor para ele apagar devagar
   let shown, itemsKey;
 
-  function chain(w, t) {
+  function chain(sim, t, calm, prize) {
+    const { w } = sim;
     const n = w[H.chain];
     if (n > 0) {
       if (n !== shown.n) shown.bump = t;
+      // faixa nova: o número salta mais e assenta no tamanho dela
+      if (w[H.mult] > shown.mult) shown.rise = t;
       Object.assign(shown, { n, mult: w[H.mult], t });
     }
-    const age = t - shown.t, el = $('cadeia');
+    const el = $('cadeia'), won = n === 0 && prize ? prize : null;
+    const left = won ? (PRIZE_TIME - won.age) / 0.5 : 1 - (t - shown.t) / 0.8;
     // um ou dois abates soltos não são uma cadeia
-    el.hidden = shown.n < 3 || age > 0.8;
-    if (el.hidden) return;
-    const pop = 1 + 0.18 * Math.max(0, 1 - (t - shown.bump) / 0.12);
-    el.style.opacity = 1 - Math.max(0, age) / 0.8;
-    el.style.color = TIER_COLORS[shown.mult] ?? TIER_COLORS[5];
-    el.firstElementChild.style.fontSize = `${(44 + 16 * shown.mult) * pop}px`;
-    el.firstElementChild.textContent = formatNumber(shown.n);
-    el.lastElementChild.textContent = shown.mult > 1 ? `em cadeia, XP ×${comma(shown.mult)}` : 'em cadeia';
+    el.hidden = left <= 0 || (!won && shown.n < 3);
+    if (el.hidden) { shown.mult = 1; return; }
+    const kills = won?.kills ?? shown.n, mult = won?.mult ?? shown.mult;
+    const pop = calm ? 1 : 1 + 0.12 * Math.max(0, 1 - (t - shown.bump) / 0.12) + 0.45 * Math.max(0, 1 - (t - shown.rise) / 0.3) ** 2;
+    const [number, label, track] = el.children;
+    el.style.opacity = Math.min(1, left);
+    el.style.color = TIER_COLORS[mult] ?? TIER_COLORS[5];
+    number.style.fontSize = `${46 + 18 * mult}px`;
+    number.style.transform = `scale(${pop.toFixed(3)})`;
+    number.textContent = formatNumber(kills);
+    // a Ganância encurta as faixas
+    const at = TIERS.findLastIndex(x => mult >= x.mult), next = TIERS[at + 1], ease = 1 - sim.stat(GREED, sim.level(GREED), 0);
+    const goal = next && Math.ceil(next.from * ease - 1e-3), from = TIERS[at].from * ease;
+    label.className = won ? 'premio' : '';
+    label.textContent = won ? `+${formatNumber(won.xp)} XP de prêmio`
+      : !next ? `XP ×${comma(mult)}, no máximo` : `${mult > 1 ? `XP ×${comma(mult)}, f` : 'F'}altam ${formatNumber(Math.max(1, goal - kills))} para ×${comma(next.mult)}`;
+    track.hidden = !!won || !next;
+    if (next) track.firstElementChild.style.width = `${Math.min(100, (kills - from) / (goal - from) * 100).toFixed(1)}%`;
   }
 
   function items(sim) {
     const levels = ITEMS.map((_, i) => sim.level(i)), key = levels.join();
     if (key === itemsKey) return;
     itemsKey = key;
-    $('itens').innerHTML = ITEMS.map((it, i) => levels[i]
-      ? `<li aria-label="${it.name}, nível ${levels[i]} de ${MAX_LEVEL}"><span>${it.name}</span>${fuseBar(levels[i], MAX_LEVEL)}</li>` : '').join('');
+    // primeiro o que está nas mãos, depois o que atira sozinho, por fim as passivas
+    const order = ITEMS.map((it, i) => i).filter(i => levels[i]).sort((a, b) => SLOTS.indexOf(ITEMS[a].slot) - SLOTS.indexOf(ITEMS[b].slot) || a - b);
+    $('itens').innerHTML = order.map(i => ({ it: ITEMS[i], i })).map(({ it, i }) =>
+      `<li aria-label="${it.name}, nível ${levels[i]} de ${MAX_LEVEL}"><span>${it.name}</span>${fuseBar(levels[i], MAX_LEVEL)}<b>${levels[i] === MAX_LEVEL ? 'máximo' : `nível ${levels[i]}`}</b></li>`).join('');
+  }
+
+  const KEYS = { left: 'esquerdo', right: 'direito', space: 'Espaço', WASD: 'W A S D' };
+  // o mouse desenhado com o botão aceso: quem está jogando reconhece sem ler
+  const keyArt = k => k === 'left' || k === 'right'
+    ? `<svg viewBox="0 0 40 52" aria-label="Botão ${KEYS[k]}"><path fill="var(--fire)" d="${k === 'left' ? 'M19 3A16 16 0 0 0 4 19v4h15z' : 'M21 3a16 16 0 0 1 15 16v4H21z'}"/><rect x="3" y="2" width="34" height="48" rx="17"/><path d="M3 24h34M20 2v22"/></svg>`
+    : `<kbd>${KEYS[k]}</kbd>`;
+
+  function guide(view, py) {
+    const el = $('guia');
+    el.hidden = !view;
+    if (!view) return;
+    const [note, line, track] = el.children, text = view.text;
+    if (shown.guide !== view.id + text) {
+      shown.guide = view.id + text;
+      $('guia-tecla').innerHTML = view.keys ? keyArt(view.keys) : '';
+      line.lastElementChild.textContent = text;
+      el.classList.toggle('agora', view.id === 'shoot' || view.id === 'burn');
+      // o texto fica do lado oposto ao alvo, para não cobrir a horda
+      el.classList.toggle('alto', !!view.target && view.target.y > py);
+    }
+    el.classList.toggle('recusa', view.refused);
+    note.hidden = !view.note && !view.refused;
+    note.textContent = view.refused ? 'Ainda não' : view.note;
+    track.hidden = view.part === null;
+    if (view.part !== null) track.firstElementChild.style.width = `${(view.part * 100).toFixed(0)}%`;
   }
 
   return {
-    reset() { shown = { n: 0, mult: 1, t: -9, bump: -9 }; itemsKey = ''; },
+    reset() { shown = { n: 0, mult: 1, t: -9, bump: -9, rise: -9, hp: 0, hurtAt: 0, pain: 0 }; itemsKey = ''; },
 
-    /// `t` em segundos, do relógio da página.
-    update(sim, t, calm) {
+    /// `t` em segundos, do relógio da página. `prize` vem de feel.mjs; `tip`, de guide.mjs.
+    update(sim, t, { calm, prize, tip }) {
       const { w, info } = sim;
       bar('xp', w[H.xpCur] / w[H.xpNeed], `Nível ${w[H.level]}`);
       const hp = w[H.hp] / w[H.hpMax];
       bar('vida', hp, `Vida ${Math.ceil(w[H.hp])} de ${Math.round(w[H.hpMax])}`, 'baixa', hp < 0.35);
       const wait = (cd, name, ready) => cd > 0 ? `${name} em ${comma(cd.toFixed(1))} s` : `${name} ${ready}`;
-      const prep = sim.level(2) ? ITEMS[2].name : ITEMS[1].name;
-      bar('prep', 1 - w[H.prepCd] / w[H.prepMax], wait(w[H.prepCd], prep, 'pronto'), 'cheia', w[H.prepCd] <= 0);
+      const hand = inHand(sim, 'preparador'), prep = ITEMS[hand]?.name ?? 'Preparador';
+      bar('prep', 1 - w[H.prepCd] / w[H.prepMax], wait(w[H.prepCd], prep, FEMININE.has(ITEM_IDS[hand]) ? 'pronta' : 'pronto'), 'cheia', w[H.prepCd] <= 0);
       bar('isca', 1 - w[H.baitCd] / info.baitCooldown, wait(w[H.baitCd], 'Isca', 'pronta'), 'cheia', w[H.baitCd] <= 0);
       if (!w[H.over]) write('tempo', formatTime(w[H.time]));
       write('abates', formatNumber(w[H.kills]));
       write('maior', formatNumber(w[H.best]));
       write('vivos', formatNumber(w[H.nz]));
-      $('ferido').style.opacity = calm ? (w[H.hurt] > 0 ? 0.35 : 0) : Math.min(1, w[H.hurt] / 0.25) * 0.8;
-      $('dica').hidden = w[H.time] > 25;
+      // a borda vermelha diz quanto dói: perder 15% da vida por segundo já é o máximo
+      const passed = Math.min(0.2, Math.max(0.001, t - shown.hurtAt)), lost = Math.max(0, shown.hp - w[H.hp]) / w[H.hpMax] / passed;
+      shown.pain += (Math.min(1, lost / 0.15) - shown.pain) * Math.min(1, passed * 6);
+      Object.assign(shown, { hp: w[H.hp], hurtAt: t });
+      const pain = w[H.hurt] > 0 ? Math.max(0.12, shown.pain * (calm ? 0.4 : 0.85)) : 0;
+      $('ferido').style.opacity = pain.toFixed(2);
       items(sim);
-      chain(w, t);
+      $('ferido').classList.toggle('fogo', w[H.inFire] > 0);
+      const coming = w[H.eliteMod] > 0 && !w[H.over];
+      $('aviso').hidden = !coming;
+      if (coming) write('aviso', `Elite chegando: ${ELITES[w[H.eliteMod]]}`);
+      chain(sim, t, calm, prize);
+      guide(tip, w[H.py]);
     },
 
     /// Monta as três cartas da subida de nível.
@@ -85,7 +143,8 @@ export function createHud() {
         const b = document.createElement('button');
         b.className = 'carta';
         b.dataset.nav = '';
-        const kind = CARD_KINDS[c.type] ?? `Nível ${c.level}`;
+        const swap = c.type === CARD.swap && ITEMS[inHand(sim, c.slot)];
+        const kind = swap ? `No lugar de ${swap.name}` : CARD_KINDS[c.type] ?? `Nível ${c.level}`;
         const level = c.type === CARD.heal ? '' : fuseBar(c.level, MAX_LEVEL);
         b.innerHTML = `<span class="topo"><span>${c.slot}</span><span>tecla ${i + 1}</span></span><strong>${c.name}</strong><span class="tipo">${kind}${level}</span><span>${c.about}</span>`;
         b.onclick = () => pick(i);
@@ -93,6 +152,15 @@ export function createHud() {
       }));
       $('rerrolar').textContent = left ? `Trocar as cartas (T), ${left === 1 ? 'resta 1 vez' : `restam ${left} vezes`}` : 'Sem trocas de carta';
       $('rerrolar').setAttribute('aria-disabled', left ? 'false' : 'true');
+    },
+
+    /// Preenche a tela do baú: o que veio, de que nível para que nível. Item fora da lista é cura.
+    chest(sim, item, level) {
+      const def = ITEMS[item] ?? HEAL_CARD, at = n => def.about(k => sim.stat(item, n, k)), healed = def === HEAL_CARD;
+      $('bau-nome').textContent = def.name;
+      $('bau-tipo').innerHTML = healed ? 'Você já tem tudo no máximo' : `${level > 1 ? `Nível ${level - 1} para ${level === MAX_LEVEL ? 'o máximo' : level}` : 'Item novo'}${fuseBar(level, MAX_LEVEL)}`;
+      $('bau-antes').textContent = !healed && level > 1 ? `Antes: ${at(level - 1)}` : '';
+      $('bau-agora').textContent = !healed && level > 1 ? `Agora: ${at(level)}` : at(level);
     },
   };
 }

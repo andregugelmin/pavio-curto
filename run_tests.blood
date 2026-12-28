@@ -130,7 +130,7 @@ test "mina, barril, drone, isca, XP e kit avisam" {
     drop_xp(mut w, px + 30.0, py, 4.0)
     add_barrel(mut w, px + 300.0, py)
     put(mut w, mut z, px + 300.0, py + 5.0, KIND_WALKER)
-    let seen: [f32; 23] = [0.0; 23]
+    let seen: [f32; 43] = [0.0; 43]
     for i in 0..120u64 {
         run(mut w, mut z, mut g, Input { mx: px + 200.0, my: py, bait: i == 0, ..idle() }, 1)
         for k in 0..N_EVENTS { seen[k] += w[EVC0 + k] }

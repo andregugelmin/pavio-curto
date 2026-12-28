@@ -14,9 +14,21 @@ pub const ITEM_MIX: u64 = 8
 pub const ITEM_MAGNET: u64 = 9
 pub const ITEM_BOOTS: u64 = 10
 pub const ITEM_VEST: u64 = 11
-pub const N_ITEMS: u64 = 12
+pub const ITEM_FLAME: u64 = 12
+pub const ITEM_TESLA: u64 = 13
+pub const ITEM_MORTAR: u64 = 14
+pub const ITEM_CRYO: u64 = 15
+pub const ITEM_CHARGE: u64 = 16
+pub const ITEM_COIL: u64 = 17
+pub const ITEM_PULSE: u64 = 18
+pub const ITEM_COCKTAIL: u64 = 19
+pub const ITEM_COLD: u64 = 20
+pub const ITEM_CAPACITOR: u64 = 21
+pub const ITEM_SHRAPNEL: u64 = 22
+pub const ITEM_GREED: u64 = 23
+pub const N_ITEMS: u64 = 24
 // não é item: a carta que cura
-pub const CARD_HEAL_ID: u64 = 12
+pub const CARD_HEAL_ID: u64 = 24
 pub const MAX_LEVEL: u64 = 5
 
 // tipo da carta
@@ -28,10 +40,10 @@ pub const CARD_HEAL: f32 = 3.0
 // categorias: 0 detonador, 1 preparador, 2 automática, 3 passiva
 pub const N_CATEGORIES: u64 = 4
 const CATEGORY_SLOTS: [u64; 4] = [1, 1, 3, 4]
-const ITEM_CATEGORY: [u64; 12] = [0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3]
+const ITEM_CATEGORY: [u64; 24] = [0, 1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 3, 3]
 
 /// Três números por nível, cinco níveis por item. O significado das colunas:
-const ITEM_STATS: [f32; 180] = [
+const ITEM_STATS: [f32; 360] = [
     // Lança-mísseis: raio, dano, recarga
     70.0, 200.0, 0.55,
     76.0, 220.0, 0.51,
@@ -39,17 +51,17 @@ const ITEM_STATS: [f32; 180] = [
     88.0, 260.0, 0.43,
     95.0, 280.0, 0.39,
     // Galão de óleo: raio da poça, recarga, duração da poça
-    110.0, 3.0, 10.0,
-    120.0, 2.8, 10.0,
-    130.0, 2.6, 11.0,
-    140.0, 2.4, 11.0,
-    155.0, 2.1, 12.0,
+    102.0, 3.0, 10.0,
+    112.0, 2.8, 10.0,
+    121.0, 2.6, 11.0,
+    130.0, 2.4, 11.0,
+    144.0, 2.1, 12.0,
     // Barril: raio, dano, recarga
-    130.0, 320.0, 2.6,
-    140.0, 340.0, 2.3,
-    150.0, 360.0, 2.0,
-    160.0, 380.0, 1.7,
-    175.0, 420.0, 1.4,
+    140.0, 340.0, 2.2,
+    152.0, 375.0, 1.95,
+    165.0, 410.0, 1.7,
+    178.0, 450.0, 1.4,
+    195.0, 500.0, 1.1,
     // Minas: raio, dano, intervalo
     60.0, 200.0, 2.0,
     66.0, 220.0, 1.75,
@@ -104,6 +116,78 @@ const ITEM_STATS: [f32; 180] = [
     45.0, 0.0, 0.0,
     60.0, 0.0, 0.0,
     75.0, 0.0, 0.0,
+    // Lança-chamas: alcance, dano por jato, intervalo entre jatos
+    168.0, 6.0, 0.1,
+    188.0, 7.5, 0.1,
+    209.0, 9.3, 0.1,
+    230.0, 11.5, 0.1,
+    258.0, 15.0, 0.1,
+    // Rifle Tesla: zumbis atravessados, dano, recarga
+    6.0, 60.0, 0.45,
+    8.0, 80.0, 0.4,
+    10.0, 100.0, 0.36,
+    12.0, 120.0, 0.32,
+    15.0, 150.0, 0.28,
+    // Morteiro: raio, dano, recarga
+    140.0, 220.0, 1.6,
+    150.0, 250.0, 1.5,
+    160.0, 280.0, 1.4,
+    170.0, 310.0, 1.3,
+    185.0, 350.0, 1.15,
+    // Granada criogênica: raio, recarga, duração do gelo
+    110.0, 2.3, 3.0,
+    127.0, 2.05, 3.4,
+    145.0, 1.8, 3.8,
+    163.0, 1.6, 4.2,
+    185.0, 1.35, 4.6,
+    // Carga de demolição: raio, dano, recarga
+    200.0, 400.0, 3.5,
+    215.0, 440.0, 3.2,
+    230.0, 480.0, 2.9,
+    245.0, 520.0, 2.6,
+    265.0, 600.0, 2.2,
+    // Bobina: saltos, dano, intervalo
+    3.0, 20.0, 1.5,
+    4.0, 28.0, 1.35,
+    5.0, 36.0, 1.2,
+    6.0, 44.0, 1.05,
+    8.0, 60.0, 0.9,
+    // Pulso criogênico: raio, intervalo, duração do gelo
+    110.0, 6.0, 2.5,
+    125.0, 5.5, 2.7,
+    140.0, 5.0, 2.9,
+    155.0, 4.5, 3.1,
+    175.0, 4.0, 3.5,
+    // Coquetéis: raio, duração do fogo no chão, intervalo
+    60.0, 3.0, 4.0,
+    68.0, 3.3, 3.6,
+    76.0, 3.6, 3.2,
+    84.0, 4.0, 2.8,
+    95.0, 4.5, 2.4,
+    // Sangue frio: acréscimo na duração dos estados
+    0.15, 0.0, 0.0,
+    0.3, 0.0, 0.0,
+    0.45, 0.0, 0.0,
+    0.6, 0.0, 0.0,
+    0.75, 0.0, 0.0,
+    // Capacitor: saltos de choque a mais
+    1.0, 0.0, 0.0,
+    2.0, 0.0, 0.0,
+    3.0, 0.0, 0.0,
+    4.0, 0.0, 0.0,
+    5.0, 0.0, 0.0,
+    // Estilhaços: fragmentos por morto, dano de cada um
+    2.0, 40.0, 0.0,
+    2.0, 60.0, 0.0,
+    2.0, 80.0, 0.0,
+    2.0, 100.0, 0.0,
+    2.0, 130.0, 0.0,
+    // Ganância: desconto nas faixas do multiplicador
+    0.1, 0.0, 0.0,
+    0.2, 0.0, 0.0,
+    0.3, 0.0, 0.0,
+    0.4, 0.0, 0.0,
+    0.5, 0.0, 0.0,
 ]
 
 /// Coluna `k` da tabela para um item em um nível; nível 0 vale zero.
@@ -116,8 +200,10 @@ pub fn item_category(id: u64) -> u64 { ITEM_CATEGORY[id] }
 
 pub fn category_slots(category: u64) -> u64 { CATEGORY_SLOTS[category] }
 
-/// Itens que aplicam estado (neste marco, só óleo).
-pub fn applies_state(id: u64) -> bool { id == ITEM_CAN || id == ITEM_TRAIL }
+/// Itens que aplicam óleo, fogo, gelo ou choque.
+pub fn applies_state(id: u64) -> bool {
+    id == ITEM_CAN || id == ITEM_TRAIL || id == ITEM_FLAME || id == ITEM_TESLA || (id >= ITEM_CRYO && id <= ITEM_COCKTAIL && id != ITEM_CHARGE)
+}
 
 priv fn level_of(w: [f32], id: u64) -> u64 { w[H_ITEMS + id].to_u64() }
 
@@ -149,13 +235,13 @@ pub const SPIT_INTERVAL: f32 = 3.0
 pub const SPIT_SPEED: f32 = 150.0
 pub const SPIT_DAMAGE: f32 = 8.0
 pub const MAX_SPITTERS: f32 = 14.0
-pub const BLOATED_RADIUS: f32 = 60.0
+pub const BLOATED_RADIUS: f32 = 52.0
 pub const BLOATED_HURT: f32 = 22.0
 pub const FURY_AGE: f32 = 40.0
 pub const FURY_SPEED: f32 = 1.6
 
 /// Quantos zumbis nascem por segundo depois de `t` segundos de jogo.
-pub fn spawn_rate(t: f32) -> f32 { 8.0 + 0.3 * t }
+pub fn spawn_rate(t: f32) -> f32 { 8.0 + 0.3 * std.f32.min(t, LATE) + 0.15 * std.f32.max(t - LATE, 0.0) }
 
 // surto: cadeia mínima, quantas vezes a taxa e por quantos segundos
 pub const SURGE_CHAIN: f32 = 60.0
@@ -165,13 +251,18 @@ pub const SURGE_TIME: f32 = 5.0
 // O aperto cresce devagar no começo, para quem está aprendendo, e depressa perto dos 4 minutos.
 // Dali em diante sobe em linha reta: a quarta potência ficaria impossível antes do fim da partida.
 const RAMP_END: f32 = 240.0
+// depois dos 5 minutos aperta mais devagar, para quem prepara e detona chegar aos 10
+const LATE: f32 = 300.0
+const LATE_SLOPE: f32 = 0.2
 
 priv fn ramp(t: f32) -> f32 {
     let u = std.f32.min(t, RAMP_END) / RAMP_END
     u * u * u * u
 }
 
-priv fn after_ramp(t: f32) -> f32 { std.f32.max(t - RAMP_END, 0.0) }
+priv fn after_ramp(t: f32) -> f32 {
+    std.f32.max(std.f32.min(t, LATE) - RAMP_END, 0.0) + std.f32.max(t - LATE, 0.0) * LATE_SLOPE
+}
 
 /// Quanto a vida de quem nasce aos `t` segundos é maior que a da tabela. É o que faz míssil solto
 /// perder força com o tempo; a deflagração não perde, porque cada um leva o dano de vários vizinhos.
@@ -180,7 +271,7 @@ pub fn horde_toughness(t: f32) -> f32 {
 }
 
 /// Dano por segundo de cada zumbi encostado, que cresce com a partida.
-pub fn contact_damage(t: f32) -> f32 { 0.5 + 23.7 * ramp(t) + after_ramp(t) / 8.0 }
+pub fn contact_damage(t: f32) -> f32 { 0.5 + 30.0 * ramp(t) + after_ramp(t) / 8.0 }
 
 // no máximo este tanto de zumbis encostados ferem ao mesmo tempo
 pub const CONTACT_CAP: f32 = 4.0
@@ -212,4 +303,72 @@ pub const DEFLAG_RADIUS: f32 = 55.0
 pub const DEFLAG_DAMAGE: f32 = 120.0
 pub const BARREL_RADIUS: f32 = 130.0
 pub const BARREL_DAMAGE: f32 = 320.0
-pub const BARREL_HURT: f32 = 30.0
+pub const BARREL_HURT: f32 = 15.0
+
+// duração de cada estado, antes do Sangue frio
+pub const FIRE_TIME: f32 = 4.0
+pub const ICE_TIME: f32 = 3.0
+pub const SHOCK_TIME: f32 = 1.5
+pub const TAR_TIME: f32 = 8.0
+pub const STUN_TIME: f32 = 2.0
+pub const FIRE_DPS: f32 = 20.0
+pub const SHOCK_DPS: f32 = 10.0
+// chance por segundo de um zumbi em chamas passar o fogo a um vizinho encostado
+pub const FIRE_SPREAD: f32 = 0.3
+pub const SHOCK_SLOW: f32 = 0.5
+pub const TAR_SLOW: f32 = 0.5
+// quanto da vida a mais da horda o dano dos estados acompanha
+const STATE_GROWTH: f32 = 0.9
+
+/// Multiplica o dano de fogo, choque e curto-circuito, para eles não sumirem quando a horda engrossa.
+pub fn state_power(t: f32) -> f32 { 1.0 + (horde_toughness(t) - 1.0) * STATE_GROWTH }
+
+/// Quanto dura um estado de `base` segundos nesta partida.
+priv fn lasting(w: [f32], base: f32) -> f32 { base * (1.0 + stat(w, ITEM_COLD, 0)) }
+
+priv fn fire_time(w: [f32]) -> f32 { lasting(w, FIRE_TIME) * cfg(w, CFG_FIRE_TIME) }
+
+pub const SHOCK_JUMPS: u64 = 1
+pub const SHOCK_REACH: f32 = 60.0
+pub const SHORT_DAMAGE: f32 = 120.0
+// distância entre dois encharcados para o curto-circuito passar
+pub const SHORT_REACH: f32 = 34.0
+pub const SHATTER_RADIUS: f32 = 48.0
+pub const SHATTER_DAMAGE: f32 = 160.0
+// quem estilhaça morre; elite, em vez disso, perde isto da vida cheia
+pub const SHATTER_ELITE: f32 = 0.12
+// o dano do choque que atinge um congelado
+pub const SUPER_FACTOR: f32 = 3.0
+pub const PLASMA_RADIUS: f32 = 40.0
+pub const PLASMA_DAMAGE: f32 = 60.0
+pub const VAPOR_RADIUS: f32 = 70.0
+pub const VAPOR_TIME: f32 = 3.0
+// fogo no chão fere o jogador o dobro do contato, e nunca menos que isto por segundo
+pub const GROUND_FIRE_MIN: f32 = 5.0
+
+// Lança-chamas: meia abertura do cone, em radianos, e por quanto tempo o jato conta como um disparo só
+pub const FLAME_ANGLE: f32 = 0.38
+pub const FLAME_ORIGIN_TIME: f32 = 1.0
+pub const TESLA_RANGE: f32 = 520.0
+
+// elites
+pub const ELITE_EVERY: f32 = 90.0
+pub const ELITE_NOTICE: f32 = 3.0
+pub const ELITE_SIZE: f32 = 2.2
+pub const ELITE_HP: f32 = 25.0
+pub const ELITE_XP: f32 = 40.0
+pub const ELITE_NONE: f32 = 0.0
+pub const ELITE_FAST: f32 = 1.0
+pub const ELITE_REGEN: f32 = 2.0
+pub const ELITE_EXPLOSIVE: f32 = 3.0
+pub const ELITE_INSULATED: f32 = 4.0
+pub const ELITE_ESCORTED: f32 = 5.0
+pub const N_ELITES: f32 = 5.0
+pub const ELITE_SPEED: f32 = 1.6
+// parte da vida cheia que o Regenerador recupera por segundo
+pub const ELITE_HEAL: f32 = 0.04
+pub const ELITE_BLAST: f32 = 150.0
+pub const ELITE_BLAST_HURT: f32 = 35.0
+pub const ESCORT: u64 = 30
+pub const DRUM_CHANCE: f32 = 0.0015
+pub const DRUM_GAP: f32 = 90.0

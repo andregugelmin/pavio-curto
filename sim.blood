@@ -2,7 +2,7 @@ namespace zumbis
 
 // O passo da simulação e o jogador. O resto está em:
 // layout.blood (buffers), data.blood (tabelas), horde.blood (inimigos), weapons.blood (armas),
-// run.blood (configuração e eventos), blast.blood (explosões e cadeia), progress.blood (XP, itens e cartas), web.blood (exportações).
+// states.blood (estados e reações), run.blood (configuração e eventos), blast.blood (explosões e cadeia), progress.blood (XP, itens e cartas), web.blood (exportações).
 
 @derive(Copy)
 pub struct Input {
@@ -38,6 +38,7 @@ pub fn begin(mut w: [f32], seed: u32) {
     let hp = full_hp(w)
     w[H_HP] = hp
     w[H_HP_MAX] = hp
+    w[H_ELITE_T] = ELITE_EVERY
     w[H_PREP_MAX] = preparer_cooldown(w)
     write_layout(mut w)
     for _ in 0..50 {
@@ -53,7 +54,7 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
     let x0 = w[H_PX]
     let y0 = w[H_PY]
     let len = std.f32.sqrt(input.ax * input.ax + input.ay * input.ay)
-    let oily = in_can_puddle(w, x0, y0)
+    let oily = in_puddle(w, x0, y0, PUDDLE_CAN)
     w[H_IN_OIL] = if oily { 1.0 } else { 0.0 }
     if len > 0.01 {
         let speed = PLAYER_SPEED * (1.0 + stat(w, ITEM_BOOTS, 0))
@@ -73,12 +74,29 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
     w[H_BAIT_CD] = std.f32.max(w[H_BAIT_CD] - dt, 0.0)
     w[H_BAIT_T] = std.f32.max(w[H_BAIT_T] - dt, 0.0)
     w[H_PREP_MAX] = preparer_cooldown(w)
-    if input.fire && w[H_FIRE_CD] <= 0.0 && level_of(w, ITEM_MISSILE) > 0 { fire_missile(mut w, aim) }
+    if input.fire && w[H_FIRE_CD] <= 0.0 {
+        // os outros dois acertam na hora: ver step_beams
+        let id = held_in(w, 0)
+        if id == ITEM_MISSILE { fire_missile(mut w, aim) }
+        if id == ITEM_MORTAR {
+            w[H_FIRE_CD] = stat(w, ITEM_MORTAR, 2) * cooldown_scale(w)
+            let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
+            let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
+            throw_item(mut w, ITEM_MORTAR, tx, ty, MORTAR_TIME)
+        }
+    }
     if input.prep && w[H_PREP_CD] <= 0.0 && level_of(w, current_preparer(w)) > 0 {
         w[H_PREP_CD] = w[H_PREP_MAX]
         let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
         let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
-        throw_preparer(mut w, tx, ty)
+        let id = current_preparer(w)
+        throw_item(mut w, id, tx, ty, THROW_TIME)
+    }
+    let hot = cfg(w, CFG_FIREPROOF) == 0.0 && in_puddle(w, px, py, PUDDLE_FIRE)
+    w[H_IN_FIRE] = if hot { 1.0 } else { 0.0 }
+    if hot {
+        let hurt = std.f32.max(contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * 2.0, GROUND_FIRE_MIN) * dt
+        damage_player(mut w, hurt)
     }
     if input.bait && w[H_BAIT_CD] <= 0.0 { drop_bait(mut w, input.mx, input.my) }
 }
@@ -129,18 +147,27 @@ pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
         step_player(mut w, input, dt)
         step_trail(mut w, dt)
         step_mine_layer(mut w, dt)
+        step_cocktail(mut w, z, dt)
     }
     step_spawn(mut w, mut z, dt)
+    step_elites(mut w, mut z, dt)
     recycle_far(mut w, mut z)
     build_grid(w, z, mut g)
     step_zombies(mut w, mut z, g, dt)
     // a horda andou: a grade é refeita para poças e explosões enxergarem as posições de agora
     build_grid(w, z, mut g)
     step_spits(mut w, dt)
-    step_throws(mut w, dt)
+    if w[H_OVER] == 0.0 {
+        step_beams(mut w, mut z, g, input.fire, dt)
+        step_coil(mut w, mut z, g, dt)
+        step_pulse(mut w, mut z, g, dt)
+    }
+    step_throws(mut w, mut z, g, dt)
     step_puddles(mut w, mut z, g, dt)
+    step_clouds(mut w, mut z, g, dt)
     step_reactions(mut w, mut z, g, dt)
     step_missiles(mut w, mut z, g, dt)
+    step_fragments(mut w, mut z, g, dt)
     step_barrels(mut w, mut z, g, dt)
     if w[H_OVER] == 0.0 { step_drone(mut w, z, g, dt) }
     step_bombs(mut w, mut z, g, dt)
@@ -149,7 +176,7 @@ pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
     step_chains(mut w, z, dt)
     if w[H_OVER] == 0.0 {
         step_orbs(mut w, dt)
-        step_pickups(mut w, dt)
+        step_pickups(mut w, mut z, dt)
     }
     step_particles(mut w, dt)
     step_flashes(mut w, dt)

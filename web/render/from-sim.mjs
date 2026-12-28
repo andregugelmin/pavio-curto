@@ -2,26 +2,29 @@
 // É o único arquivo desta pasta que conhece o formato. O início e o passo de cada seção vêm do
 // cabeçalho; aqui ficam só os nomes dos campos.
 
-import { H, Z, KIND, STEP } from '../sim.mjs';
+import { H, Z, KIND, ITEM_IDS, STEP } from '../sim.mjs';
+import { EFFECT_LAYOUT, BOLT_LIFE, EFFECT_LIFE } from '../effects.mjs';
 
 const FIELDS = {
   missiles: { x: 0, y: 1, vx: 2, vy: 3 },
   particles: { x: 0, y: 1, vx: 2, vy: 3, life: 4, lifeMax: 5, kind: 6 },
-  barrels: { x: 0, y: 1, fuse: 2 },
+  barrels: { x: 0, y: 1, fuse: 2, kind: 6 },
   throws: { x: 0, y: 1, vx: 2, vy: 3, kind: 5 },
   flashes: { x: 0, y: 1, age: 2, radius: 3 },
-  puddles: { x: 0, y: 1, time: 2, radius: 3 },
+  puddles: { x: 0, y: 1, time: 2, radius: 3, kind: 4 },
   orbs: { x: 0, y: 1, value: 2, pull: 3 },
   picks: { x: 0, y: 1, kind: 2 },
   mines: { x: 0, y: 1, arming: 2 },
   bombs: { x: 0, y: 1, time: 2 },
   spits: { x: 0, y: 1, vx: 2, vy: 3 },
+  clouds: { x: 0, y: 1, time: 2, radius: 3 },
+  shards: { x: 0, y: 1, vx: 2, vy: 3 },
 };
 const DRONE = 4; // posição do drone na lista de itens
 
 /// Opções de `createRenderer` para uma simulação já criada.
 export function optionsFromSim(sim) {
-  const layout = { zombies: { stride: sim.ZS, fields: { x: Z.x, y: Z.y, kind: Z.kind, state: Z.state, stateTime: Z.stateT, age: Z.age, fuse: Z.fuse, phase: Z.phase } } };
+  const layout = { zombies: { stride: sim.ZS, fields: { x: Z.x, y: Z.y, kind: Z.kind, state: Z.state, stateTime: Z.stateT, age: Z.age, fuse: Z.fuse, phase: Z.phase, elite: Z.elite } }, ...EFFECT_LAYOUT };
   for (const name in FIELDS) layout[name] = { stride: sim.sections[name].stride, fields: FIELDS[name] };
   return {
     layout,
@@ -29,8 +32,11 @@ export function optionsFromSim(sim) {
     world: { w: sim.info.worldW, h: sim.info.worldH },
     // KIND usa os mesmos nomes do módulo de desenho, na ordem dos números da simulação
     kinds: Object.keys(KIND).sort((a, b) => KIND[a] - KIND[b]),
-    // no campo do arremesso, a simulação guarda o número do item: 1 é o galão e 2, o barril
-    throwKinds: ['can', 'can', 'barrel'],
+    // no campo do arremesso, a simulação guarda o número do item
+    throwKinds: ITEM_IDS.map(id => ({ barrel: 'barrel', cryo: 'cryo', cocktail: 'cocktail', charge: 'charge', mortar: 'shell' })[id] ?? 'can'),
+    // 0 galão, 1 rastro, 2 fogo; o vapor vem em seção própria
+    puddleKinds: ['oil', 'oil', 'fire', 'ice', 'goo', 'steam'],
+    eliteSize: sim.info.eliteSize, flameAngle: sim.info.flameAngle, boltLife: BOLT_LIFE, flashLife: EFFECT_LIFE,
   };
 }
 
@@ -51,8 +57,9 @@ export class SimFrames {
   /// Partida nova: não há estado anterior.
   reset() { this.#was = this.#now = null; this.#steps = 1; }
 
+  /// `shake`: tremor a mais, em unidades do mapa; vale o maior entre ele e o da simulação.
   /// `steps`: passos dados desde o quadro anterior. `alpha`: fração já decorrida do passo seguinte.
-  next({ time, steps, alpha, zoom, calm }) {
+  next({ time, steps, alpha, zoom, calm, shake = 0 }) {
     const { sim, frame } = this, w = sim.w, over = w[H.over] !== 0;
     if (steps > 0 || !this.#now) {
       this.#was = this.#now;
@@ -65,7 +72,7 @@ export class SimFrames {
     Object.assign(frame, {
       time, steps, alpha, calm, dt: 0, // o chão é marcado a cada passo, por `stamp`
       furyAge: sim.info.furyAge,
-      camera: { x, y, zoom, shake: w[H.shake] },
+      camera: { x, y, zoom, shake: Math.max(shake, w[H.shake]) },
       player: { x, y, angle: w[H.aim], hurt: w[H.hurt] > 0, oiled: w[H.inOil] > 0, visible: !over },
       drone: !over && sim.level(DRONE) ? { x: between(2), y: between(3) } : null,
       bait: w[H.baitT] > 0 ? { x: w[H.baitX], y: w[H.baitY], radius: sim.info.baitRadius, left: w[H.baitT] / sim.info.baitTime } : null,

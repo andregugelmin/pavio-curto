@@ -37,16 +37,38 @@ O código existente é o melhor exemplo do estilo que compila.
 | `layout.blood` | posições e capacidades dos buffers, sorteio, vagas |
 | `data.blood` | **tabelas de equilíbrio**: itens por nível, inimigos, curva de nível, constantes de jogo |
 | `sim.blood` | início, jogador, isca e a ordem do passo (`tick`) |
-| `horde.blood` | grade, anel de nascimento, reposicionamento, comportamento dos inimigos, cuspe |
-| `weapons.blood` | mísseis, arremessos, poças, barris, minas, drone, rastro |
+| `horde.blood` | grade, anel de nascimento, reposicionamento, comportamento dos inimigos, elites, cuspe |
+| `weapons.blood` | detonadores, arremessos, poças e fogo no chão, barris, automáticas |
+| `states.blood` | **os estados e o que acontece quando dois se encontram**; choque, curto-circuito, vapor |
 | `run.blood` | eventos do passo (`EV_*`) e configuração da partida (`CFG_*`) |
-| `blast.blood` | explosão, deflagração, cadeia, mortos, partículas |
+| `blast.blood` | explosão, disparo das reações, cadeia, mortos, partículas |
 | `progress.blood` | XP no chão, itens, nível, cartas |
 | `web.blood` | funções exportadas |
 | `*_tests.blood` | um por arquivo; o apoio comum está em `testkit_tests.blood` |
 | `web/sim.mjs` | **a única cópia em JavaScript das posições dos buffers**, a classe `Sim` e os textos dos itens |
 | `web/robo.mjs` | os robôs que jogam; usados pelo `smoke.mjs` e pelo console da página |
-| `web/index.html` | entrada, laço, desenho em canvas (`draw`) e painel em HTML (`hud`) |
+| `web/index.html` | só a marcação; os arquivos da página estão na seção "Página" |
+
+## Página
+
+`game.mjs` junta tudo; os outros só leem a simulação.
+
+| Arquivo em `web/` | O que tem |
+|---|---|
+| `game.mjs`, `game.css` | entrada, passo fixo, cartas, baú, pausa, começo e fim da partida, console `jogo` |
+| `hud.mjs` | painel, contador da cadeia, textos das cartas e do baú |
+| `markers.mjs` | setas na borda, vida dos elites, recargas no cursor |
+| `guide.mjs`, `novato.mjs` | a primeira partida guiada e o jogador simulado que a testa |
+| `feel.mjs` | tremor, câmera lenta e prêmio da cadeia |
+| `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
+| `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons |
+| `render/` | desenho em WebGL2; `from-sim.mjs` é o único de lá que conhece a simulação |
+| `meta/`, `theme.css` | menus, progresso salvo, opções; cores e fontes de tudo |
+
+- **Evento novo** pede uma linha em `EVENT_SOUNDS` (`sound.mjs`) e, se tiver desenho, uma em `effects.mjs`. `jogo.sons()` lista o que chegou, o que tocou e o que nunca tocou; `/?sons` mostra ao vivo.
+- **Inimigo ou estado novo** pede a aparência em `render/renderer.mjs` (`KINDS`, `LOOKS`). Confira em `render/demo.html?vitrine`.
+- **Testes:** `node --test web/tests/guide.test.mjs web/meta/tests/*.mjs`. Mudou o começo da partida ou uma arma inicial? O primeiro mostra se a lição ainda ensina.
+- **Medir com a aba oculta engana:** o navegador segura os quadros. O método e os números estão em `notas/marco2-pagina-notas.md`.
 
 ## Buffers e funções exportadas
 
@@ -62,8 +84,8 @@ O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamad
 | `zb_reroll(w)` | troca as cartas, uma vez por partida |
 | `zb_item_stat(item, nível, coluna)` | número da tabela de itens |
 
-- **`w`** (f32): cabeçalho de 160 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
-- **`z`** (f32): 16 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado (0 seco, 1 óleo), tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe, marca, reservado. Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
+- **`w`** (f32): cabeçalho de 256 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
+- **`z`** (f32): 16 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado, tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe (nos outros, segundos sem alvo), marca, elite. Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
 - **`g`** (i32): 15625 células mais uma posição por zumbi que cabe em `z`. Só a simulação usa.
 
 Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de `H.layout`; em JavaScript, `sim.sections.nome` traz `count`, `base` e `stride`.
@@ -72,19 +94,72 @@ Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de
 |---|---|---|
 | `missiles` | 300 | x, y, vx, vy, vida, origem |
 | `particles` | 6000 | x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca) |
-| `barrels` | 128 | x, y, pavio, origem, raio, dano |
-| `throws` | 16 | x, y, vx, vy, tempo até cair, item (1 galão, 2 barril) |
+| `barrels` | 128 | x, y, pavio, origem, raio, dano, tipo (0 barril, 1 carga de demolição) |
+| `throws` | 32 | x, y, vx, vy, tempo até cair, item (1 galão, 2 barril, 14 morteiro, 15 granada, 16 carga, 19 coquetel) |
 | `flashes` | 256 | x, y, idade (some aos 0,4 s), raio |
-| `puddles` | 128 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro) |
+| `puddles` | 128 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro, 2 fogo no chão), origem |
 | `orbs` | 512 | x, y, valor, velocidade de atração |
-| `picks` | 32 | x, y, tipo (0 kit, 1 ímã) |
+| `picks` | 32 | x, y, tipo (0 kit, 1 ímã, 2 tambor, 3 baú) |
 | `mines` | 64 | x, y, tempo até armar, vida |
 | `bombs` | 16 | x, y, tempo até estourar |
 | `spits` | 128 | x, y, vx, vy, vida |
+| `clouds` | 64 | x, y, tempo restante, raio (vapor) |
+| `shards` | 512 | x, y, vx, vy, vida, origem (passiva Estilhaços) |
+| `elites` | 32 | x, y, vida, vida cheia, inimigo, modificador; refeita a cada passo |
 
-Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor.
+Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete, 12 Lança-chamas, 13 Rifle Tesla, 14 Morteiro, 15 Granada criogênica, 16 Carga de demolição, 17 Bobina, 18 Pulso criogênico, 19 Coquetéis, 20 Sangue frio, 21 Capacitor, 22 Estilhaços, 23 Ganância. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor.
 
-As cartas ficam em `H.cards`, três números cada: item (12 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 2 troca, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
+As cartas ficam em `H.cards`, três números cada: item (24 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 2 troca, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
+
+## Marco 2: o que há de novo nos buffers e eventos
+
+Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVENT`, `ITEMS`, `sim.sections` e `sim.info`.
+
+**Estado do zumbi** (`Z.state`, com o tempo que resta em `Z.stateT`):
+
+| `STATE` | Valor | O que é |
+|---|---|---|
+| `none`, `oil` | 0, 1 | seco, óleo |
+| `fire` | 2 | em chamas: perde vida e fere o dobro ao encostar |
+| `ice` | 3 | congelado: parado, não fere |
+| `shock` | 4 | choque: perde vida, metade da velocidade |
+| `tar` | 5 | piche: metade da velocidade e **vale como encharcado** |
+| `stun` | 6 | atordoado pelo curto-circuito: parado, não fere |
+| `shattering`, `plasma`, `shorting` | 8, 9, 10 | pavio aceso; o número diz a reação que vem. Com pavio aceso e estado 0, é deflagração |
+
+- **`Z.elite`** (posição 15): 0 é zumbi comum; 1 Veloz, 2 Regenerador, 3 Explosivo, 4 Isolante, 5 Escoltado. Corpo `info.eliteSize` vezes maior.
+- **`Z.cd` maior que 0**, em quem não é Cuspidor: perdido no vapor, anda sem rumo.
+- **Seções novas:** `clouds`, `shards` e `elites`. Para barra de vida e seta de elite, use `elites`, sem percorrer a horda.
+- **Seções que mudaram:** `barrels` ganhou o tipo (1 é a carga), `puddles` ganhou o tipo 2 (fogo no chão) e a origem, `picks` ganhou tambor (2) e baú (3), e `throws` leva o Morteiro e os Coquetéis.
+- **Itens 12 a 23** são novos, e **a carta de cura passou de 12 para 24.** `sim.cards()` já trata disso.
+- **Só um detonador e um preparador por vez**, e as cartas podem trocar os dois. Para saber qual está na mão, procure entre os itens de mesmo `slot` o que tem nível maior que 0.
+- **Lança-chamas:** `w[H.flameOn]` é 1 enquanto o jato está aberto. O cone parte do jogador na direção `H.aim`, com o alcance da coluna 0 do item e meia abertura `info.flameAngle`. A simulação já solta partículas de fogo.
+- **`w[H.inFire]`** é 1 com o jogador sobre fogo que o fere. Para a Piromaníaca é sempre 0.
+- **Elites:** `w[H.eliteT]` são os segundos até a próxima leva, e `w[H.eliteMod]` o modificador já anunciado (0 fora do aviso).
+
+| `EVENT` | Posição | `valor`; `extra` | Som sugerido |
+|---|---|---|---|
+| `flame` | jogador, 10 por segundo com o jato aberto | ângulo; alcance | `fire` |
+| `ignite` | zumbi que pegou fogo | segundos | `fire`, baixo |
+| `freeze` | zumbi que congelou | segundos | nenhum: use `cryoBlast` |
+| `cryoBlast` | granada ou pulso | raio; segundos | `ice` |
+| `tesla` | jogador | ângulo; comprimento do raio | `shock` |
+| `arc` | de onde o choque salta (na Bobina, do jogador) | **x do destino; y do destino** | `shock` |
+| `mortarBlast`, `chargeBlast` | centro | raio | `explosion`, com `radius` |
+| `shortCircuit` | zumbi | | `shock` |
+| `tar` | zumbi que virou piche | | nenhum |
+| `vapor` | nuvem nova | raio; segundos | nenhum |
+| `plasma` | zumbi | raio | `shock` |
+| `superconductor` | zumbi, antes do `shatter` dele | | `shock` |
+| `shatter` | zumbi que quebrou | raio | `ice` |
+| `firePool` | fogo no chão | raio; segundos | `fire` |
+| `eliteWarning` | jogador, 3 s antes | modificador; segundos | `eliteWarning` |
+| `elite` | onde nasceu | modificador; inimigo | nenhum |
+| `eliteDeath` | elite | modificador; inimigo | nenhum |
+| `chest` | baú aberto | item; nível novo (item 24 e nível 0: curou) | `levelUp` ou um novo |
+| `drum` | tambor | quantos encharcou | `oilPool` |
+
+O elite Explosivo estoura com `bloatedBlast` de raio 150. O Tambor só cai de zumbi que reagiu pelo próprio estado.
 
 ## Eventos e configuração da partida
 
@@ -131,7 +206,7 @@ São no máximo 128 eventos de cada tipo por passo, com vaga própria por tipo: 
 - **`hurt` sai a cada passo de contato**, com dano pequeno. Some o dano do quadro antes de escolher a força do som.
 - **`death` vem na mesma lista do último `hurt`.** Depois dele o mundo continua andando, sem o jogador.
 
-A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius` e `rerolls`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage` e `spawnRate`. O resto é aceito e ignorado, até existir na simulação. Uma arma inicial que ainda não existe é trocada pela da mesma categoria: Lança-chamas, Rifle Tesla e Morteiro viram Lança-mísseis; Granada criogênica e Carga de demolição viram Galão. `info.furyAge` já traz o valor da partida.
+A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius`, `rerolls`, `fireDuration`, `groundFireImmune`, `shockJumps` e `shatterRadius`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage`, `spawnRate` e `elitesPerWave`. O resto (`cleanerAt`, `bossHp`, `colossusChain`) é aceito e ignorado, até existir na simulação. Todas as armas iniciais já existem. `info.furyAge` já traz o valor da partida.
 
 `sim.result()` devolve o que `menus.finish` espera, com `won: false`, `bosses: []` e `scrap: 0`, porque chefes e carta de sucata não existem ainda.
 
@@ -159,6 +234,7 @@ A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`,
 - **O painel de navegador do app roda poucos quadros por segundo quando está oculto.** Para conferir visual, use o console da página: `jogo.avancar(n)` simula `n` quadros, desenha e para se abrir uma escolha de carta; `jogo.avancar(n, 0)` escolhe sempre a primeira; `await jogo.robo(180)` joga com o robô até os 3 minutos; `jogo.recomecar(42)` recomeça com a semente 42. `jogo.mundo()` e `jogo.zumbis()` devolvem `w` e `z` (são funções), com as posições em `jogo.H` e `jogo.Z`.
 - **A separação entre zumbis é a parte cara do passo.** Cada metade da horda a calcula em passos alternados (`H_STEPS`): com 16 mil amontoados, o quadro caiu de 13 ms para 5,6 ms.
 - **Ao mexer em `data.blood`, meça com muitas sementes.** Com 5, o acaso muda o resultado de uma estratégia em 2 partidas; por isso o padrão são 20. Para comparar variantes sem trocar o binário que a página usa, compile em outra pasta e passe `--wasm`.
+- **Ao afinar números, confira depois com sementes que você não usou** (`--sementes 101,102,...`). No marco 2, dois defeitos só apareceram assim.
 - **Regra que passa no teste pode nunca acontecer em jogo.** Conte o evento dela em partidas do robô, com `eventCount`.
 
 ## Regras do projeto

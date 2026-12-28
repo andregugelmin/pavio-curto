@@ -26,14 +26,28 @@
     <div><dd id="maior"></dd><dt>maior cadeia</dt></div>
     <div><dd id="vivos"></dd><dt>zumbis</dt></div>
   </dl>
-  <div id="cadeia" hidden><b></b><span></span></div>
-  <p id="dica">WASD move. Botão direito prepara. Espaço joga a isca. Deixe a horda encharcar e detone tudo com o botão esquerdo.</p>
+  <div id="cadeia" hidden><b></b><span></span><i><b></b></i></div>
+  <div id="aviso" role="status" hidden></div>
+  <div id="marcas"></div>
+  <div id="guia" role="status" hidden><p></p><div><span id="guia-tecla"></span><strong></strong></div><i><b></b></i></div>
 </div>
+<pre id="sons" hidden></pre>
 
 <section id="subir" class="pc-veil" aria-labelledby="subir-titulo" hidden>
   <h1 id="subir-titulo"></h1>
   <div id="cartas"></div>
   <button id="rerrolar" data-nav></button>
+</section>
+
+<section id="bau" class="pc-veil" aria-labelledby="bau-titulo" hidden>
+  <h1 id="bau-titulo">Baú do elite</h1>
+  <svg viewBox="0 0 160 130" aria-hidden="true">
+    <path class="raios" d="M80 70L20 0h26zM80 70L62 0h36zM80 70L114 0h26z"/>
+    <g class="tampa"><path d="M20 62V44a20 20 0 0 1 20-20h80a20 20 0 0 1 20 20v18z"/><path class="ouro" d="M20 54h120v8H20zM44 24h10v38H44zM106 24h10v38h-10z"/></g>
+    <path d="M20 66h120v54H20z"/><path class="ouro" d="M20 66h120v8H20zM44 66h10v54H44zM106 66h10v54h-10zM70 60h20v26H70z"/>
+  </svg>
+  <div class="carta"><strong id="bau-nome"></strong><span id="bau-tipo" class="tipo"></span><span id="bau-antes" class="pc-dim"></span><span id="bau-agora"></span></div>
+  <button id="bau-ok" class="primary" data-nav>Continuar</button>
 </section>
 
 <section id="pausa" class="pc-veil" aria-labelledby="pausa-titulo" hidden>

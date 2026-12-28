@@ -1,0 +1,112 @@
+// O que aponta para o mapa, em HTML por cima do desenho: setas na borda para o que está fora da tela,
+// recargas em volta do cursor e o alvo da partida guiada.
+import { H, ELITES } from './sim.mjs';
+
+const $ = id => document.getElementById(id);
+const MARGIN = 44;
+
+/// O que ganha seta. A forma também muda, para não depender só da cor.
+const POINTERS = {
+  kit: { label: 'Kit', color: '#f2f2ea', icon: '<path fill="#d63a3c" d="M8 3h4v5h5v4h-5v5H8v-5H3V8h5z"/>' },
+  chest: { label: 'Baú', color: '#f0c040', icon: '<path fill="#5a3d08" d="M2 4h16v5H2zM2 11h6v2h4v-2h6v6H2z"/>' },
+  elite: { label: 'Elite', color: '#ff6b63', icon: '<path fill="#3a0a08" d="M3 3l4 4h6l4-4v9l-4 5H7l-4-5zM6 9v3h3zM14 9v3h-3z"/>' },
+};
+
+// os três arcos do cursor: esquerdo o detonador, direito o preparador, embaixo a isca
+const R = 21, ARC = 100, LENGTH = R * ARC * Math.PI / 180;
+const arc = (name, from) => {
+  const at = d => `${(R * Math.cos(d * Math.PI / 180)).toFixed(2)} ${(R * Math.sin(d * Math.PI / 180)).toFixed(2)}`;
+  const d = `M${at(from)}A${R} ${R} 0 0 1 ${at(from + ARC)}`;
+  return `<path class="sombra" d="${d}"/><path class="${name}" d="${d}" stroke-dasharray="${LENGTH} ${LENGTH}"/>`;
+};
+
+export function createMarkers() {
+  const root = $('marcas');
+  root.innerHTML = `<svg id="mira" viewBox="-28 -28 56 56">${arc('fogo', 160)}${arc('preparo', -80)}${arc('isca', 40)}</svg><div id="alvo" hidden></div>`;
+  const aim = $('mira'), goal = $('alvo'), arcs = ['fogo', 'preparo', 'isca'].map(c => ({ el: aim.querySelector(`.${c}`), max: 1, was: 0, shown: -1 }));
+  const pool = [], bars = [];
+
+  function recharge(i, left) {
+    const a = arcs[i];
+    // a recarga cheia muda com nível e passivas: vale a maior desde o último uso
+    if (left > a.was) a.max = left;
+    a.was = left;
+    const part = left > 0 ? Math.round((1 - left / a.max) * 50) / 50 : 1;
+    if (part === a.shown) return;
+    a.shown = part;
+    a.el.style.strokeDashoffset = LENGTH * (1 - part);
+    a.el.classList.toggle('pronto', part === 1);
+  }
+
+  function point(i, kind, x, y, angle) {
+    let el = pool[i];
+    if (!el) { el = pool[i] = document.createElement('div'); el.className = 'seta'; root.append(el); }
+    if (el.dataset.kind !== kind) {
+      const k = POINTERS[kind];
+      el.dataset.kind = kind;
+      el.style.setProperty('--cor', k.color);
+      el.innerHTML = `<i></i><svg viewBox="0 0 20 20">${k.icon}</svg><span>${k.label}</span>`;
+    }
+    el.hidden = false;
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    el.firstElementChild.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+    // o nome fica do lado contrário ao da ponta
+    el.classList.toggle('acima', Math.sin(angle) > 0.5);
+  }
+
+  /// Nome do modificador e vida em cima de cada elite à vista. A simulação já traz a lista pronta.
+  function elites(sim, camera, scale, cx, cy) {
+    const { w } = sim, s = sim.sections.elites;
+    let n = 0;
+    for (let i = 0; i < w[s.count]; i++) {
+      const o = s.base + i * s.stride, dx = (w[o] - camera.x) * scale, dy = (w[o + 1] - camera.y) * scale;
+      if (Math.abs(dx) > cx || Math.abs(dy) > cy) continue;
+      let el = bars[n];
+      if (!el) { el = bars[n] = document.createElement('div'); el.className = 'vida-elite'; el.innerHTML = '<div><span></span><i><b></b></i></div>'; root.append(el); }
+      n++;
+      const [name, bar] = el.firstElementChild.children, text = ELITES[w[o + 5]] ?? 'Elite';
+      if (name.textContent !== text) name.textContent = text;
+      bar.firstElementChild.style.width = `${Math.max(0, w[o + 2] / w[o + 3] * 100).toFixed(1)}%`;
+      el.hidden = false;
+      el.style.transform = `translate(${(cx + dx).toFixed(1)}px, ${(cy + dy - 44 * scale).toFixed(1)}px)`;
+    }
+    for (let i = n; i < bars.length; i++) bars[i].hidden = true;
+  }
+
+  return {
+    reset() { for (const a of arcs) Object.assign(a, { max: 1, was: 0, shown: -1 }); goal.hidden = true; },
+
+    /// `scale`: pixels de CSS por unidade do mapa. `things`: [{ kind, x, y }] no mapa. `target`: { x, y, r } ou null.
+    update(sim, { scale, camera, mouse, things, target }) {
+      const { w } = sim, W = innerWidth, HH = innerHeight;
+      aim.style.transform = `translate(${mouse.sx - 28}px, ${mouse.sy - 28}px)`;
+      recharge(0, w[H.fireCd]); recharge(1, w[H.prepCd]); recharge(2, w[H.baitCd]);
+
+      const panels = things.length ? [$('esquerda'), $('direita')].map(el => el.getBoundingClientRect()) : [];
+      // o contador da cadeia e o aviso ocupam o meio, em cima
+      for (const id of things.length ? ['cadeia', 'aviso'] : []) if (!$(id).hidden) panels.push({ left: W / 2 - 170, right: W / 2 + 170, bottom: $(id).getBoundingClientRect().bottom });
+      let n = 0;
+      const cx = W / 2, cy = HH / 2;
+      for (const t of things) {
+        const dx = (t.x - camera.x) * scale, dy = (t.y - camera.y) * scale;
+        if (Math.abs(dx) < cx && Math.abs(dy) < cy) continue;
+        // anda do centro até a borda, na direção da coisa; em cima desvia da barra de XP
+        const k = Math.min((cx - MARGIN) / Math.abs(dx), (cy - MARGIN - 20) / Math.abs(dy));
+        let x = cx + dx * k, y = cy + dy * k;
+        // em cima há painel e contador: a seta desce para baixo deles
+        for (const box of panels) if (x > box.left - 24 && x < box.right + 24 && y < box.bottom + 30) y = box.bottom + 30;
+        point(n++, t.kind, x, y, Math.atan2(dy, dx));
+      }
+      for (let i = n; i < pool.length; i++) pool[i].hidden = true;
+
+      elites(sim, camera, scale, cx, cy);
+
+      goal.hidden = !target;
+      if (target) {
+        const r = target.r * scale;
+        goal.style.width = goal.style.height = `${(r * 2).toFixed(0)}px`;
+        goal.style.transform = `translate(${(cx + (target.x - camera.x) * scale - r).toFixed(1)}px, ${(cy + (target.y - camera.y) * scale - r).toFixed(1)}px)`;
+      }
+    },
+  };
+}

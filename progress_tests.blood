@@ -92,7 +92,7 @@ test "itens caem com chance pequena e nunca em chuva" {
     w[H_KIT_T] = 0.0
     w[H_MAGNET_T] = 0.0
     for _ in 0..3000 { drop_item(mut w, 500.0, 500.0) }
-    // três mil abates no mesmo instante: no máximo um de cada
+    // três mil abates no mesmo instante: no máximo um de cada (o tambor está desligado aqui)
     assert w[H_NPICK] == 2.0
 }
 
