@@ -189,6 +189,55 @@ export const EVENTS = {
     v.osc({ type: 'sawtooth', f: 180, to: 38, lp: 800, a: 0.005, d: 0.7, g: 0.45, am: { rate: 19, depth: 0.5 } });
     v.noise({ type: 'lowpass', f: 1600, to: 90, a: 0.003, d: 0.5, g: 0.5 });
   } },
+
+  // ---- marco 3: chefes, inimigos novos, evolução e vitória ----
+  boss: { label: 'Chefe chegou', group: 'alert', gap: 1, flat: true, make(v) {
+    v.osc({ type: 'sawtooth', f: 92, to: 58, lp: 600, a: 0.08, hold: 0.35, d: 0.8, g: 0.45, am: { rate: 23, depth: 0.7 } });
+    v.noise({ f: 520, to: 260, q: 1.6, a: 0.1, hold: 0.3, d: 0.7, g: 0.5, am: { rate: 23, depth: 0.5 } });
+    v.osc({ f: 62, to: 36, a: 0.004, d: 0.9, g: 0.6 });
+  } },
+  bossDeath: { label: 'Chefe derrotado', group: 'alert', gap: 1, flat: true, make(v) {
+    v.osc({ type: 'sawtooth', f: 150, to: 28, lp: 700, a: 0.005, hold: 0.1, d: 1.6, g: 0.5, am: { rate: 14, depth: 0.5 } });
+    for (const at of [0, 0.22, 0.5]) v.noise({ type: 'lowpass', f: 1900, to: 60, at, a: 0.003, d: 0.7, g: 0.5 });
+    v.osc({ f: 88, to: 30, at: 0.5, a: 0.004, d: 1.1, g: 0.55 });
+  } },
+  windup: { label: 'Chefe vai atacar', group: 'alert', gap: 0.4, flat: true, make(v) {
+    // três toques curtos e agudos: fora da região da cadeia e diferente de qualquer estouro
+    for (const at of [0, 0.16, 0.32]) v.osc({ type: 'square', f: 1480, lp: 3200, at, a: 0.002, hold: 0.04, d: 0.05, g: 0.17 });
+    v.osc({ type: 'sawtooth', f: 70, to: 130, lp: 500, a: 0.3, hold: 0.3, d: 0.2, g: 0.35 });
+  } },
+  slam: { label: 'Pancada de chefe', group: 'boom', gap: 0.15, make(v) {
+    v.osc({ f: 96, to: 27, a: 0.002, d: 0.6, g: 0.9 });
+    v.noise({ type: 'lowpass', f: 900, to: 60, a: 0.002, d: 0.45, g: 0.8 });
+    for (let i = 0; i < 4; i++) v.noise({ f: 1600 + v.rnd() * 1400, q: 3, at: 0.1 + i * 0.06, a: 0.001, d: 0.04, g: 0.2 });
+  } },
+  plate: { label: 'Placa do Colosso quebrou', group: 'alert', gap: 0.3, flat: true, make(v) {
+    v.noise({ type: 'highpass', f: 1700, to: 4200, a: 0.001, d: 0.35, g: 0.5 });
+    for (const [f, at] of [[1870, 0], [2610, 0.02], [1730, 0.09], [3100, 0.14]]) v.osc({ type: 'triangle', f, to: f * 0.97, at, a: 0.001, d: 0.5, g: 0.14 });
+    v.osc({ f: 120, to: 32, a: 0.002, d: 0.7, g: 0.7 });
+  } },
+  howl: { label: 'Uivador', group: 'small', gap: 0.9, level: 0.7, make(v) {
+    v.osc({ type: 'triangle', f: 700, to: 980, a: 0.18, hold: 0.1, d: 0.5, sweep: 0.3, g: 0.16, vib: { rate: 6, depth: 22 } });
+    v.noise({ f: 1000, q: 5, a: 0.15, d: 0.5, g: 0.2 });
+  } },
+  dig: { label: 'Escavador surgindo', group: 'small', gap: 0.25, make(v) {
+    v.noise({ type: 'lowpass', f: 340, to: 900, a: 0.25, d: 0.35, sweep: 0.5, g: 0.6, am: { rate: 29, depth: 0.8 } });
+    v.osc({ f: 58, a: 0.1, d: 0.5, g: 0.35, am: { rate: 29, depth: 0.6 } });
+  } },
+  evolve: { label: 'Arma evoluiu', group: 'alert', gap: 0.5, flat: true, make(v) {
+    v.noise({ f: 400, to: 5200, q: 2, a: 0.45, d: 0.15, sweep: 0.5, g: 0.5 });
+    for (const f of [698, 880, 1047, 1397, 1760]) v.osc({ type: 'sawtooth', f, lp: 3400, at: 0.5, a: 0.008, hold: 0.25, d: 1.1, g: 0.11 });
+    v.osc({ f: 87, at: 0.5, a: 0.004, d: 1, g: 0.55 });
+    v.noise({ type: 'highpass', f: 5200, to: 9000, at: 0.5, a: 0.01, d: 0.9, g: 0.12 });
+  } },
+  victory: { label: 'Vitória', group: 'alert', gap: 3, flat: true, make(v) {
+    // três acordes largos de metal, com o grave por baixo; o último fica
+    [[[175, 698, 880, 1047], 0, 0.35], [[196, 784, 988, 1175], 0.5, 0.35], [[131, 784, 1047, 1319, 1568], 1, 1.7]].forEach(([notes, at, d]) => {
+      for (const f of notes) v.osc({ type: 'sawtooth', f, lp: f < 220 ? 700 : 2800, at, a: 0.015, hold: 0.15, d, g: 0.12 });
+      v.osc({ f: notes[0] / 2, at, a: 0.004, d, g: 0.4 });
+    });
+    v.noise({ type: 'highpass', f: 4000, to: 9000, at: 1, a: 0.01, d: 1.4, g: 0.14 });
+  } },
 };
 
 // ---- cadeia ----

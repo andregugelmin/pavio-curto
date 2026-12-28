@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE_BONUS, BASE_RULES, ITEMS } from '../data.mjs';
+import { ACHIEVEMENTS, BASE_BONUS, BASE_RULES, ITEMS, UPGRADES } from '../data.mjs';
 import { applyResult, buildConfig, buyUpgrade, describe, hasCharacter, hasItem, newProgress, readResult, scrapFor } from '../rules.mjs';
 import { run, victory } from './helpers.mjs';
 
@@ -54,8 +54,9 @@ test('condição com personagem e nível máximo é respeitada', () => {
   const ids = change => applyResult(newProgress(), victory(change)).summary.achievements;
   assert.ok(ids({ character: 'piromaniaca' }).includes('vitoria-piromaniaca'));
   assert.ok(!ids({ character: 'piromaniaca' }).includes('vitoria-sapador'));
-  assert.ok(ids({ level: 30 }).includes('dieta'));
-  assert.ok(!ids({ level: 31 }).includes('dieta'));
+  const { levelMax } = ACHIEVEMENTS.find(a => a.id === 'dieta').when;
+  assert.ok(ids({ level: levelMax }).includes('dieta'));
+  assert.ok(!ids({ level: levelMax + 1 }).includes('dieta'));
 });
 
 test('condições viram texto', () => {
@@ -80,12 +81,13 @@ test('nenhuma regra altera o progresso recebido', () => {
 });
 
 test('comprar melhoria desconta, sobe o nível e para no máximo', () => {
-  let p = buyUpgrade(rich(100), 'hp');
-  assert.deepEqual([p.scrap, p.upgrades.hp], [40, 1]);
+  const { costs } = UPGRADES.hp;
+  let p = buyUpgrade(rich(costs[0] + 1), 'hp');
+  assert.deepEqual([p.scrap, p.upgrades.hp], [1, 1]);
   assert.equal(buyUpgrade(p, 'hp'), p);
   p = rich(1e6);
   for (let i = 0; i < 20; i++) p = buyUpgrade(p, 'hp');
-  assert.deepEqual([p.scrap, p.upgrades.hp], [1e6 - 60 - 160 - 360 - 700 - 1100, 5]);
+  assert.deepEqual([p.scrap, p.upgrades.hp], [1e6 - costs.reduce((a, b) => a + b), costs.length]);
 });
 
 test('primeira partida: arma do personagem, só o que vem liberado e regras normais', () => {

@@ -31,7 +31,7 @@ export function createNovice(rnd, { reaction = 0.9, error = 45 } = {}) {
     if ((wait -= dt) > 0) return act;
     // ansioso: tenta atirar enquanto a tela pede para esperar
     if (view.keys === null) act.fire = rnd() < 0.05;
-    act.prep = view.keys === 'right'; act.bait = view.keys === 'space'; act.fire ||= view.keys === 'left';
+    act.prep = view.keys === 'prep'; act.bait = view.keys === 'bait'; act.fire ||= view.keys === 'fire';
     return act;
   };
 }

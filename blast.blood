@@ -48,7 +48,8 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
     let push = std.f32.min(r2 * 0.19, 1100.0)
     let mix = if b.wild && b.elem == ELEM_BLAST { stat(w, ITEM_MIX, 0) } else { 0.0 }
     let shrapnel = if b.elem == ELEM_BLAST { stat(w, ITEM_SHRAPNEL, 0).to_u64() } else { 0 }
-    let c = cells_around(b.x, b.y, b.radius)
+    // chefe é largo: a explosão o pega pela beirada, então a busca alarga enquanto há um vivo
+    let c = cells_around(b.x, b.y, b.radius + w[H_REACH])
     for yy in c.y0..=c.y1 {
         for xx in c.x0..=c.x1 {
             let j = g[yy * GW + xx]
@@ -57,19 +58,30 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
                 let o = ju * ZS
                 let dx = z[o] - b.x
                 let dy = z[o + 1] - b.y
+                let kind = z[o + Z_KIND]
+                let heavy = is_heavy(kind)
                 let d2 = dx * dx + dy * dy
+                if heavy {
+                    let gap = std.f32.max(std.f32.sqrt(d2) - enemy_stat(kind.to_u64(), 3), 0.0)
+                    d2 = gap * gap
+                }
                 if d2 < r2 {
                     let d = std.f32.sqrt(d2) + 0.001
                     let f = 1.0 - d / b.radius
+                    let hit = b.damage * (0.25 + 0.75 * f)
+                    if kind == KIND_ARMORED { hit *= ARMOR }
+                    if is_held(z[o + Z_STATE]) { hit *= 1.0 + stat(w, ITEM_ICEBREAKER, 0) }
                     let alive = z[o + Z_HP] > 0.0
-                    z[o + Z_HP] -= b.damage * (0.25 + 0.75 * f)
+                    wound(w, mut z, o, hit)
                     if shrapnel > 0 && alive && z[o + Z_HP] <= 0.0 {
                         let fx = z[o]
                         let fy = z[o + 1]
                         for _ in 0..shrapnel { add_fragment(mut w, fx, fy, b.origin) }
                     }
-                    z[o + Z_KX] += dx / d * push * f
-                    z[o + Z_KY] += dy / d * push * f
+                    if !heavy {
+                        z[o + Z_KX] += dx / d * push * f
+                        z[o + Z_KY] += dy / d * push * f
+                    }
                     if z[o + Z_FUSE] == 0.0 {
                         z[o + Z_ORIGIN] = b.origin
                         light(mut w, mut z, o, b.elem, mix)
@@ -175,21 +187,23 @@ priv fn react(mut w: [f32], mut z: [f32], g: [i32], i: u64, scale: f32) {
     let origin = z[o + Z_ORIGIN]
     let elite = z[o + Z_ELITE] != ELITE_NONE
     if kind == STATE_SHORTING {
+        note_reaction(mut w, origin, 1.0)
         drop_drum(mut w, x, y)
         short_circuit(mut w, mut z, g, i)
         return
     }
     z[o + Z_STATE] = STATE_NONE
+    if kind == STATE_SHATTERING || kind == STATE_PLASMA { note_reaction(mut w, origin, 1.0) }
     if kind == STATE_SHATTERING {
         drop_drum(mut w, x, y)
-        if elite { z[o + Z_HP] -= elite_full_hp(w, z, o) * SHATTER_ELITE } else { z[o + Z_HP] = 0.0 }
+        shatter_body(w, mut z, o)
         let radius = SHATTER_RADIUS * scale * cfg(w, CFG_SHATTER)
-        let b = own_blast(x, y, radius, SHATTER_DAMAGE * state_power(w[H_TIME]), origin, EV_SHATTER)
+        let b = own_blast(x, y, radius, SHATTER_DAMAGE * state_power(w[H_TIME]) * fuel_scale(w), origin, EV_SHATTER)
         explode(mut w, mut z, g, Blast { elem: ELEM_SHARD, ..b })
         return
     }
     if kind == STATE_PLASMA {
-        let b = own_blast(x, y, PLASMA_RADIUS * scale, PLASMA_DAMAGE, origin, EV_PLASMA)
+        let b = own_blast(x, y, PLASMA_RADIUS * scale, PLASMA_DAMAGE * state_power(w[H_TIME]) * fuel_scale(w), origin, EV_PLASMA)
         explode(mut w, mut z, g, Blast { elem: ELEM_PLASMA, ..b })
         return
     }
@@ -202,7 +216,10 @@ priv fn react(mut w: [f32], mut z: [f32], g: [i32], i: u64, scale: f32) {
     }
     let bloated = z[o + Z_KIND] == KIND_BLOATED
     let wild = z[o + Z_MARK] != MARK_DRY
-    if wild && !bloated { drop_drum(mut w, x, y) }
+    if wild && !bloated {
+        note_reaction(mut w, origin, 1.0)
+        drop_drum(mut w, x, y)
+    }
     if bloated && !elite { z[o + Z_HP] = 0.0 }
     // estourou de vez: não sobra inflado para estourar de novo
     if bloated && z[o + Z_HP] <= 0.0 { z[o + Z_MARK] = MARK_BURST }
@@ -211,7 +228,7 @@ priv fn react(mut w: [f32], mut z: [f32], g: [i32], i: u64, scale: f32) {
         y
         // o Inflado é do inimigo: a Pólvora não o aumenta, e uma fila deles não vira cadeia de graça
         radius: if bloated { BLOATED_RADIUS } else { DEFLAG_RADIUS * scale }
-        damage: DEFLAG_DAMAGE
+        damage: DEFLAG_DAMAGE * deflag_power(w[H_TIME]) * (if bloated { 1.0 } else { fuel_scale(w) })
         hurt: if bloated { BLOATED_HURT } else { 0.0 }
         origin
         wild
@@ -231,23 +248,34 @@ pub fn chain_multiplier(kills: f32) -> f32 {
     1.0
 }
 
+/// Onde está a cadeia de uma origem, aberta agora se ainda não existe; `.None` se não há vaga.
+priv fn chain_of(mut w: [f32], origin: f32) -> Option<u64> {
+    let n = w[H_NCH].to_u64()
+    for i in 0..n {
+        if w[CH0 + i * CHS] == origin { return .Some(CH0 + i * CHS) }
+    }
+    if n >= MAX_CH { return .None }
+    let o = CH0 + n * CHS
+    w[H_NCH] = (n + 1).to_f32()
+    for k in 0..CHS { w[o + k] = 0.0 }
+    w[o] = origin
+    .Some(o)
+}
+
+/// Anota na cadeia que algo preparado reagiu: um zumbi com estado, ou um barril que o jogador plantou.
+/// É o que separa uma cadeia feita de preparo de uma pilha de tiros.
+priv fn note_reaction(mut w: [f32], origin: f32, n: f32) {
+    if chain_of(mut w, origin) is .Some(o) {
+        w[o + 6] += n
+        w[o + 2] = 0.0
+    }
+}
+
 /// Soma um abate à cadeia da origem dele e devolve o XP que ele solta. O multiplicador vale para a
 /// cadeia inteira: quem faz a cadeia passar de faixa solta também a correção dos anteriores.
 priv fn count_kill(mut w: [f32], origin: f32, x: f32, y: f32) -> f32 {
     w[H_KILLS] += 1.0
-    let n = w[H_NCH].to_u64()
-    let at: u64 = MAX_CH
-    for i in 0..n {
-        if w[CH0 + i * CHS] == origin { at = i }
-    }
-    if at == MAX_CH {
-        if n >= MAX_CH { return 1.0 }
-        at = n
-        w[H_NCH] = (n + 1).to_f32()
-        w[CH0 + at * CHS] = origin
-        w[CH0 + at * CHS + 1] = 0.0
-    }
-    let o = CH0 + at * CHS
+    let .Some(o) = chain_of(mut w, origin) else { return 1.0 }
     let before = w[o + 1]
     let after = before + 1.0
     w[o + 1] = after
@@ -255,6 +283,7 @@ priv fn count_kill(mut w: [f32], origin: f32, x: f32, y: f32) -> f32 {
     w[o + 3] = x
     w[o + 4] = y
     w[H_BEST] = std.f32.max(w[H_BEST], after)
+    break_plate(mut w, o, x, y)
     // a Ganância encurta as faixas
     let ease = 1.0 - stat(w, ITEM_GREED, 0)
     let mult = chain_multiplier(after / ease)
@@ -316,7 +345,11 @@ priv fn reap(mut w: [f32], mut z: [f32]) {
             w[H_NZ] = last.to_f32()
             burst(mut w, x, y, 9, 130.0, 0.7, 0.0, kx, ky)
             let xp = count_kill(mut w, origin, x, y)
-            if elite == ELITE_NONE {
+            if is_heavy(kind) {
+                drop_xp(mut w, x, y, xp + (if is_boss(kind) { BOSS_XP } else { NEST_XP }))
+                heavy_died(mut w, mut z, kind, x, y)
+            } else if elite == ELITE_NONE {
+                if kind == KIND_FAT { add_goo(mut w, x, y) }
                 drop_xp(mut w, x, y, xp)
                 drop_item(mut w, x, y)
             } else {

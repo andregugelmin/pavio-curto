@@ -74,7 +74,7 @@ export function stressScript(add) {
   many(600, 'pop'); many(40, 'explosion', () => ({ radius: 75 + rnd() * 125 })); many(20, 'mineBlast');
   many(300, 'xp', () => ({ size: 1 + Math.floor(rnd() * 3) })); many(60, 'enraged'); many(20, 'hurt'); many(10, 'barrelFuse');
   many(8, 'missile'); many(8, 'droneDrop'); many(4, 'throw'); many(4, 'oilPool');
-  many(1, 'bossWarning'); many(1, 'eliteWarning'); many(2, 'levelUp');
+  many(1, 'bossWarning'); many(1, 'eliteWarning'); many(3, 'slam'); many(1, 'plate'); many(6, 'howl'); many(4, 'dig'); many(2, 'levelUp');
   addWave(add, 0.6, 1000);
 }
 const STRESS_SECONDS = 5, stressState = { state: () => ({ horde: 10000 }) };

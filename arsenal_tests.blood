@@ -8,6 +8,8 @@ priv fn wield(mut w: [f32], id: u64, level: u64) {
         if item_category(k) == item_category(id) { set_item(mut w, k, 0) }
     }
     set_item(mut w, id, level)
+    if item_category(id) == 0 { w[H_FIRE_ITEM] = id.to_f32() }
+    if item_category(id) == 1 { w[H_PREP_ITEM] = id.to_f32() }
 }
 
 priv fn tough_at(mut w: [f32], mut z: [f32], dx: f32, dy: f32) -> u64 {
@@ -142,11 +144,11 @@ test "Granada criogenica congela o raio, pelo tempo do nivel" {
     let out = tough_at(mut w, mut z, 300.0, 125.0)
     let press = Input { prep: true, ..aim_at(w, 300.0, 0.0) }
     run(mut w, mut z, mut g, press, 1)
-    assert std.f32.abs(w[H_PREP_CD] - 2.3) < 0.001
+    assert std.f32.abs(w[H_PREP_CD] - stat(w, ITEM_CRYO, 1)) < 0.001
     run(mut w, mut z, mut g, idle(), 34)
     assert z[o + Z_STATE] == STATE_ICE
     assert z[out + Z_STATE] == STATE_NONE
-    run(mut w, mut z, mut g, idle(), 170)
+    run(mut w, mut z, mut g, idle(), 194)
     assert z[o + Z_STATE] == STATE_ICE
     run(mut w, mut z, mut g, idle(), 15)
     assert z[o + Z_STATE] == STATE_NONE
@@ -211,13 +213,20 @@ test "Ganancia encurta as faixas do multiplicador" {
     assert w[H_XP_DROPPED] == 7.5
 }
 
-test "detonador se troca por carta e mantem o nivel" {
+test "a arma da mao nao dispara sozinha, e a que veio por carta dispara" {
     let w = empty_world()
-    set_item(mut w, ITEM_MISSILE, 3)
+    let z = zombies()
+    let g = grid()
+    let o = tough_at(mut w, mut z, 200.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert z[o + Z_HP] == 5000.0
     give_item(mut w, ITEM_TESLA)
-    assert w[H_ITEMS + ITEM_MISSILE] == 0.0
-    assert w[H_ITEMS + ITEM_TESLA] == 3.0
-    assert slots_used(w, 0) == 1
+    assert w[H_ITEMS + ITEM_MISSILE] == 1.0
+    assert w[H_ITEMS + ITEM_TESLA] == 1.0
+    assert in_hand(w, ITEM_MISSILE) && !in_hand(w, ITEM_TESLA)
+    run(mut w, mut z, mut g, idle(), 2)
+    assert z[o + Z_HP] < 5000.0
+    assert z[o + Z_STATE] == STATE_SHOCK
 }
 
 test "o elite vem a cada 90 s, com aviso 3 s antes" {
@@ -413,4 +422,38 @@ test "o tambor cai de quem reagiu, e nunca de morto a tiro" {
     }
     // o intervalo mínimo segura em um só
     assert drums == 1
+}
+
+test "o jato empurra a horda para longe, e nao empurra chefe" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    wield(mut w, ITEM_FLAME, 1)
+    let o = tough_at(mut w, mut z, 80.0, 0.0)
+    let b = tough_at(mut w, mut z, 150.0, 30.0)
+    z[b + Z_KIND] = KIND_HIVE
+    z[b + Z_AUX] = 5000.0
+    let start = z[o]
+    let boss = z[b]
+    let input = Input { fire: true, ..aim_at(w, 200.0, 0.0) }
+    run(mut w, mut z, mut g, input, 30)
+    assert z[o] > start + 15.0
+    assert z[b] == boss
+}
+
+test "o fogo dos Coqueteis nao fere quem os arremessou; o do Napalm fere" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let full = w[H_HP]
+    land(mut w, mut z, g, ITEM_COCKTAIL, x, y, 1.0, 0.0)
+    assert w[H_NPUD] == 1.0
+    run(mut w, mut z, mut g, idle(), 30)
+    assert w[H_HP] == full
+    assert w[H_IN_FIRE] == 0.0
+    add_fire(mut w, x, y, 60.0, 5.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 30)
+    assert w[H_HP] < full
 }

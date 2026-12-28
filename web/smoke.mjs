@@ -6,13 +6,19 @@
 // 3. Tempo por quadro com hordas de 1.000 a 32.000 e com uma cadeia gigante; confere o buffer dobrando.
 // As partidas rodam em paralelo; as medidas de tempo da parte 3 rodam sozinhas, depois.
 // Opções: --sementes 1,2,3   --segundos 300   --so a,c   --so-robo   --personagem geada   --ameaca 10   --wasm arquivo
-//         --linha (acompanha a primeira semente a cada 30 s)
+//         --itens livres (só os itens de quem abre o jogo pela primeira vez; o normal é todos)   --sem bobina,coldblood   --oficina 5
+//         --medir-itens [ids] (quanto cada item muda a taxa de vitória; com 10 sementes, uns 10 minutos)
+//         --sozinhas (o que cada arma faz no nível 5, sem mais nada)
+//         --marco3 (critérios da partida inteira nas ameaças 1, 5 e 10, e o tempo por quadro no fim dela; uns 5 minutos)
+//         --por-ameaca (vitórias e estatísticas de 1 a 10, para acertar a progressão dos menus)
+//         --ameacas 1,2 (com as duas anteriores: só estas)   --regra contactDamage=1.4 (experimenta uma regra de ameaça)
+//         --cheia (só a partida de 15 minutos; com --construcoes, mostra o que cada robô levou)   --linha (acompanha a primeira semente a cada 30 s)
 import { readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { Sim, H, Z, ITEMS, ITEM_IDS, STATE, EVENT, EVENT_NAMES } from './sim.mjs';
-import { look, pickCard, strategies } from './robo.mjs';
-import { CHARACTERS } from './meta/data.mjs';
+import { Sim, H, Z, BOSSES, EVOLUTIONS, OVER, ITEMS, ITEM_IDS, STATE, EVENT, EVENT_NAMES, ARSENAL } from './sim.mjs';
+import { chance, look, pickCard, strategies } from './robo.mjs';
+import { ACHIEVEMENTS, CHARACTERS, ITEMS as ITEM_DATA, UPGRADES } from './meta/data.mjs';
 import { MAX_THREAT, buildConfig, newProgress, readResult } from './meta/rules.mjs';
 
 const arg = (name, def) => {
@@ -22,28 +28,62 @@ const arg = (name, def) => {
 const has = name => process.argv.includes('--' + name);
 const module = isMainThread ? await WebAssembly.compile(readFileSync(arg('wasm', new URL('./zumbis.wasm', import.meta.url)))) : workerData.module;
 
-// a partida de quem abre o jogo pela primeira vez, salvo --personagem e --ameaca
+// Até os 5 e 10 minutos, a partida de quem abre o jogo pela primeira vez; na de 15, com todos os itens
+// liberados, como quem está perto da primeira vitória. A oficina fica zerada, salvo --oficina.
 const progress = { ...newProgress(), threat: MAX_THREAT, achievements: ['eletricista', 'geada'] };
-const configFor = character => buildConfig(progress, arg('personagem', character ?? 'sapador'), Number(arg('ameaca', 1)));
+const workshop = Number(arg('oficina', 0));
+progress.upgrades = Object.fromEntries(Object.entries(UPGRADES).map(([id, u]) => [id, Math.min(workshop, u.costs.length)]));
+const veteran = { ...progress, achievements: ACHIEVEMENTS.map(a => a.id) };
+const without = arg('sem', '').split(',');
+function configFor(character, { full = arg('itens') === 'todos', threat = Number(arg('ameaca', 1)), drop = without, start, alone } = {}) {
+  const config = buildConfig(full ? veteran : progress, arg('personagem', character ?? 'sapador'), threat);
+  // uma arma só, já no nível 5, e nenhuma carta além da cura e das armas da mão, que o robô não usa
+  if (alone) { config.items[alone] = 5; config.pool = []; return config; }
+  // proposta para os menus: a horda também tem 20% mais vida na ameaça 5 e 50% na 8. Quando THREATS trouxer
+  // `hordeHp`, vale o que estiver lá
+  if (threat >= 5) config.rules.hordeHp ??= threat >= 8 ? 1.5 : 1.2;
+  // --regra contactDamage=1.4,bossHp=2: experimenta uma regra de ameaça sem mexer nos menus
+  for (const r of arg('regra', '').split(',').filter(Boolean)) config.rules[r.split('=')[0]] = Number(r.split('=')[1]);
+  if (start) {
+    // começa também com este item no nível 1; as armas da mão continuam as do personagem (ver play)
+    config.items[start] ??= 1;
+  }
+  // os itens do arsenal que os menus ainda não conhecem; quando conhecerem, isto não muda nada
+  for (const [id, it] of Object.entries(ARSENAL)) if ((full || it.free) && !(id in ITEM_DATA)) config.pool.push(id);
+  config.pool = config.pool.filter(id => !drop.includes(id));
+  return config;
+}
 
-async function play({ make, prefer, character, every = 6 }, seed, seconds, trace, watch) {
+/// Joga igual, sem usar as armas da mão nem a isca.
+const handsOff = think => (s, w) => ({ ...think(s, w), fire: false, prep: false, bait: false });
+
+async function play({ make, prefer, pick, character, every = 6 }, seed, seconds, trace, watch, options) {
   const lines = [];
-  const sim = await Sim.create(module, seed, configFor(character)), think = make();
+  const config = configFor(character, options), sim = await Sim.create(module, seed, config);
+  const hand = CHARACTERS[config.character].items.map(id => ITEM_IDS.indexOf(id));
+  sim.w[H.fireItem] = hand[0]; sim.w[H.prepItem] = hand[1];
+  const think = options?.alone ? handsOff(make()) : make(), roll = chance(seed);
   const marks = {};
   // cadeia que não saiu do Tambor: ele encharca a tela por até 21 s, com Sangue frio no máximo
   let drum = -99, plain = 0;
+  const bossAt = {}, evolved = [], plates = [];
   let act, lost = 0, low = 1, worst = 0, total = 0, frames = 0, peak = 0;
   for (let i = 0; i < seconds * 60 && !sim.w[H.over]; i++) {
     while (sim.choosing) {
       marks[sim.w[H.level]] = sim.w[H.time];
-      sim.choose(pickCard(sim, prefer));
+      sim.choose(pickCard(sim, { prefer, pick, first: ITEM_IDS.indexOf(options?.start) }, roll));
     }
     // o robô decide 10 vezes por segundo, perto do tempo de reação de uma pessoa; o descuidado, 2,5 vezes
     if (i % every === 0) act = think(look(sim), sim.w);
     const hp = sim.w[H.hp], t0 = performance.now();
     sim.step(act);
     const ms = performance.now() - t0;
-    watch?.(sim);
+    watch?.(sim, ms);
+    if (sim.eventCount(EVENT.bossDeath) || sim.eventCount(EVENT.evolve)) sim.eachEvent((type, x, y, value) => {
+      if (type === EVENT.bossDeath) bossAt[BOSSES[value].id] ??= { at: sim.w[H.time], best: sim.w[H.best] };
+      if (type === EVENT.evolve) evolved.push(EVOLUTIONS[value].name);
+    });
+    if (sim.eventCount(EVENT.plate)) plates.push(sim.w[H.time]);
     if (sim.eventCount(EVENT.drum)) drum = sim.w[H.time];
     if (sim.w[H.time] - drum > 22) plain = Math.max(plain, sim.w[H.chain]);
     worst = Math.max(worst, ms); total += ms; frames++;
@@ -57,8 +97,9 @@ async function play({ make, prefer, character, every = 6 }, seed, seconds, trace
     }
   }
   const w = sim.w;
-  return { sim, lines, marks, xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], plain, level: w[H.level], low, lost, peak,
-    dead: !!w[H.over], time: w[H.time], worst, mean: total / frames };
+  const build = ITEM_IDS.flatMap((id, k) => sim.level(k) ? [[id, sim.level(k)]] : []);
+  return { sim, lines, marks, build, bossAt, evolved, plates, won: !!w[H.won], hpMax: w[H.hpMax], xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], plain, level: w[H.level], low, lost, peak,
+    dead: w[H.over] === OVER.dead, time: w[H.time], worst, mean: total / frames };
 }
 
 /// Reparte as partidas entre trabalhadores e devolve os resultados na ordem pedida.
@@ -66,7 +107,7 @@ function playAll(jobs) {
   const results = new Array(jobs.length);
   let next = 0, left = jobs.length;
   return new Promise((resolve, reject) => {
-    for (let k = 0; k < Math.min(jobs.length, 8, Math.max(1, availableParallelism() - 2)); k++) {
+    for (let k = 0; k < Math.min(jobs.length, 16, Math.max(1, availableParallelism() - 2)); k++) {
       const worker = new Worker(new URL(import.meta.url), { workerData: { module }, argv: process.argv.slice(2) });
       const give = () => next < jobs.length ? worker.postMessage({ id: next, ...jobs[next++] }) : worker.terminate();
       worker.on('message', ({ id, r }) => { results[id] = r; if (--left === 0) resolve(results); give(); });
@@ -74,15 +115,6 @@ function playAll(jobs) {
       give();
     }
   });
-}
-
-if (!isMainThread) {
-  parentPort.on('message', async ({ id, key, seed, seconds, trace }) => {
-    const { sim, ...r } = await play(strategies[key], seed, seconds, trace);
-    parentPort.postMessage({ id, r });
-  });
-} else {
-  await main();
 }
 
 /// Uma partida com `size` zumbis já fechando em volta de um jogador que não morre, sem nascer mais ninguém.
@@ -95,11 +127,163 @@ async function crowd(size) {
   return sim;
 }
 
+const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+
+/// Partidas inteiras: vitórias por estratégia, com as estatísticas que os menus usam para acertar a progressão.
+async function fullMatches(keys, seeds, options) {
+  const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options, trace: has('linha') && seed === seeds[0] })));
+  const played = await playAll(jobs);
+  return Object.fromEntries(keys.map((key, k) => [key, played.slice(k * seeds.length, (k + 1) * seeds.length)]));
+}
+
+const range = (rs, f, show = v => v.toFixed(0)) => {
+  const v = rs.map(f).sort((a, b) => a - b);
+  return `${show(v.reduce((a, b) => a + b, 0) / v.length)} (${show(v[0])} a ${show(v.at(-1))})`;
+};
+
+function report(key, rs) {
+  const beat = id => rs.filter(r => r.bossAt[id]).length;
+  const forms = {};
+  rs.forEach(r => r.evolved.forEach(n => { forms[n] = (forms[n] ?? 0) + 1; }));
+  console.log(strategies[key].name);
+  rs.forEach(r => r.lines.forEach(l => console.log(l)));
+  console.log(`  venceu ${rs.filter(r => r.won).length}/${rs.length}; chefes vencidos: ${BOSSES.map(b => `${b.name} ${beat(b.id)}`).join(', ')}`);
+  console.log(`  tempo ${range(rs, r => r.time, clock)}, abates ${range(rs, r => r.kills)}, maior cadeia ${range(rs, r => r.best)}, nível ${range(rs, r => r.level)}`);
+  console.log(`  mortes: ${rs.filter(r => !r.won).map(r => clock(r.time)).sort().join(' ') || 'nenhuma'}`);
+  console.log(`  chefes caem aos: ${BOSSES.map(b => { const t = rs.map(r => r.bossAt[b.id]?.at).filter(Boolean); return `${b.name} ${t.length ? clock(t.reduce((x, y) => x + y) / t.length) : '—'}`; }).join(', ')}; evoluções: ${Object.entries(forms).map(e => e.join(' ')).join(', ') || 'nenhuma'}`);
+  if (has('construcoes')) rs.forEach(r => console.log(`    ${r.won ? 'venceu' : 'morreu'} ${clock(r.time)}, cadeia ${r.best} (sem Tambor ${r.plain}): ${r.build.map(b => b.join(' ')).join(', ')}`));
+  console.log(`  pico de ${range(rs, r => r.peak)} vivos, ${range(rs, r => r.mean, v => v.toFixed(2))} ms por quadro, pior quadro ${Math.max(...rs.map(r => r.worst)).toFixed(1)} ms`);
+}
+
+const winRate = rs => 100 * rs.filter(r => r.won).length / rs.length;
+/// Os robôs de cada personagem: com um plano de cartas, montando com o que vem e pegando cartas ao acaso.
+const PARTIES = { óleo: ['c', 'cm', 'cr'], fogo: ['f', 'fm', 'fr'], gelo: ['g', 'gm', 'gr'], choque: ['h', 'hm', 'hr'] };
+const party = all => Object.values(PARTIES).map(keys => keys.flatMap(k => all[k]));
+const FAMILIES = ['c', 'f', 'g', 'h'];
+// armas que preparam sozinhas: quem leva uma delas prepara, mesmo sem usar o botão direito
+const PREPARING = ['can', 'cryo', 'trail', 'sprinkler', 'tarball', 'lance', 'aura', 'pulse', 'coil', 'storm', 'fence', 'tesla', 'cocktail', 'embers', 'firewall', 'flame', 'charge', 'barrel'];
+/// Quanto duas construções têm em comum, de 0 a 1: itens nas duas sobre itens em qualquer uma, sem o par da mão.
+const alike = (p, q) => {
+  const a = new Set(p.build.map(b => b[0])), b = new Set(q.build.map(x => x[0]));
+  const both = [...a].filter(x => b.has(x)).length;
+  return both / (a.size + b.size - both);
+};
+
+/// Os critérios do marco 3. Sai com erro se algum falhar.
+async function fullCriteria(seeds) {
+  let failed = false;
+  const check = (ok, text) => { console.log(`  ${ok ? 'ok   ' : 'FALHA'} ${text}`); if (!ok) failed = true; };
+  const every = [];
+  const at = async (threat, keys) => {
+    const all = await fullMatches(keys, seeds, { full: true, threat });
+    console.log(`\nAmeaça ${threat}, ${seeds.length} sementes, todos os itens liberados, oficina ${workshop}`);
+    for (const key of keys) { report(key, all[key]); every.push(...all[key]); }
+    return all;
+  };
+  const keys = Object.values(PARTIES).flat(), shoot = ['b', 'd', 'e', 'i', 'j', 'k'];
+  const threats = arg('ameacas', '1,5,10').split(',').map(Number), got = {};
+  for (const t of threats) got[t] = await at(t, t === 1 ? [...keys, ...shoot] : keys);
+  const rates = all => party(all).map(winRate), list = v => v.map(r => `${r.toFixed(0)}%`).join(', ');
+  const size = seeds.length * 3, one = got[1], five = got[5], ten = got[10];
+  console.log(`\nCritérios da partida inteira (óleo, fogo, gelo, choque; ${size} partidas cada)`);
+  if (one) {
+    check(rates(one).every(r => r >= 25 && r <= 75), `ameaça 1: cada personagem vence de 25% a 75% (${list(rates(one))})`);
+    const wins = shoot.flatMap(k => one[k]).filter(r => r.won);
+    const bare = shoot.flatMap(k => one[k].map(r => [k, r])).filter(([k, r]) => {
+      const pair = CHARACTERS[strategies[k].character ?? 'sapador'].items;
+      return r.won && !r.build.some(([id]) => PREPARING.includes(id) && !pair.includes(id));
+    });
+    check(bare.length === 0, `quem não prepara nem leva arma que prepare não vence (0 de ${shoot.length * seeds.length} partidas; com uma arma dessas entre as automáticas, ${wins.length} venceram)`);
+    const luck = Object.values(PARTIES).map(k => one[k[2]]);
+    const pairs = luck.flatMap(rs => rs.flatMap((p, i) => rs.slice(i + 1).map(q => alike(p, q))));
+    const same = pairs.reduce((x, y) => x + y) / pairs.length, times = luck.flat().map(r => r.time).sort((x, y) => x - y);
+    check(same < 0.5, `cartas ao acaso: duas construções do mesmo personagem têm em média ${(same * 100).toFixed(0)}% dos itens em comum; os tempos vão de ${clock(times[0])} a ${clock(times.at(-1))}`);
+  }
+  const beaten = every.flatMap(r => Object.values(r.bossAt)), least = Math.min(...beaten.map(b => b.best));
+  check(least >= 60, `nenhum chefe cai sem uma cadeia de 60 antes (${beaten.length} chefes vencidos, a menor cadeia foi ${least})`);
+  if (five) check(rates(five).every(r => r >= 5 && r <= 40), `ameaça 5: de 5% a 40% (${list(rates(five))})`);
+  if (ten) check(rates(ten).every(r => r < 15) && rates(ten).some(r => r > 0), `ameaça 10: abaixo de 15%, e não zero para todas (${list(rates(ten))})`);
+  if (!one) { if (failed) process.exitCode = 1; return; }
+
+  // sozinha, sem outras partidas disputando o processador
+  console.log('\nTempo por quadro no fim da partida, uma partida de cada vez');
+  for (const key of FAMILIES) {
+    const seed = seeds[one[key].findIndex(r => r.won)];
+    if (seed === undefined) continue;
+    const last = [];
+    let peak = 0;
+    await play(strategies[key], seed, 1080, false, (s, ms) => { peak = Math.max(peak, s.w[H.nz]); if (s.w[H.time] > 840) last.push(ms); }, { full: true, threat: 1 });
+    last.sort((a, b) => a - b);
+    console.log(`  ${strategies[key].name}, semente ${seed}: pico de ${peak} vivos; dos 14:00 até o fim, média ${(last.reduce((a, b) => a + b, 0) / last.length).toFixed(2)} ms, 99% dos quadros até ${last[Math.floor(last.length * 0.99)].toFixed(2)} ms, pior ${last.at(-1).toFixed(2)} ms`);
+  }
+  if (failed) process.exitCode = 1;
+}
+
+/// As quatro famílias juntas em cada ameaça: média e, entre parênteses, os 80% do meio.
+async function threatTable(seeds) {
+  const mid = (rs, f, show = v => v.toFixed(0)) => {
+    const v = rs.map(f).sort((a, b) => a - b), q = p => v[Math.floor((v.length - 1) * p)];
+    return `${show(v.reduce((a, b) => a + b, 0) / v.length)} (${show(q(0.1))} a ${show(q(0.9))})`;
+  };
+  console.log(`Partida inteira por ameaça: 4 personagens, ${3 * seeds.length} partidas cada, todos os itens, oficina ${workshop}. Média (10% a 90% das partidas)\n`);
+  console.log('| Ameaça | Vitórias: óleo, fogo, gelo, choque | Tempo | Abates | Maior cadeia | Nível | Chefes vencidos, média |\n|---|---|---|---|---|---|---|');
+  for (const threat of arg('ameacas', '1,2,3,4,5,6,7,8,9,10').split(',').map(Number)) {
+    const all = await fullMatches(Object.values(PARTIES).flat(), seeds, { full: true, threat }), rs = Object.values(all).flat();
+    const row = (name, rs) => `| ${name} | ${mid(rs, r => r.time, clock)} | ${mid(rs, r => r.kills)} | ${mid(rs, r => r.best)} | ${mid(rs, r => r.level)} | ${(rs.reduce((t, r) => t + Object.keys(r.bossAt).length, 0) / rs.length).toFixed(1)} |`;
+    console.log(row(`${threat} | ${party(all).map(rs => `${winRate(rs).toFixed(0)}%`).join(', ')}`, rs));
+    const won = rs.filter(r => r.won), lost = rs.filter(r => !r.won);
+    if (won.length) console.log(row(`${threat} | só as ${won.length} vitórias`, won));
+    if (lost.length) console.log(row(`${threat} | só as ${lost.length} derrotas`, lost));
+  }
+}
+
+/// Quanto cada item muda a taxa de vitória: quem monta com o que vem começa também com ele e o sobe sempre que aparece.
+/// Sem esse começo sorteado de fora, os itens de quem sobrevive mais pareceriam melhores só por ele ter mais cartas.
+async function measureItems(seeds) {
+  const value = arg('medir-itens'), keys = arg('so', 'cm,fm,gm,hm').split(',');
+  const names = value && !value.startsWith('--') ? value.split(',') : ITEM_IDS;
+  const threat = Number(arg('ameaca', 1));
+  const jobs = [undefined, ...names].flatMap(start => keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options: { full: true, threat, start } }))));
+  const played = await playAll(jobs), size = keys.length * seeds.length;
+  const rows = [undefined, ...names].map((id, i) => ({ id, rs: played.slice(i * size, (i + 1) * size) }));
+  const stats = rs => ({ win: winRate(rs), time: rs.reduce((t, r) => t + Math.min(r.time, 900), 0) / rs.length });
+  const base = stats(rows[0].rs);
+  console.log(`Vitórias de quem começa também com o item, ameaça ${threat}, ${size} partidas cada; sem nada a mais: ${base.win.toFixed(0)}%, ${clock(base.time)} de vida`);
+  console.log('| Item | Vitórias | Diferença | Tempo vivo, até 15:00 | ' + keys.join(' | ') + ' |\n|---' .repeat(1) + '|---'.repeat(3 + keys.length) + '|');
+  for (const { id, rs } of rows.slice(1).sort((x, y) => winRate(y.rs) - winRate(x.rs))) {
+    const v = stats(rs);
+    console.log(`| ${ITEMS[ITEM_IDS.indexOf(id)].name} | ${v.win.toFixed(0)}% | ${(v.win - base.win).toFixed(0)} | ${clock(v.time)} | ${keys.map((_, k) => winRate(rs.slice(k * seeds.length, (k + 1) * seeds.length)).toFixed(0) + '%').join(' | ')} |`);
+  }
+}
+
+/// O que cada arma faz sem nada em volta: nível 5, automática, com o robô só desviando.
+async function measureAlone(seeds) {
+  const names = ITEM_IDS.filter((_, k) => ITEMS[k].slot !== 'passiva');
+  const jobs = names.flatMap(alone => seeds.map(seed => ({ key: CHARACTERS.sapador.items.includes(alone) ? 'g' : 'c', seed, seconds: 900, options: { alone, full: true } })));
+  const played = await playAll(jobs);
+  console.log(`Uma arma só, nível 5 desde o começo, sem mira, isca nem cartas, ${seeds.length} sementes`);
+  console.log('| Arma | Tempo vivo | Abates por segundo | Maior cadeia | Chegou aos 15:00 |\n|---|---|---|---|---|');
+  const rows = names.map((id, i) => ({ id, rs: played.slice(i * seeds.length, (i + 1) * seeds.length) }));
+  const time = rs => rs.reduce((t, r) => t + r.time, 0) / rs.length;
+  for (const { id, rs } of rows.sort((x, y) => time(y.rs) - time(x.rs)))
+    console.log(`| ${ITEMS[ITEM_IDS.indexOf(id)].name} | ${range(rs, r => r.time, clock)} | ${(rs.reduce((t, r) => t + r.kills, 0) / rs.reduce((t, r) => t + r.time, 0)).toFixed(1)} | ${range(rs, r => r.best)} | ${rs.filter(r => !r.dead).length}/${rs.length} |`);
+}
+
 async function main() {
   const seeds = arg('sementes', '42,7,1234,99,2026,1,2,3,4,5,6,8,9,10,11,12,13,14,15,16').split(',').map(Number);
   const seconds = Number(arg('segundos', 300));
   const only = arg('so', 'a,b,c,d,e,f,g,h,i,j,k').split(',');
-  const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
+  if (has('por-ameaca')) return threatTable(seeds);
+  if (has('marco3')) return fullCriteria(seeds);
+  if (has('sozinhas')) return measureAlone(seeds);
+  if (has('medir-itens')) return measureItems(seeds);
+  if (has('cheia')) {
+    const keys = arg('so', 'c,f,g,h').split(',');
+    const all = await fullMatches(keys, seeds, { full: arg('itens') !== 'livres' });
+    console.log(`Partida inteira, ameaça ${arg('ameaca', 1)}, ${seeds.length} sementes`);
+    for (const key of keys) report(key, all[key]);
+    return;
+  }
   console.log(`Robô de equilíbrio: até ${clock(seconds)} por partida, sementes ${seeds.join(', ')}`);
   // quando se chega a um nível, na média das partidas que chegaram
   const reach = (rs, n) => {
@@ -155,13 +339,16 @@ async function main() {
       check(part >= 0.6 && part <= 1.6, `${strategies[key].name} rende de 60% a 160% do XP do óleo (${(part * 100).toFixed(0)}%)`);
     }
     for (const [shoot, prepare] of [['b', 'c'], ['i', 'f'], ['j', 'g'], ['k', 'h']])
-      check(xp(shoot) < xp(prepare) && time(shoot) < time(prepare),
+      // as partidas param aos 5:00, então o tempo pode empatar
+      check(xp(shoot) < 0.7 * xp(prepare) && time(shoot) <= time(prepare),
         `${strategies[shoot].name} é pior que preparar: ${clock(time(shoot))} contra ${clock(time(prepare))}, ${(100 * xp(shoot) / xp(prepare)).toFixed(0)}% do XP`);
     const big = (keys, f) => keys.flatMap(key => all[key]).filter(r => f(r) >= 400).length;
     // o descuidado fica fora: ele pega a carta do meio, e às vezes ela é o Rastro de óleo, que prepara sozinho
     const prepare = ['c', 'f', 'g', 'h'], shoot = Object.keys(all).filter(key => !['a', 'e', ...prepare].includes(key));
     check(big(prepare, r => r.plain) > 0, `cadeia de 400 ou mais acontece para quem prepara, sem Tambor (${big(prepare, r => r.plain)} de ${prepare.length * seeds.length} partidas)`);
-    check(big(shoot, r => r.best) === 0, `e nunca para quem só atira (a maior foi ${Math.max(...shoot.flatMap(key => all[key].map(r => r.best)))}, em ${shoot.length * seeds.length} partidas)`);
+    // desde o arsenal de 30 armas, quem só atira também leva neutras que explodem, e às vezes uma que prepara
+    const often = (keys, f) => big(keys, f) / (keys.length * seeds.length);
+    check(often(shoot, r => r.plain) < often(prepare, r => r.plain) / 4, `e é pelo menos 4 vezes mais rara para quem só atira (${big(shoot, r => r.plain)} de ${shoot.length * seeds.length})`);
     // em 10 minutos: o critério é do óleo; as outras famílias são só informação
     const ten = await playAll(prepare.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 600 }))));
     for (const [k, key] of prepare.entries()) {
@@ -249,7 +436,7 @@ async function main() {
         if (d < near) { near = d; first = o; }
       }
       if (typeof spark === 'number') { z[first + Z.state] = spark; z[first + Z.fuse] = 0.05; }
-      if (spark === 'cryo') { w[H.items + ITEM_IDS.indexOf('can')] = 0; w[H.items + ITEM_IDS.indexOf('cryo')] = 5; w[H.prepCd] = 0; }
+      if (spark === 'cryo') { w[H.items + ITEM_IDS.indexOf('can')] = 0; w[H.items + ITEM_IDS.indexOf('cryo')] = 5; w[H.prepItem] = ITEM_IDS.indexOf('cryo'); w[H.prepCd] = 0; }
       const kills = w[H.kills];
       let total = 0, worst = 0;
       for (let n = 0; n < 300; n++) {
@@ -264,4 +451,13 @@ async function main() {
     }
   }
   if (failed) process.exitCode = 1;
+}
+
+if (!isMainThread) {
+  parentPort.on('message', async ({ id, key, seed, seconds, trace, options }) => {
+    const { sim, ...r } = await play(strategies[key], seed, seconds, trace, null, options);
+    parentPort.postMessage({ id, r });
+  });
+} else {
+  await main();
 }

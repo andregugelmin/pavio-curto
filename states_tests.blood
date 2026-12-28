@@ -19,7 +19,7 @@ priv fn tally(mut w: [f32], mut z: [f32], mut g: [i32], steps: u64, mut seen: [f
 
 priv fn counts() -> Vec<f32> { Vec.filled(N_EVENTS, 0.0) }
 
-test "fogo tira 20 por segundo durante 4 s" {
+test "fogo tira 55 por segundo durante 4 s" {
     let w = empty_world()
     let z = zombies()
     let g = grid()
@@ -30,7 +30,7 @@ test "fogo tira 20 por segundo durante 4 s" {
     assert z[o + Z_STATE] == STATE_NONE
     let lost = 5000.0 - z[o + Z_HP]
     // a força dos estados cresce um pouco com o tempo de partida
-    assert lost > 79.0 && lost < 90.0
+    assert lost > 219.0 && lost < 245.0
 }
 
 test "fogo passa por contato e acaba sozinho, mesmo numa horda densa" {
@@ -248,7 +248,7 @@ test "gelo com explosao: o congelado quebra, e a onda so corre por congelados" {
     for i in 0..6u64 { tough(mut w, mut z, FX + i.to_f32() * 20.0, STATE_ICE) }
     tough(mut w, mut z, FX + 120.0, STATE_NONE)
     tough(mut w, mut z, FX + 125.0, STATE_OIL)
-    tough(mut w, mut z, FX + 240.0, STATE_ICE)
+    tough(mut w, mut z, FX + 260.0, STATE_ICE)
     boom(mut w, mut z, mut g, FX, FY, 10.0, 1.0)
     let seen = counts()
     tally(mut w, mut z, mut g, 90, mut seen)

@@ -1,0 +1,336 @@
+namespace zumbis
+
+// Os três chefes: quando chegam, o que fazem além de andar, como morrem, e a vitória.
+// O andar deles fica em `step_zombies`, junto com o da horda.
+
+pub fn is_heavy(kind: f32) -> bool { kind >= KIND_NEST }
+
+pub fn is_boss(kind: f32) -> bool { kind >= KIND_BUTCHER }
+
+/// Tira vida de um zumbi. O Colosso com placas não sente nada.
+priv fn wound(w: [f32], mut z: [f32], o: u64, amount: f32) {
+    if z[o + Z_KIND] == KIND_COLOSSUS && w[H_PLATES] > 0.0 { return }
+    z[o + Z_HP] -= amount
+}
+
+/// Vida com que elite, ninho ou chefe nasceu.
+priv fn heavy_full_hp(w: [f32], z: [f32], o: u64) -> f32 {
+    if is_boss(z[o + Z_KIND]) { return z[o + Z_AUX] }
+    let full = elite_full_hp(w, z, o)
+    if z[o + Z_ELITE] == ELITE_NONE { full / ELITE_HP } else { full }
+}
+
+/// O que um estilhaço faz com o próprio zumbi: mata o comum e tira um pedaço dos grandes.
+priv fn shatter_body(w: [f32], mut z: [f32], o: u64) {
+    if is_heavy(z[o + Z_KIND]) {
+        let part = heavy_full_hp(w, z, o) * SHATTER_BOSS
+        wound(w, mut z, o, part)
+    } else if z[o + Z_ELITE] != ELITE_NONE {
+        z[o + Z_HP] -= elite_full_hp(w, z, o) * SHATTER_ELITE
+    } else {
+        z[o + Z_HP] = 0.0
+    }
+}
+
+priv fn boss_kind(which: u64) -> f32 {
+    if which == BOSS_BUTCHER { return KIND_BUTCHER }
+    if which == BOSS_HIVE { return KIND_HIVE }
+    KIND_COLOSSUS
+}
+
+/// Põe um chefe no mapa. `scale` multiplica a vida da tabela.
+pub fn add_boss(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32, scale: f32) {
+    let o = w[H_NZ].to_u64() * ZS
+    if o + ZS > z.len() { return }
+    add_zombie(mut w, mut z, x, y, kind)
+    let full = enemy_stat(kind.to_u64(), 0) * cfg(w, CFG_BOSS_HP) * scale
+    z[o + Z_HP] = full
+    z[o + Z_AUX] = full
+    w[H_SPAWNED] += 1.0
+    if kind == KIND_BUTCHER {
+        w[H_CHARGE] = CHARGE_WALK
+        w[H_CHARGE_T] = CHARGE_EVERY * 0.6
+    } else if kind == KIND_HIVE {
+        w[H_HIVE_T] = 3.0
+    } else if kind == KIND_COLOSSUS {
+        w[H_PLATES] = PLATES
+        w[H_REINFORCE_T] = REINFORCE_EVERY
+        w[H_STOMP_T] = STOMP_EVERY
+        w[H_STOMP_ON] = 0.0
+        add_ring(mut w, mut z, x, y, COLOSSUS_HORDE, 130.0)
+    }
+}
+
+/// Andarilhos espalhados em volta de um ponto.
+priv fn add_ring(mut w: [f32], mut z: [f32], x: f32, y: f32, n: u64, radius: f32) {
+    for _ in 0..n {
+        let a = rnd(mut w) * std.f32.TAU
+        let d = radius * (0.5 + rnd(mut w) * 0.9)
+        let ex = std.f32.clamp(x + std.f32.cos(a) * d, 0.0, WORLD_W)
+        let ey = std.f32.clamp(y + std.f32.sin(a) * d, 0.0, WORLD_H)
+        add_zombie(mut w, mut z, ex, ey, KIND_WALKER)
+        w[H_SPAWNED] += 1.0
+    }
+}
+
+/// Um chefe a cada BOSS_EVERY segundos, avisado antes. Depois do Colosso, no modo sem fim, eles se repetem.
+priv fn step_boss_calls(mut w: [f32], mut z: [f32]) {
+    if w[H_SPAWN_ON] == 0.0 || w[H_OVER] != 0.0 { return }
+    let n = w[H_BOSS_N]
+    let left = (n + 1.0) * BOSS_EVERY - w[H_TIME]
+    let which = n.to_u64() % N_BOSSES
+    if w[H_BOSS_WARNED] == 0.0 && left <= BOSS_NOTICE {
+        w[H_BOSS_WARNED] = 1.0
+        let px = w[H_PX]
+        let py = w[H_PY]
+        emit(mut w, EV_BOSS_WARNING, px, py, which.to_f32(), left)
+    }
+    if left > 0.0 { return }
+    w[H_BOSS_N] = n + 1.0
+    w[H_BOSS_WARNED] = 0.0
+    let kind = boss_kind(which)
+    // o mesmo chefe ainda está vivo: o novo não vem
+    if boss_alive(z, w[H_NZ].to_u64(), kind) { return }
+    let at = ring_point(mut w)
+    let scale = 1.0 + std.f32.max(n - 2.0, 0.0) * ENDLESS_BOSS
+    add_boss(mut w, mut z, at.x, at.y, kind, scale)
+    emit(mut w, EV_BOSS, at.x, at.y, which.to_f32(), 0.0)
+}
+
+priv fn boss_alive(z: [f32], nz: u64, kind: f32) -> bool {
+    for i in 0..nz {
+        if z[i * ZS + Z_KIND] == kind { return true }
+    }
+    false
+}
+
+/// Publica o chefe na lista que a página usa para a barra de vida, a seta e o desenho dos avisos.
+priv fn list_boss(mut w: [f32], z: [f32], o: u64) {
+    let kind = z[o + Z_KIND]
+    let .Some(q) = alloc_slot(mut w, H_NBOSS, BOSS0, BOSSS, MAX_BOSS) else { return }
+    w[q] = z[o]
+    w[q + 1] = z[o + 1]
+    w[q + 2] = std.f32.max(z[o + Z_HP], 0.0)
+    w[q + 3] = z[o + Z_AUX]
+    w[q + 4] = kind
+    let phase: f32 = 0.0
+    let left: f32 = 0.0
+    let angle: f32 = 0.0
+    let plates: f32 = 0.0
+    if kind == KIND_BUTCHER {
+        phase = w[H_CHARGE]
+        left = w[H_CHARGE_T]
+        angle = w[H_CHARGE_A]
+    } else if kind == KIND_COLOSSUS {
+        phase = w[H_STOMP_ON]
+        left = w[H_STOMP_T]
+        plates = w[H_PLATES]
+    }
+    w[q + 5] = phase
+    w[q + 6] = left
+    w[q + 7] = angle
+    w[q + 8] = plates
+}
+
+/// O que cada chefe vivo faz neste passo. Roda com a grade das posições atuais.
+priv fn step_bosses(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    if w[H_NBOSS] == 0.0 { return }
+    for i in 0..w[H_NBOSS].to_u64() {
+        let q = BOSS0 + i * BOSSS
+        let x = w[q]
+        let y = w[q + 1]
+        let kind = w[q + 4]
+        if w[q + 2] > 0.0 {
+            if kind == KIND_BUTCHER { step_butcher(mut w, mut z, g, x, y, dt) }
+            if kind == KIND_HIVE { step_hive(mut w, mut z, x, y, dt) }
+            if kind == KIND_COLOSSUS { step_colossus(mut w, mut z, x, y, dt) }
+        }
+    }
+}
+
+/// Anda, mira, corre em linha reta e descansa. A corrida mata os zumbis do caminho, numa cadeia do jogador.
+priv fn step_butcher(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, dt: f32) {
+    let px = w[H_PX]
+    let py = w[H_PY]
+    w[H_CHARGE_T] -= dt
+    if w[H_CHARGE] == CHARGE_RUN {
+        trample(w, mut z, g, x, y)
+        let dx = px - x
+        let dy = py - y
+        let reach = enemy_stat(KIND_BUTCHER.to_u64(), 3) + 12.0
+        if w[H_CHARGE_HIT] == 0.0 && dx * dx + dy * dy < reach * reach {
+            w[H_CHARGE_HIT] = 1.0
+            let hurt = CHARGE_HURT * cfg(w, CFG_CONTACT)
+            damage_player(mut w, hurt)
+        }
+    }
+    if w[H_CHARGE_T] > 0.0 { return }
+    if w[H_CHARGE] == CHARGE_WALK {
+        let angle = std.f32.atan2(py - y, px - x)
+        w[H_CHARGE] = CHARGE_AIM
+        w[H_CHARGE_T] = CHARGE_NOTICE
+        w[H_CHARGE_A] = angle
+        emit(mut w, EV_CHARGE_WARNING, x, y, angle, CHARGE_NOTICE)
+    } else if w[H_CHARGE] == CHARGE_AIM {
+        w[H_CHARGE] = CHARGE_RUN
+        w[H_CHARGE_T] = CHARGE_TIME
+        w[H_CHARGE_HIT] = 0.0
+        let origin = new_origin(mut w)
+        w[H_CHARGE_ORIGIN] = origin
+        let angle = w[H_CHARGE_A]
+        emit(mut w, EV_CHARGE, x, y, angle, CHARGE_SPEED * CHARGE_TIME)
+    } else if w[H_CHARGE] == CHARGE_RUN {
+        w[H_CHARGE] = CHARGE_REST
+        w[H_CHARGE_T] = CHARGE_REST_TIME
+    } else {
+        w[H_CHARGE] = CHARGE_WALK
+        w[H_CHARGE_T] = CHARGE_EVERY
+    }
+}
+
+priv fn trample(w: [f32], mut z: [f32], g: [i32], x: f32, y: f32) {
+    let reach = enemy_stat(KIND_BUTCHER.to_u64(), 3) + 10.0
+    let c = cells_around(x, y, reach)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - x
+                let dy = z[o + 1] - y
+                if dx * dx + dy * dy < reach * reach && !is_heavy(z[o + Z_KIND]) && z[o + Z_ELITE] == ELITE_NONE && z[o + Z_HP] > 0.0 {
+                    z[o + Z_HP] = 0.0
+                    if z[o + Z_FUSE] == 0.0 { z[o + Z_ORIGIN] = w[H_CHARGE_ORIGIN] }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+priv fn step_hive(mut w: [f32], mut z: [f32], x: f32, y: f32, dt: f32) {
+    w[H_HIVE_T] -= dt
+    if w[H_HIVE_T] > 0.0 { return }
+    w[H_HIVE_T] = HIVE_NEST_EVERY
+    if w[H_NESTS] < HIVE_NESTS { add_nest(mut w, mut z, x, y) }
+}
+
+pub fn add_nest(mut w: [f32], mut z: [f32], x: f32, y: f32) {
+    add_zombie(mut w, mut z, x, y, KIND_NEST)
+    w[H_SPAWNED] += 1.0
+    w[H_NESTS] += 1.0
+    emit(mut w, EV_NEST, x, y, 0.0, 0.0)
+}
+
+/// O Colosso chama reforços sem parar, que são a munição contra as placas, e pisa quem chega perto.
+priv fn step_colossus(mut w: [f32], mut z: [f32], x: f32, y: f32, dt: f32) {
+    w[H_REINFORCE_T] -= dt
+    if w[H_REINFORCE_T] <= 0.0 {
+        w[H_REINFORCE_T] = REINFORCE_EVERY
+        add_ring(mut w, mut z, x, y, REINFORCE, 130.0)
+    }
+    w[H_STOMP_T] -= dt
+    if w[H_STOMP_ON] == 0.0 && w[H_STOMP_T] <= STOMP_NOTICE {
+        w[H_STOMP_ON] = 1.0
+        emit(mut w, EV_STOMP_WARNING, x, y, STOMP_RADIUS, STOMP_NOTICE)
+    }
+    if w[H_STOMP_T] > 0.0 { return }
+    w[H_STOMP_T] = STOMP_EVERY
+    w[H_STOMP_ON] = 0.0
+    emit(mut w, EV_STOMP, x, y, STOMP_RADIUS, 0.0)
+    w[H_SHAKE] = std.f32.min(w[H_SHAKE] + 10.0, 22.0)
+    let dx = w[H_PX] - x
+    let dy = w[H_PY] - y
+    if dx * dx + dy * dy < STOMP_RADIUS * STOMP_RADIUS {
+        let hurt = STOMP_HURT * cfg(w, CFG_CONTACT)
+        damage_player(mut w, hurt)
+    }
+}
+
+/// Uma cadeia longa que mata perto do Colosso quebra uma placa, uma só por cadeia, desde que tenha reações:
+/// só tiro, por maior que seja a pilha, não quebra. `o` é a cadeia em `w`.
+priv fn break_plate(mut w: [f32], o: u64, x: f32, y: f32) {
+    if w[H_PLATES] <= 0.0 || w[o + 5] != 0.0 || w[o + 1] < cfg(w, CFG_COLOSSUS) || w[o + 6] < cfg(w, CFG_COLOSSUS) * PLATE_REACTIONS { return }
+    for i in 0..w[H_NBOSS].to_u64() {
+        let q = BOSS0 + i * BOSSS
+        if w[q + 4] == KIND_COLOSSUS {
+            let dx = w[q] - x
+            let dy = w[q + 1] - y
+            if dx * dx + dy * dy < PLATE_REACH * PLATE_REACH {
+                w[o + 5] = 1.0
+                w[H_PLATES] -= 1.0
+                let left = w[H_PLATES]
+                let bx = w[q]
+                let by = w[q + 1]
+                emit(mut w, EV_PLATE, bx, by, left, 0.0)
+                burst(mut w, bx, by, 60, 420.0, 0.9, 3.0, 0.0, 0.0)
+            }
+        }
+    }
+}
+
+/// Um chefe ou ninho saiu do mundo.
+priv fn heavy_died(mut w: [f32], mut z: [f32], kind: f32, x: f32, y: f32) {
+    if kind == KIND_NEST {
+        emit(mut w, EV_NEST_DEATH, x, y, 0.0, 0.0)
+        return
+    }
+    burst(mut w, x, y, 120, 420.0, 1.2, 0.0, 0.0, 0.0)
+    if kind == KIND_HIVE {
+        for i in 0..HIVE_PARTS {
+            let a = std.f32.TAU * i.to_f32() / HIVE_PARTS.to_f32()
+            let ex = std.f32.clamp(x + std.f32.cos(a) * 60.0, 0.0, WORLD_W)
+            let ey = std.f32.clamp(y + std.f32.sin(a) * 60.0, 0.0, WORLD_H)
+            // a parte herda o crescimento da vida que o modo sem fim deu à inteira
+            let scale = 1.0 + std.f32.max(w[H_BOSS_N] - 3.0, 0.0) * ENDLESS_BOSS
+            add_boss(mut w, mut z, ex, ey, KIND_HIVELING, scale)
+        }
+        w[H_HIVELINGS] = HIVE_PARTS.to_f32()
+        emit(mut w, EV_SPLIT, x, y, HIVE_PARTS.to_f32(), 0.0)
+        return
+    }
+    if kind == KIND_HIVELING {
+        w[H_HIVELINGS] -= 1.0
+        if w[H_HIVELINGS] > 0.0 { return }
+    }
+    let which = if kind == KIND_BUTCHER { BOSS_BUTCHER } else if kind == KIND_HIVELING { BOSS_HIVE } else { BOSS_COLOSSUS }
+    w[H_BOSS_DEAD + which] = 1.0
+    add_pickup(mut w, x, y, PICK_CHEST)
+    emit(mut w, EV_BOSS_DEATH, x, y, which.to_f32(), 0.0)
+    if which == BOSS_COLOSSUS && w[H_WON] == 0.0 && w[H_OVER] == 0.0 {
+        w[H_WON] = 1.0
+        w[H_OVER] = OVER_WON
+        emit(mut w, EV_VICTORY, x, y, 0.0, 0.0)
+    }
+}
+
+pub const OVER_DEAD: f32 = 1.0
+pub const OVER_WON: f32 = 2.0
+// quem está a menos disto do jogador some quando o modo sem fim começa
+const ENDLESS_CLEAR: f32 = 420.0
+
+/// Depois da vitória, continua a mesma partida até morrer. Abre espaço em volta do jogador.
+pub fn endless(mut w: [f32], mut z: [f32]) {
+    if w[H_OVER] != OVER_WON { return }
+    w[H_OVER] = 0.0
+    w[H_ENDLESS] = 1.0
+    let hp = w[H_HP_MAX]
+    w[H_HP] = hp
+    let i: u64 = 0
+    while i < w[H_NZ].to_u64() {
+        let o = i * ZS
+        let dx = z[o] - w[H_PX]
+        let dy = z[o + 1] - w[H_PY]
+        if dx * dx + dy * dy < ENDLESS_CLEAR * ENDLESS_CLEAR && !is_heavy(z[o + Z_KIND]) {
+            let last = w[H_NZ].to_u64() - 1
+            for k in 0..ZS {
+                let v = z[last * ZS + k]
+                z[o + k] = v
+            }
+            w[H_NZ] = last.to_f32()
+        } else {
+            i += 1
+        }
+    }
+}

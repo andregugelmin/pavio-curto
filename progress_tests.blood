@@ -37,6 +37,16 @@ test "o Ima passivo aumenta o alcance de coleta" {
     assert std.f32.abs(pickup_radius(w) - PICKUP_RADIUS * 2.0) < 0.01
 }
 
+test "o Ima passivo aumenta o XP de cada fragmento" {
+    let w = empty_world()
+    set_item(mut w, ITEM_MAGNET, 5)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    drop_xp(mut w, px, py, 4.0)
+    step_orbs(mut w, 1.0 / 60.0)
+    assert w[H_XP] == 5.0
+}
+
 test "fragmentos se fundem quando ha muitos, sem passar do teto e sem perder XP" (seed: u64) {
     let w = empty_world()
     w[H_SEED] = (seed % 1000000).to_f32()
@@ -144,7 +154,7 @@ test "as cartas sao diferentes, cabem nos espacos e a escolha faz o que a carta 
     let z = zombies()
     let g = grid()
     w[H_SEED] = (seed % 1000000).to_f32()
-    for turn in 0..50u64 {
+    for turn in 0..70u64 {
         level_up(mut w, mut z, mut g)
         assert w[H_CHOOSING] == 1.0
         for i in 0..3u64 {
@@ -157,10 +167,10 @@ test "as cartas sao diferentes, cabem nos espacos e a escolha faz o que a carta 
         let level = w[H_CARDS + pick * 3 + 1]
         choose(mut w, pick)
         if id < N_ITEMS { assert w[H_ITEMS + id] == level }
-        for c in 0..N_CATEGORIES { assert slots_used(w, c) <= category_slots(c) }
+        assert slots_used(w, false) <= MAX_WEAPONS && slots_used(w, true) <= MAX_PASSIVES
         for k in 0..N_ITEMS { assert w[H_ITEMS + k] <= MAX_LEVEL.to_f32() }
-        assert slots_used(w, 0) == 1
-        assert slots_used(w, 1) == 1
+        // ninguém perde a arma com que começou
+        assert w[H_ITEMS + ITEM_MISSILE] >= 1.0 && w[H_ITEMS + ITEM_CAN] >= 1.0
     }
 }
 
@@ -168,7 +178,6 @@ test "quem nao tem nada que aplique estado recebe uma carta que aplica" (seed: u
     let w = empty_world()
     w[H_SEED] = (seed % 1000000).to_f32()
     set_item(mut w, ITEM_CAN, 0)
-    // no nível 5 a troca de preparador sai do sorteio comum, mas a garantia continua valendo
     set_item(mut w, ITEM_BARREL, 1 + seed % 5)
     assert !has_state_item(w)
     for _ in 0..20 {
@@ -183,21 +192,29 @@ test "quem nao tem nada que aplique estado recebe uma carta que aplica" (seed: u
     assert has_state_item(w)
 }
 
-test "trocar de preparador mantem o nivel e libera o espaco" {
+test "cabem seis armas e seis passivas, e o setimo item nao vem" {
     let w = empty_world()
-    set_item(mut w, ITEM_CAN, 3)
-    give_item(mut w, ITEM_BARREL)
-    assert w[H_ITEMS + ITEM_CAN] == 0.0
-    assert w[H_ITEMS + ITEM_BARREL] == 3.0
-    assert current_preparer(w) == ITEM_BARREL
+    let arms: [u64; 5] = [ITEM_SAW, ITEM_BARREL, ITEM_TESLA, ITEM_LANCE, ITEM_AURA]
+    for i in 0..5u64 { give_item(mut w, arms[i]) }
+    assert slots_used(w, false) == 6
+    assert w[H_ITEMS + ITEM_AURA] == 0.0
+    // cheio de armas, ainda há lugar para passivas e para melhorar o que tem
+    assert (card_for(w, ITEM_LUCK) ?? -1.0) == CARD_NEW
+    assert (card_for(w, ITEM_SAW) ?? -1.0) == CARD_UPGRADE
+    let extras: [u64; 7] = [ITEM_POWDER, ITEM_FUSE, ITEM_MIX, ITEM_MAGNET, ITEM_BOOTS, ITEM_VEST, ITEM_LUCK]
+    for i in 0..7u64 { give_item(mut w, extras[i]) }
+    assert slots_used(w, true) == 6
+    assert w[H_ITEMS + ITEM_LUCK] == 0.0
+    assert current_preparer(w) == ITEM_CAN
 }
 
 test "com tudo no maximo as cartas curam" {
     let w = empty_world()
     let z = zombies()
     let g = grid()
-    let full: [u64; 9] = [ITEM_MISSILE, ITEM_CAN, ITEM_MINES, ITEM_DRONE, ITEM_TRAIL, ITEM_POWDER, ITEM_FUSE, ITEM_MIX, ITEM_BOOTS]
-    for i in 0..9u64 { set_item(mut w, full[i], MAX_LEVEL) }
+    let full: [u64; 12] = [ITEM_MISSILE, ITEM_CAN, ITEM_MINES, ITEM_DRONE, ITEM_TRAIL, ITEM_SAW,
+        ITEM_POWDER, ITEM_FUSE, ITEM_MIX, ITEM_BOOTS, ITEM_VEST, ITEM_LUCK]
+    for i in 0..12u64 { set_item(mut w, full[i], MAX_LEVEL) }
     w[H_HP] = 50.0
     level_up(mut w, mut z, mut g)
     for i in 0..3u64 { assert w[H_CARDS + i * 3 + 2] == CARD_HEAL }

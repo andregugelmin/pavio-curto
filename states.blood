@@ -12,6 +12,9 @@ pub fn is_oily(state: f32) -> bool { state == STATE_OIL || state == STATE_TAR }
 /// Parado e sem ferir ninguém.
 pub fn is_still(state: f32) -> bool { state == STATE_ICE || state == STATE_STUN }
 
+/// Quem o Quebra-gelo pega: parado ou travado por gelo, piche ou choque.
+pub fn is_held(state: f32) -> bool { is_still(state) || state == STATE_TAR || state == STATE_SHOCK }
+
 /// Acende o pavio. `reaction` é STATE_NONE para a deflagração ou um dos STATE_*ING.
 priv fn ignite_fuse(mut w: [f32], mut z: [f32], o: u64, reaction: f32) {
     z[o + Z_STATE] = reaction
@@ -147,7 +150,7 @@ pub fn apply_state(mut w: [f32], mut z: [f32], o: u64, state: f32, time: f32, or
 priv fn superconduct(mut w: [f32], mut z: [f32], o: u64) {
     let x = z[o]
     let y = z[o + 1]
-    z[o + Z_HP] -= SHOCK_DPS * SHOCK_TIME * SUPER_FACTOR * state_power(w[H_TIME])
+    wound(w, mut z, o, SHOCK_DPS * SHOCK_TIME * SUPER_FACTOR * state_power(w[H_TIME]) * fuel_scale(w))
     emit(mut w, EV_SUPER, x, y, 0.0, 0.0)
     ignite_fuse(mut w, mut z, o, STATE_SHATTERING)
 }
@@ -190,7 +193,7 @@ pub fn shock(mut w: [f32], mut z: [f32], g: [i32], i: u64, jumps: u64, damage: f
         let o = at * ZS
         let x = z[o]
         let y = z[o + 1]
-        z[o + Z_HP] -= damage
+        wound(w, mut z, o, damage)
         if z[o + Z_FUSE] == 0.0 { z[o + Z_ORIGIN] = origin }
         apply_state(mut w, mut z, o, STATE_SHOCK, time, origin)
         if left == 0 { return }
@@ -215,7 +218,7 @@ priv fn short_circuit(mut w: [f32], mut z: [f32], g: [i32], i: u64) {
     let x = z[o]
     let y = z[o + 1]
     let origin = z[o + Z_ORIGIN]
-    z[o + Z_HP] -= SHORT_DAMAGE * state_power(w[H_TIME])
+    wound(w, mut z, o, SHORT_DAMAGE * state_power(w[H_TIME]) * fuel_scale(w))
     set_state(mut z, o, STATE_STUN, lasting(w, STUN_TIME))
     emit(mut w, EV_SHORT, x, y, 0.0, 0.0)
     burst(mut w, x, y, 4, 160.0, 0.3, 3.0, 0.0, 0.0)

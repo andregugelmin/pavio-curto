@@ -1,6 +1,6 @@
 # Menus e progressão: notas para a integração
 
-Tudo está em `web/meta/`. Demonstração: `http://localhost:5173/meta/demo.html`. Testes: `node --test "web/meta/tests/*.test.mjs"` (com `RITMO=1` na frente, mostra a carreira simulada partida a partida).
+Tudo está em `web/meta/`. Demonstração: `http://localhost:5173/meta/demo.html`. Testes: `node --test "web/meta/tests/*.test.mjs"` (com `RITMO=1` na frente, mostra em que partida cada conquista sai, sobre carreiras gravadas; ver `marco3-pagina-notas.md`).
 
 | Arquivo | O que tem |
 |---|---|
@@ -36,7 +36,7 @@ menus.finish(result);
 
 - **`finish` paga a cada chamada.** Chame uma vez por partida. Se o resultado não cumprir o contrato, ele lança `TypeError` e não grava nada.
 - **`finish` substitui a tela `#fim`** de `index.html`. Enquanto `menus.visible` for true, a página deve ignorar o teclado do jogo (R, Esc, WASD), porque os dois escutam em `window`.
-- **Sair pela pausa** também passa por `finish`, com `won: false`: o que foi feito conta. Com o modo sem fim, chame só quando ele acabar, com `won: true` e o tempo total.
+- **Sair pela pausa** também passa por `finish`, com `won: false`: o que foi feito conta. Com o modo sem fim, chame só quando ele acabar, com `won: true`, o tempo total e `wonLevel` (o nível na hora da vitória, que é o que vale para "Dieta de sucata").
 - **Encerrar pela pausa** manda também `quit: true`, que troca o título para "Partida encerrada".
 - **Opções no meio da partida:** `menus.open('options', { back })`; `back` roda ao voltar, e "apagar progresso" some.
 - **`prefs`** tem ainda `muted` e `calm` (reduzir piscadas), booleanos.

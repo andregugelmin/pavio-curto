@@ -111,4 +111,4 @@ Os testes também foram conferidos ao contrário: com o tom fixo, sem limitador,
 - **Ninguém ouviu.** Os números garantem que há som, sem estouro e com o tom subindo. Não dizem se é agradável, se o míssil cansa depois de 15 minutos nem se o equilíbrio está bom. Alguém precisa ouvir; ajustes ficam em `sounds.mjs`.
 - Ligado ao jogo; falta alguém ouvir uma partida.
 - Testado só no navegador embutido do app (Chromium). Falta Firefox e Safari.
-- Sons próprios para baú, tambor, evolução, vitória, Uivador, Blindado e chefes. Música não foi pedida.
+- Os sons de baú, tambor, evolução, vitória, Uivador, Escavador e chefes chegaram nos marcos 2 e 3. Música não foi pedida.

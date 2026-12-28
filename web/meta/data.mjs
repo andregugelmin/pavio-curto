@@ -64,11 +64,11 @@ export const CHARACTERS = {
 
 /// Melhorias da oficina. Cada nível soma `step` ao bônus; `costs` tem o preço de cada nível.
 export const UPGRADES = {
-  hp: { name: 'Blindagem', bonus: 'hpMax', step: 0.03, about: 'de vida máxima', costs: [60, 160, 360, 700, 1100] },
-  blast: { name: 'Carga extra', bonus: 'blastRadius', step: 0.03, about: 'de raio das explosões', costs: [60, 160, 360, 700, 1100] },
-  cooldown: { name: 'Gatilho leve', bonus: 'cooldown', step: -0.03, about: 'de recarga', costs: [60, 160, 360, 700, 1100] },
-  pickup: { name: 'Gancho', bonus: 'pickupRadius', step: 0.03, about: 'de alcance de coleta', costs: [40, 110, 240, 450, 700] },
-  reroll: { name: 'Baralho marcado', bonus: 'rerolls', step: 1, about: 'rerrolagem por partida', costs: [400, 1200] },
+  hp: { name: 'Blindagem', bonus: 'hpMax', step: 0.03, about: 'de vida máxima', costs: [50, 110, 220, 360, 560] },
+  blast: { name: 'Carga extra', bonus: 'blastRadius', step: 0.03, about: 'de raio das explosões', costs: [50, 110, 220, 360, 560] },
+  cooldown: { name: 'Gatilho leve', bonus: 'cooldown', step: -0.03, about: 'de recarga', costs: [50, 110, 220, 360, 560] },
+  pickup: { name: 'Gancho', bonus: 'pickupRadius', step: 0.03, about: 'de alcance de coleta', costs: [30, 70, 130, 220, 350] },
+  reroll: { name: 'Baralho marcado', bonus: 'rerolls', step: 1, about: 'rerrolagem por partida', costs: [250, 550] },
 };
 
 /// Regras de uma partida na ameaça 1. É a lista completa do que `config.rules` pode trazer.
@@ -98,6 +98,9 @@ export const THREATS = [
   { name: 'Barril de pólvora', rule: 'Cada placa do Colosso exige uma cadeia de 120, não de 60', set: { colossusChain: 120 } },
 ];
 
+/// Dicas de primeira vez que o jogo guarda como vistas; os textos estão em ../tips.mjs.
+export const TIP_IDS = ['chest', 'butcher', 'hive', 'colossus', 'elite', 'fire', 'ice', 'shock'];
+
 export const BOSSES = { acougueiro: 'o Açougueiro', colmeia: 'a Colmeia', colosso: 'o Colosso' };
 
 /// Conquistas. Toda condição de `when` olha uma única partida e todas precisam valer:
@@ -107,7 +110,7 @@ export const BOSSES = { acougueiro: 'o Açougueiro', colmeia: 'a Colmeia', colos
 export const ACHIEVEMENTS = [
   // liberam conteúdo, mais ou menos na ordem em que saem
   { id: 'bobina', name: 'Ainda de pé', when: { time: 120 }, unlocks: { item: 'coil' } },
-  { id: 'coqueteis', name: 'Pegou fogo', when: { bestChain: 60 }, unlocks: { item: 'cocktail' } },
+  { id: 'coqueteis', name: 'Pegou fogo', when: { bestChain: 100 }, unlocks: { item: 'cocktail' } },
   { id: 'capacitor', name: 'Aprendiz', when: { level: 15 }, unlocks: { item: 'capacitor' } },
   { id: 'criogenica', name: 'Carne de segunda', when: { boss: 'acougueiro' }, unlocks: { item: 'cryo' } },
   { id: 'estilhacos', name: 'Reação em cadeia', when: { bestChain: 150 }, unlocks: { item: 'shrapnel' } },
@@ -135,7 +138,7 @@ export const ACHIEVEMENTS = [
   { id: 'ameaca-3', name: 'Tomando gosto', when: { won: true, threat: 3 }, scrap: 100 },
   { id: 'ameaca-6', name: 'Meio do pavio', when: { won: true, threat: 6 }, scrap: 200 },
   { id: 'ameaca-10', name: 'Fim do pavio', when: { won: true, threat: 10 }, scrap: 500 },
-  { id: 'dieta', name: 'Dieta de sucata', when: { won: true, levelMax: 30 }, scrap: 200 },
+  { id: 'dieta', name: 'Dieta de sucata', when: { won: true, levelMax: 32 }, scrap: 200 },
   { id: 'hora-extra', name: 'Hora extra', when: { time: 1200 }, scrap: 150 },
 ];
 

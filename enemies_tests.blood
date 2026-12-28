@@ -1,0 +1,220 @@
+namespace zumbis
+
+// Inimigos do marco 3: Gordo, Uivador, Blindado, Faxineiro, Escavador e Ninho.
+
+test "os inimigos novos entram nos tempos da tabela e o Faxineiro obedece a ameaca" {
+    let w = empty_world()
+    let times: [f32; 5] = [240.0, 360.0, 420.0, 480.0, 540.0]
+    for k in 0..5u64 {
+        let before: u64 = 0
+        let after: u64 = 0
+        for i in 0..1000 {
+            let r = i.to_f32() / 1000.0
+            if pick_kind(w, times[k] - 1.0, r).to_u64() == 4 + k { before += 1 }
+            if pick_kind(w, times[k] + 1.0, r).to_u64() == 4 + k { after += 1 }
+        }
+        assert before == 0
+        assert after > 10
+    }
+    w[CFG0 + CFG_CLEANER] = 300.0
+    let early: u64 = 0
+    for i in 0..1000 {
+        if pick_kind(w, 301.0, i.to_f32() / 1000.0) == KIND_CLEANER { early += 1 }
+    }
+    assert early > 10
+}
+
+test "elite sorteia so inimigos comuns que ja entraram" {
+    let w = empty_world()
+    for i in 0..100 {
+        let r = i.to_f32() / 100.0
+        assert pick_elite_kind(w, 60.0, r) <= KIND_RUNNER
+        assert pick_elite_kind(w, 2000.0, r) <= KIND_DIGGER
+    }
+    assert pick_elite_kind(w, 2000.0, 0.999) == KIND_DIGGER
+}
+
+test "Gordo morto deixa gosma, e a gosma atrasa so o jogador" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    let o = put(mut w, mut z, px + 20.0, py, KIND_FAT)
+    assert z[o + Z_HP] > 3.0 * enemy_stat(0, 0)
+    z[o + Z_HP] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_GOO] == 1.0
+    assert w[H_NPUD] == 1.0
+    assert w[PUD0 + 4] == PUDDLE_GOO
+    let near = put(mut w, mut z, px + 40.0, py, KIND_WALKER)
+    run(mut w, mut z, mut g, Input { ax: 1.0, ..idle() }, 1)
+    assert w[H_IN_GOO] == 1.0
+    assert std.f32.abs(w[H_PVX] - PLAYER_SPEED * GOO_SLOW) < 1.0
+    assert z[near + Z_STATE] == STATE_NONE
+    // seca sozinha
+    run(mut w, mut z, mut g, idle(), (GOO_TIME * 60.0).to_u64() + 2)
+    assert w[H_NPUD] == 0.0
+}
+
+test "a gosma tem teto, para nao tomar o lugar das pocas" {
+    let w = empty_world()
+    for _ in 0..200 { add_goo(mut w, 100.0, 100.0) }
+    assert w[H_NPUD].to_u64() == MAX_GOO
+}
+
+test "Uivador acelera quem esta em volta, e o efeito passa" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let howler = put(mut w, mut z, FX, FY, KIND_HOWLER)
+    z[howler + Z_CD] = 0.0
+    let near = put(mut w, mut z, FX + 100.0, FY, KIND_WALKER)
+    let far = put(mut w, mut z, FX + 400.0, FY, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_HOWL] == 1.0
+    assert z[near + Z_HASTE] > 0.0
+    assert z[far + Z_HASTE] == 0.0
+    z[near + Z_SPEED] = 60.0
+    z[far + Z_SPEED] = 60.0
+    let nx = z[near]
+    let ny = z[near + 1]
+    let fx = z[far]
+    let fy = z[far + 1]
+    run(mut w, mut z, mut g, idle(), 30)
+    let a = std.f32.sqrt((z[near] - nx) * (z[near] - nx) + (z[near + 1] - ny) * (z[near + 1] - ny))
+    let b = std.f32.sqrt((z[far] - fx) * (z[far] - fx) + (z[far + 1] - fy) * (z[far + 1] - fy))
+    assert std.f32.abs(a / b - HOWL_SPEED) < 0.05
+    z[howler + Z_HP] = 0.0
+    run(mut w, mut z, mut g, idle(), 140)
+    assert w[H_NZ] == 2.0
+    assert z[Z_HASTE] == 0.0
+    assert z[ZS + Z_HASTE] == 0.0
+}
+
+test "Blindado sente um quinto da explosao, mas queima e estilhaca como os outros" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let a = put(mut w, mut z, FX, FY, KIND_WALKER)
+    let b = put(mut w, mut z, FX, FY, KIND_ARMORED)
+    z[a + Z_HP] = 1000.0
+    z[b + Z_HP] = 1000.0
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 100.0)
+    let plain = 1000.0 - z[a + Z_HP]
+    let armored = 1000.0 - z[b + Z_HP]
+    assert plain > 90.0
+    assert std.f32.abs(armored / plain - ARMOR) < 0.01
+    let hp = z[b + Z_HP]
+    apply_state(mut w, mut z, b, STATE_FIRE, 4.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[b + Z_HP] < hp - 5.0
+    z[b + Z_STATE] = STATE_ICE
+    z[b + Z_STATE_T] = 3.0
+    let bx = z[b]
+    let by = z[b + 1]
+    boom(mut w, mut z, mut g, bx, by, 30.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 20)
+    // só o andarilho pode ter sobrado
+    for i in 0..w[H_NZ].to_u64() { assert z[i * ZS + Z_KIND] == KIND_WALKER }
+}
+
+test "Faxineiro tira o estado de quem esta perto e nao apaga pavio aceso" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let cleaner = put(mut w, mut z, FX, FY, KIND_CLEANER)
+    z[cleaner + Z_CD] = 0.0
+    let near = put(mut w, mut z, FX + 60.0, FY, KIND_WALKER)
+    let lit = put(mut w, mut z, FX - 60.0, FY, KIND_WALKER)
+    let far = put(mut w, mut z, FX + 300.0, FY, KIND_WALKER)
+    oil(mut z, near)
+    oil(mut z, far)
+    z[lit + Z_STATE] = STATE_SHATTERING
+    z[lit + Z_FUSE] = 5.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert z[near + Z_STATE] == STATE_NONE
+    assert z[lit + Z_STATE] == STATE_SHATTERING
+    assert z[far + Z_STATE] == STATE_OIL
+    assert w[EVC0 + EV_CLEAN] == 1.0
+}
+
+test "Faxineiro congelado nao limpa" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let cleaner = put(mut w, mut z, FX, FY, KIND_CLEANER)
+    z[cleaner + Z_CD] = 0.0
+    z[cleaner + Z_STATE] = STATE_ICE
+    z[cleaner + Z_STATE_T] = 1.0
+    let near = put(mut w, mut z, FX + 60.0, FY, KIND_WALKER)
+    oil(mut z, near)
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[near + Z_STATE] == STATE_OIL
+}
+
+test "Escavador anda sob o chao sem ferir nem ser ferido, avisa e surge perto" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_zombie(mut w, mut z, px + 500.0, py, KIND_DIGGER)
+    let hp = z[Z_HP]
+    assert z[Z_AUX] == DIG_UNDER
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[0] < px + 420.0
+    let under = z[0]
+    boom(mut w, mut z, mut g, under, py, 100.0, 1.0e6)
+    assert z[Z_HP] == hp
+    let warned = false
+    for _ in 0..180 {
+        run(mut w, mut z, mut g, idle(), 1)
+        if w[EVC0 + EV_DIG_WARNING] > 0.0 { warned = true }
+        if w[EVC0 + EV_EMERGE] > 0.0 { break }
+    }
+    assert warned
+    assert z[Z_AUX] == DIG_OUT
+    assert w[H_HP] == w[H_HP_MAX]
+    assert std.f32.abs(z[0] - w[H_PX]) <= DIG_REACH
+    let out = z[0]
+    boom(mut w, mut z, mut g, out, py, 100.0, 1.0e6)
+    assert z[Z_HP] < 0.0
+}
+
+test "Ninho fica parado e gera andarilhos ate ser destruido" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    add_nest(mut w, mut z, FX, FY)
+    run(mut w, mut z, mut g, idle(), 300)
+    assert z[0] == FX && z[1] == FY
+    assert w[H_NZ] >= 6.0 && w[H_NZ] <= 8.0
+    assert w[H_NESTS] == 1.0
+    for i in 1..w[H_NZ].to_u64() { assert z[i * ZS + Z_KIND] == KIND_WALKER }
+    z[Z_HP] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_NEST_DEATH] == 1.0
+    let left = w[H_NZ]
+    run(mut w, mut z, mut g, idle(), 200)
+    assert w[H_NZ] == left
+    assert w[H_NESTS] == 0.0
+}
+
+test "ninhos comecam aos 10:00, com teto" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    w[H_SPAWN_ON] = 1.0
+    w[H_BOSS_N] = 9.0
+    w[H_TIME] = 590.0
+    run(mut w, mut z, mut g, idle(), 300)
+    assert w[H_NESTS] == 0.0
+    w[H_TIME] = 600.0
+    for _ in 0..10 {
+        w[H_NEST_T] = 0.0
+        w[H_HP] = 100.0
+        run(mut w, mut z, mut g, idle(), 2)
+    }
+    assert w[H_NESTS] == MAX_NESTS
+}

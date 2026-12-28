@@ -6,7 +6,7 @@ import { EVENTS as SOUNDS } from './audio/audio.mjs';
 const blast = name => value => [name, { radius: value }];
 
 /// Evento da simulação -> som e opções. `value` é o do evento mais forte do quadro; o dano se soma.
-/// Ficam de fora os que a página já trata: subida de nível e baú (telas) e cadeia (audio.frame);
+/// Ficam de fora os que a página já trata: subida de nível, baú e evolução (telas) e cadeia (audio.frame);
 /// e os que saem junto de outro que já soa: `freeze` com `cryoBlast`, `elite` com o aviso.
 export const EVENT_SOUNDS = {
   missile: () => ['missile'],
@@ -46,6 +46,21 @@ export const EVENT_SOUNDS = {
   eliteWarning: () => ['eliteWarning'],
   eliteDeath: () => ['eliteDeath'],
   drum: () => ['drum'],
+  bossWarning: () => ['bossWarning'],
+  boss: () => ['boss'],
+  bossDeath: () => ['bossDeath'],
+  chargeWarning: () => ['windup'],
+  charge: () => ['slam'],
+  stompWarning: () => ['windup'],
+  stomp: () => ['slam'],
+  plate: () => ['plate'],
+  split: () => ['explosion', { radius: 180 }],
+  nestDeath: () => ['explosion', { radius: 90 }],
+  howl: () => ['howl'],
+  goo: () => ['oilPool'],
+  digWarning: () => ['dig'],
+  bolt: () => ['shock'],
+  victory: () => ['victory'],
 };
 
 /// `play`: quem toca, com a mesma assinatura de `audio.play`.
@@ -90,7 +105,7 @@ export function createSoundLog(audio, box) {
   const add = (table, name, n) => { table[name] = (table[name] ?? 0) + n; };
   const line = text => { if (!box.hidden) { lines.unshift(text); lines.length = Math.min(lines.length, 14); } };
   const log = {
-    event(name, n) { add(events, name, n); line(`evento  ${name}${n > 1 ? ` x${n}` : ''}${EVENT_SOUNDS[name] || name === 'levelUp' || name === 'chest' ? '' : '  (sem som próprio)'}`); },
+    event(name, n) { add(events, name, n); line(`evento  ${name}${n > 1 ? ` x${n}` : ''}${EVENT_SOUNDS[name] || ['levelUp', 'chest', 'evolve'].includes(name) ? '' : '  (sem som próprio)'}`); },
     ask(name, opts) { add(sounds, name, 1); line(`   som  ${name}${opts?.count > 1 ? ` x${opts.count}` : ''}`); },
     play(name, opts) { log.ask(name, opts); return audio.play(name, opts); },
     report() { return { eventos: { ...events }, sons: { ...sounds }, faltam: Object.keys(SOUNDS).filter(n => !sounds[n]) }; },

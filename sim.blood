@@ -1,7 +1,8 @@
 namespace zumbis
 
 // O passo da simulação e o jogador. O resto está em:
-// layout.blood (buffers), data.blood (tabelas), horde.blood (inimigos), weapons.blood (armas),
+// layout.blood (buffers), data.blood (tabelas), horde.blood (inimigos), bosses.blood (chefes e vitória), weapons.blood (armas),
+// arms.blood (armas automáticas e engenhos),
 // states.blood (estados e reações), run.blood (configuração e eventos), blast.blood (explosões e cadeia), progress.blood (XP, itens e cartas), web.blood (exportações).
 
 @derive(Copy)
@@ -29,12 +30,15 @@ pub fn begin(mut w: [f32], seed: u32) {
     w[H_PY] = WORLD_H * 0.5
     w[H_SPAWN_ON] = 1.0
     w[H_LEVEL] = 1.0
-    w[H_XP_NEED] = xp_to_next(1.0)
+    w[H_XP_NEED] = xp_needed(w, 1.0)
     w[H_REROLLS] = cfg(w, CFG_REROLLS)
     w[H_MULT] = 1.0
     for i in 0..N_ITEMS {
         w[H_ITEMS + i] = std.f32.floor(std.f32.clamp(cfg(w, CFG_ITEMS + i), 0.0, MAX_LEVEL.to_f32()))
     }
+    // o par com que o personagem começa fica na mão; tudo que vier depois dispara sozinho
+    w[H_FIRE_ITEM] = held_in(w, 0).to_f32()
+    w[H_PREP_ITEM] = held_in(w, 1).to_f32()
     let hp = full_hp(w)
     w[H_HP] = hp
     w[H_HP_MAX] = hp
@@ -56,9 +60,12 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
     let len = std.f32.sqrt(input.ax * input.ax + input.ay * input.ay)
     let oily = in_puddle(w, x0, y0, PUDDLE_CAN)
     w[H_IN_OIL] = if oily { 1.0 } else { 0.0 }
+    let gooey = in_puddle(w, x0, y0, PUDDLE_GOO)
+    w[H_IN_GOO] = if gooey { 1.0 } else { 0.0 }
     if len > 0.01 {
         let speed = PLAYER_SPEED * (1.0 + stat(w, ITEM_BOOTS, 0))
         if oily { speed *= OIL_SLOW }
+        if gooey { speed *= GOO_SLOW }
         let s = speed * dt / std.f32.max(len, 1.0)
         w[H_PX] = std.f32.clamp(x0 + input.ax * s, 12.0, WORLD_W - 12.0)
         w[H_PY] = std.f32.clamp(y0 + input.ay * s, 12.0, WORLD_H - 12.0)
@@ -76,13 +83,16 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
     w[H_PREP_MAX] = preparer_cooldown(w)
     if input.fire && w[H_FIRE_CD] <= 0.0 {
         // os outros dois acertam na hora: ver step_beams
-        let id = held_in(w, 0)
-        if id == ITEM_MISSILE { fire_missile(mut w, aim) }
+        let id = w[H_FIRE_ITEM].to_u64()
+        if id == ITEM_MISSILE {
+            w[H_FIRE_CD] = stat(w, id, 2) * cooldown_scale(w)
+            fire_missile(mut w, aim)
+        }
         if id == ITEM_MORTAR {
-            w[H_FIRE_CD] = stat(w, ITEM_MORTAR, 2) * cooldown_scale(w)
+            w[H_FIRE_CD] = stat(w, id, 2) * cooldown_scale(w)
             let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
             let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
-            throw_item(mut w, ITEM_MORTAR, tx, ty, MORTAR_TIME)
+            fire_mortar(mut w, tx, ty)
         }
     }
     if input.prep && w[H_PREP_CD] <= 0.0 && level_of(w, current_preparer(w)) > 0 {
@@ -90,7 +100,7 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
         let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
         let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
         let id = current_preparer(w)
-        throw_item(mut w, id, tx, ty, THROW_TIME)
+        throw_preparer(mut w, id, tx, ty)
     }
     let hot = cfg(w, CFG_FIREPROOF) == 0.0 && in_puddle(w, px, py, PUDDLE_FIRE)
     w[H_IN_FIRE] = if hot { 1.0 } else { 0.0 }
@@ -98,6 +108,8 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
         let hurt = std.f32.max(contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * 2.0, GROUND_FIRE_MIN) * dt
         damage_player(mut w, hurt)
     }
+    let regen = stat(w, ITEM_REGEN, 0) * dt
+    if regen > 0.0 && w[H_OVER] == 0.0 { heal(mut w, regen) }
     if input.bait && w[H_BAIT_CD] <= 0.0 { drop_bait(mut w, input.mx, input.my) }
 }
 
@@ -118,14 +130,15 @@ priv fn drop_bait(mut w: [f32], mx: f32, my: f32) {
 
 priv fn damage_player(mut w: [f32], amount: f32) {
     if w[H_OVER] != 0.0 { return }
-    let left = std.f32.max(w[H_HP] - amount, 0.0)
+    let hurt = amount * (1.0 - stat(w, ITEM_ARMOR, 0))
+    let left = std.f32.max(w[H_HP] - hurt, 0.0)
     let px = w[H_PX]
     let py = w[H_PY]
     w[H_HP] = left
     w[H_HURT] = 0.25
-    emit(mut w, EV_HURT, px, py, amount, left)
+    emit(mut w, EV_HURT, px, py, hurt, left)
     if left <= 0.0 {
-        w[H_OVER] = 1.0
+        w[H_OVER] = OVER_DEAD
         emit(mut w, EV_DEATH, px, py, 0.0, 0.0)
         burst(mut w, px, py, 80, 260.0, 1.2, 0.0, 0.0, 0.0)
     }
@@ -139,29 +152,30 @@ pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
     if g.len() < NCELL + z.len() / ZS { return }
     if w[H_CHOOSING] != 0.0 { return }
     let dt = STEP
-    w[H_TIME] += dt
+    // o relógio da partida para quando ela acaba
+    if w[H_OVER] == 0.0 { w[H_TIME] += dt }
     w[H_STEPS] += 1.0
     w[H_SHAKE] = std.f32.max(0.0, w[H_SHAKE] - dt * 30.0)
     w[H_HURT] = std.f32.max(0.0, w[H_HURT] - dt)
     if w[H_OVER] == 0.0 {
         step_player(mut w, input, dt)
         step_trail(mut w, dt)
-        step_mine_layer(mut w, dt)
-        step_cocktail(mut w, z, dt)
     }
     step_spawn(mut w, mut z, dt)
     step_elites(mut w, mut z, dt)
+    step_boss_calls(mut w, mut z)
     recycle_far(mut w, mut z)
     build_grid(w, z, mut g)
     step_zombies(mut w, mut z, g, dt)
     // a horda andou: a grade é refeita para poças e explosões enxergarem as posições de agora
     build_grid(w, z, mut g)
+    step_bosses(mut w, mut z, g, dt)
     step_spits(mut w, dt)
     if w[H_OVER] == 0.0 {
         step_beams(mut w, mut z, g, input.fire, dt)
-        step_coil(mut w, mut z, g, dt)
-        step_pulse(mut w, mut z, g, dt)
+        step_arsenal(mut w, mut z, g, dt)
     }
+    step_arms(mut w, mut z, g, dt)
     step_throws(mut w, mut z, g, dt)
     step_puddles(mut w, mut z, g, dt)
     step_clouds(mut w, mut z, g, dt)
@@ -169,7 +183,6 @@ pub fn tick(mut w: [f32], mut z: [f32], mut g: [i32], input: Input) {
     step_missiles(mut w, mut z, g, dt)
     step_fragments(mut w, mut z, g, dt)
     step_barrels(mut w, mut z, g, dt)
-    if w[H_OVER] == 0.0 { step_drone(mut w, z, g, dt) }
     step_bombs(mut w, mut z, g, dt)
     step_mines(mut w, mut z, g, dt)
     reap(mut w, mut z)

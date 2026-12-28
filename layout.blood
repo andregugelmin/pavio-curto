@@ -69,8 +69,6 @@ pub const H_BAIT_CD: u64 = 53
 // velocidade do jogador no último passo
 pub const H_PVX: u64 = 54
 pub const H_PVY: u64 = 55
-pub const H_MINE_T: u64 = 56
-pub const H_DRONE_T: u64 = 57
 pub const H_DRONE_X: u64 = 58
 pub const H_DRONE_Y: u64 = 59
 pub const H_TRAIL_D: u64 = 60
@@ -99,9 +97,6 @@ pub const H_NELITE: u64 = 87
 // segundos até a próxima leva de elites, e o modificador anunciado (0 = ainda não anunciou)
 pub const H_ELITE_T: u64 = 88
 pub const H_ELITE_MOD: u64 = 89
-pub const H_COIL_T: u64 = 90
-pub const H_PULSE_T: u64 = 91
-pub const H_COCKTAIL_T: u64 = 92
 pub const H_DRUM_T: u64 = 93
 // 1 no passo em que o Lança-chamas está aberto
 pub const H_FLAME_ON: u64 = 94
@@ -111,13 +106,60 @@ pub const H_LAYOUT: u64 = 96
 // origem da cadeia do jato aberto e por quanto tempo ela ainda vale
 pub const H_FLAME_ORIGIN: u64 = 160
 pub const H_FLAME_T: u64 = 161
+// 1 depois de vencer o Colosso, e 1 com o modo sem fim em curso
+pub const H_WON: u64 = 162
+pub const H_ENDLESS: u64 = 163
+pub const H_NBOSS: u64 = 164
+// 1 para cada chefe vencido, na ordem de BOSS_*
+pub const H_BOSS_DEAD: u64 = 165
+// quantos chefes já vieram, e 1 se o próximo já foi anunciado
+pub const H_BOSS_N: u64 = 168
+pub const H_BOSS_WARNED: u64 = 169
+// Açougueiro: CHARGE_*, segundos até mudar, ângulo, 1 se já atropelou o jogador, origem da cadeia
+pub const H_CHARGE: u64 = 170
+pub const H_CHARGE_T: u64 = 171
+pub const H_CHARGE_A: u64 = 172
+pub const H_CHARGE_HIT: u64 = 173
+pub const H_CHARGE_ORIGIN: u64 = 174
+// Colosso: placas inteiras, segundos até o próximo reforço, até o próximo pisão e se já avisou
+pub const H_PLATES: u64 = 175
+pub const H_REINFORCE_T: u64 = 176
+pub const H_STOMP_T: u64 = 177
+pub const H_STOMP_ON: u64 = 178
+pub const H_HIVE_T: u64 = 179
+// vivos agora
+pub const H_NESTS: u64 = 180
+pub const H_HOWLERS: u64 = 181
+pub const H_CLEANERS: u64 = 182
+pub const H_HIVELINGS: u64 = 183
+pub const H_NEST_T: u64 = 184
+// 1 com o jogador sobre a gosma do Gordo
+pub const H_IN_GOO: u64 = 185
+pub const H_NAPALM_T: u64 = 186
+// quanto as buscas pela grade precisam alargar para achar o corpo de um chefe
+pub const H_REACH: u64 = 187
+// as armas da mão: o detonador e o preparador com que o personagem começou (N_ITEMS se não há)
+pub const H_FIRE_ITEM: u64 = 188
+pub const H_PREP_ITEM: u64 = 189
+pub const H_NARM: u64 = 190
+// segundos até o segundo Pulso criogênico (0 = não vem)
+pub const H_PULSE2_T: u64 = 191
+// origem da cadeia dos golpes contínuos (serra, feixe, brasas), até quando ela vale, e o ângulo do Feixe
+pub const H_STEADY: u64 = 192
+pub const H_STEADY_T: u64 = 193
+pub const H_LASER_A: u64 = 194
 // nível de cada item (0 = não tem), na ordem de ITEM_*
 pub const H_ITEMS: u64 = 200
+// 1 se a arma evoluiu, na ordem de ITEM_*
+pub const H_EVO: u64 = 264
+// segundos até cada arma automática disparar de novo, na ordem de ITEM_*
+pub const H_WT: u64 = 328
 
 // zumbi (em `z`): x, y, empurrão x, empurrão y, vida, tipo, velocidade, estado,
 // tempo restante do estado, idade, origem da cadeia, pavio (0 = apagado),
-// fase (sorteio fixo de 0 a 1), recarga do cuspe ou tempo sem alvo, marca (MARK_*), elite (ELITE_*)
-pub const ZS: u64 = 16
+// fase (sorteio fixo de 0 a 1), recarga do cuspe ou tempo sem alvo, marca (MARK_*), elite (ELITE_*),
+// segundos acelerado por um Uivador, e um número de cada tipo (Z_AUX)
+pub const ZS: u64 = 18
 pub const Z_KX: u64 = 2
 pub const Z_KY: u64 = 3
 pub const Z_HP: u64 = 4
@@ -133,6 +175,12 @@ pub const Z_PHASE: u64 = 12
 pub const Z_CD: u64 = 13
 pub const Z_MARK: u64 = 14
 pub const Z_ELITE: u64 = 15
+pub const Z_HASTE: u64 = 16
+// Escavador: DIG_*. Chefe: vida cheia
+pub const Z_AUX: u64 = 17
+pub const DIG_OUT: f32 = 0.0
+pub const DIG_UNDER: f32 = 1.0
+pub const DIG_RISING: f32 = 2.0
 pub const STATE_NONE: f32 = 0.0
 pub const STATE_OIL: f32 = 1.0
 pub const STATE_FIRE: f32 = 2.0
@@ -155,33 +203,36 @@ pub const MARK_BURST: f32 = 2.0
 // míssil: x, y, vx, vy, vida, origem da cadeia
 pub const MAX_B: u64 = 300
 pub const BS: u64 = 6
-pub const B0: u64 = 256
+pub const B0: u64 = 400
 // partícula: x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca)
 pub const MAX_P: u64 = 6000
 pub const PS: u64 = 7
 pub const P0: u64 = B0 + MAX_B * BS
 // barril ou carga: x, y, pavio (0 = apagado), origem da cadeia, raio, dano, tipo (0 barril, 1 carga)
 pub const MAX_R: u64 = 128
-pub const RS: u64 = 7
+pub const RS: u64 = 8
 pub const R0: u64 = P0 + MAX_P * PS
-// arremesso no ar: x, y, vx, vy, tempo até cair, item (preparador, Morteiro ou Coquetéis)
-pub const MAX_CAN: u64 = 32
-pub const CANS: u64 = 6
+// arremesso no ar: x, y, vx, vy, tempo até cair, item (preparador, Morteiro, Coquetéis ou, com 0, um pedaço da
+// Fragmentação), origem da cadeia (0 = uma nova), quantas vezes já quicou ou respingou
+pub const MAX_CAN: u64 = 128
+pub const CANS: u64 = 8
 pub const CAN0: u64 = R0 + MAX_R * RS
 // clarão de explosão: x, y, idade, raio
 pub const MAX_X: u64 = 256
 pub const XS: u64 = 4
 pub const X0: u64 = CAN0 + MAX_CAN * CANS
-// poça: x, y, tempo restante, raio, tipo (PUDDLE_*), origem da cadeia (só a de fogo)
-pub const MAX_PUD: u64 = 128
-pub const PUDS: u64 = 6
+// poça: x, y, tempo restante, raio, tipo (PUDDLE_*), origem da cadeia (só a de fogo), 1 se não fere o jogador (Coquetéis)
+pub const MAX_PUD: u64 = 224
+pub const PUDS: u64 = 7
 pub const PUD0: u64 = X0 + MAX_X * XS
 pub const PUDDLE_CAN: f32 = 0.0
 pub const PUDDLE_TRAIL: f32 = 1.0
 pub const PUDDLE_FIRE: f32 = 2.0
-// cadeia em curso: origem, abates, tempo sem abate, x e y do último abate
+pub const PUDDLE_ICE: f32 = 3.0
+pub const PUDDLE_GOO: f32 = 4.0
+// cadeia em curso: origem, abates, tempo sem abate, x e y do último abate, 1 se já quebrou uma placa
 pub const MAX_CH: u64 = 64
-pub const CHS: u64 = 5
+pub const CHS: u64 = 7
 pub const CH0: u64 = PUD0 + MAX_PUD * PUDS
 // fragmento de XP: x, y, valor, velocidade de atração (0 = parado)
 pub const MAX_ORB: u64 = 512
@@ -226,8 +277,28 @@ pub const FRAG0: u64 = CLOUD0 + MAX_CLOUD * CLOUDS
 pub const MAX_ELITE: u64 = 32
 pub const ELITES: u64 = 6
 pub const ELITE0: u64 = FRAG0 + MAX_FRAG * FRAGS
+// chefe vivo, refeito a cada passo: x, y, vida, vida cheia, inimigo, fase (CHARGE_* ou 1 com o pisão armado),
+// segundos até mudar de fase, ângulo da investida, placas
+pub const MAX_BOSS: u64 = 8
+pub const BOSSS: u64 = 9
+pub const BOSS0: u64 = ELITE0 + MAX_ELITE * ELITES
+// engenho: o que as armas novas põem no mundo, da serra à torreta. x, y, vx, vy, tempo restante, item, ângulo,
+// raio, origem da cadeia, número próprio de cada arma, parte (ARM_BODY ou ARM_SHOT).
+// Na Cerca, no Feixe e no Aspersor, vx e vy vão até a outra ponta, e não são velocidade
+pub const MAX_ARM: u64 = 512
+pub const ARMS: u64 = 11
+pub const ARM0: u64 = BOSS0 + MAX_BOSS * BOSSS
+pub const A_LIFE: u64 = 4
+pub const A_ITEM: u64 = 5
+pub const A_ANGLE: u64 = 6
+pub const A_R: u64 = 7
+pub const A_ORIGIN: u64 = 8
+pub const A_AUX: u64 = 9
+pub const A_PART: u64 = 10
+pub const ARM_BODY: f32 = 0.0
+pub const ARM_SHOT: f32 = 1.0
 // configuração da partida (CFG_*). É a última seção: `begin` limpa tudo antes dela
-pub const CFG0: u64 = ELITE0 + MAX_ELITE * ELITES
+pub const CFG0: u64 = ARM0 + MAX_ARM * ARMS
 pub const WORLD_LEN: u64 = CFG0 + CFG_LEN
 
 // grade espacial: células de 32 cobrindo o mapa todo
@@ -281,6 +352,13 @@ priv fn write_layout(mut w: [f32]) {
     w[t + 39] = FLAME_ANGLE
     w[t + 40] = ELITE_SIZE
     w[t + 41] = ELITE_EVERY
+    w[t + 42] = BOSS0.to_f32()
+    w[t + 43] = BOSSS.to_f32()
+    w[t + 44] = cfg(w, CFG_COLOSSUS)
+    w[t + 45] = PLATE_REACH
+    w[t + 46] = BOSS_EVERY
+    w[t + 47] = ARM0.to_f32()
+    w[t + 48] = ARMS.to_f32()
 }
 
 @overflow(wrap)

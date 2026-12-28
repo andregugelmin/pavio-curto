@@ -130,7 +130,7 @@ test "mina, barril, drone, isca, XP e kit avisam" {
     drop_xp(mut w, px + 30.0, py, 4.0)
     add_barrel(mut w, px + 300.0, py)
     put(mut w, mut z, px + 300.0, py + 5.0, KIND_WALKER)
-    let seen: [f32; 43] = [0.0; 43]
+    let seen: [f32; 71] = [0.0; 71]
     for i in 0..120u64 {
         run(mut w, mut z, mut g, Input { mx: px + 200.0, my: py, bait: i == 0, ..idle() }, 1)
         for k in 0..N_EVENTS { seen[k] += w[EVC0 + k] }
@@ -292,4 +292,22 @@ test "cadeia pequena, ou tela ainda cheia, nao traz surto" {
     assert w[H_SURGE_T] == 0.0
     end_chain(mut w, mut z, mut g, 80.0, 80)
     assert w[H_SURGE_T] == 0.0
+}
+
+test "onde nascem mais zumbis, o nivel pede mais XP na mesma medida" {
+    let w = empty_world()
+    default_config(mut w)
+    w[CFG0 + CFG_SPAWN] = 1.25
+    begin(mut w, 7)
+    assert w[H_XP_NEED] == std.f32.floor(xp_to_next(1.0) * 1.25)
+}
+
+test "a regra de vida da horda vale para a horda e nao para os chefes" {
+    let w = empty_world()
+    let z = zombies()
+    add_zombie(mut w, mut z, 100.0, 100.0, KIND_WALKER)
+    let plain = z[Z_HP]
+    w[CFG0 + CFG_HORDE_HP] = 1.5
+    add_zombie(mut w, mut z, 100.0, 100.0, KIND_WALKER)
+    assert std.f32.abs(z[ZS + Z_HP] - plain * 1.5) < 0.01
 }

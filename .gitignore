@@ -8,4 +8,5 @@
 *.obj
 
 *.wasm
+!web/zumbis.wasm
 node_modules/

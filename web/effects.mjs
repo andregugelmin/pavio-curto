@@ -1,9 +1,14 @@
 // Dos eventos das reações e das armas para o desenho: anéis, lascas e raios que vivem uma fração de
 // segundo. A simulação só diz que aconteceu; aqui fica o tempo de vida. Quem desenha é render/.
-import { H, EVENT, ITEM_IDS, STEP } from './sim.mjs';
+import { H, BOSS, CHARGE, EVENT, ITEM_IDS, KIND, OVER, STEP } from './sim.mjs';
 
 /// Valores do campo `kind` da seção `effects`, os mesmos de FLASH_FS em render/shaders.mjs.
-export const EFFECT = { plasma: 1, shatter: 2, vapor: 3, short: 4, tar: 5, superconductor: 6, cryo: 7, drum: 8, flame: 9, elite: 10 };
+export const EFFECT = { plasma: 1, shatter: 2, vapor: 3, short: 4, tar: 5, superconductor: 6, cryo: 7, drum: 8, flame: 9, elite: 10, howl: 11, clean: 12, slam: 13, plate: 14, dig: 15 };
+/// Valores do campo `kind` da seção `signs`, os de SIGN_FS.
+const SIGN = { lane: 1, stomp: 2, plates: 3, reach: 4 };
+/// O que cada anel solta no ar: a receita em BURSTS (render/fx.mjs).
+const BURST = { [EFFECT.plasma]: 'plasma', [EFFECT.shatter]: 'shatter', [EFFECT.vapor]: 'vapor', [EFFECT.short]: 'short', [EFFECT.superconductor]: 'superconductor', [EFFECT.cryo]: 'cryo', [EFFECT.flame]: 'flame', [EFFECT.elite]: 'elite', [EFFECT.slam]: 'slam', [EFFECT.plate]: 'plate', [EFFECT.dig]: 'dig' };
+const MAX_BURSTS = 60;
 export const EFFECT_LIFE = 0.4, BOLT_LIFE = 0.22;
 // tetos: numa cadeia de milhares o olho não separa mais que isto, e os novos tomam o lugar dos antigos
 const MAX_EFFECTS = 600, MAX_BOLTS = 300, STRIDE = 7;
@@ -37,12 +42,20 @@ export const EFFECT_LAYOUT = {
   effects: { stride: STRIDE, fields: { x: 0, y: 1, angle: 2, kind: 3, age: 4, radius: 5 } },
   bolts: { stride: STRIDE, fields: { x: 0, y: 1, x2: 2, y2: 3, age: 4, power: 5 } },
   targets: { stride: STRIDE, fields: { x: 0, y: 1, time: 4, radius: 5 } },
+  signs: { stride: STRIDE, fields: { x: 0, y: 1, angle: 2, kind: 3, part: 4, radius: 5, width: 6 } },
 };
 
 export function createEffects() {
-  const effects = list(MAX_EFFECTS), bolts = list(MAX_BOLTS), targets = list(64);
-  const ring = (x, y, kind, radius, rate = 1, angle = 0) => effects.add(x, y, angle, kind, 0, radius, rate);
+  const effects = list(MAX_EFFECTS), bolts = list(MAX_BOLTS), targets = list(64), signs = list(32);
+  // o que o último aviso disse: quanto falta quando ele começa e até onde alcança
+  const charge = { time: 1, reach: 640 }, stomp = { time: 1, reach: 170 };
+  let bursts = [], shots = [];
+  const burst = (kind, x, y, r, angle = 0) => { if (bursts.length < MAX_BURSTS) bursts.push({ kind, x, y, r, angle }); };
+  const ring = (x, y, kind, radius, rate = 1, angle = 0) => { effects.add(x, y, angle, kind, 0, radius, rate); if (BURST[kind]) burst(BURST[kind], x, y, radius, angle); };
   const on = {
+    [EVENT.missile]: (x, y, angle) => shots.push([x, y, angle, 'missile']),
+    [EVENT.throw]: (x, y, item) => { if (item === MORTAR) shots.push([x, y, null, 'mortar']); },
+    [EVENT.oilPool]: (x, y, r) => burst('oil', x, y, r),
     [EVENT.plasma]: (x, y, r) => ring(x, y, EFFECT.plasma, r),
     [EVENT.shatter]: (x, y, r) => ring(x, y, EFFECT.shatter, r),
     [EVENT.vapor]: (x, y, r) => ring(x, y, EFFECT.vapor, r, 0.7),
@@ -56,11 +69,27 @@ export function createEffects() {
     [EVENT.eliteDeath]: (x, y) => ring(x, y, EFFECT.elite, 120, 0.6),
     // dez jatos por segundo: cada um dura pouco mais que o intervalo
     [EVENT.flame]: (x, y, angle, reach) => ring(x, y, EFFECT.flame, reach, 2.4, angle),
-    [EVENT.tesla]: (x, y, angle, length) => bolts.add(x, y, x + Math.cos(angle) * length, y + Math.sin(angle) * length, 0, 2),
+    [EVENT.tesla]: (x, y, angle, length) => { shots.push([x, y, angle, 'tesla']); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - 14, x + Math.cos(angle) * length, y + Math.sin(angle) * length - 10, 0, 2); },
     [EVENT.arc]: (x, y, tx, ty) => bolts.add(x, y, tx, ty, 0, 1),
+    // o raio da Tempestade cai de cima
+    [EVENT.bolt]: (x, y) => { bolts.add(x + 40, y - 260, x, y, 0, 2); burst('short', x, y, 40); },
+    [EVENT.howl]: (x, y, r) => ring(x, y, EFFECT.howl, r, 0.6),
+    [EVENT.clean]: (x, y, r) => ring(x, y, EFFECT.clean, r, 0.8),
+    [EVENT.digWarning]: (x, y, time) => ring(x, y, EFFECT.dig, 44, EFFECT_LIFE / time),
+    [EVENT.emerge]: (x, y) => ring(x, y, EFFECT.dig, 34, 2),
+    [EVENT.nest]: (x, y) => ring(x, y, EFFECT.slam, 60),
+    [EVENT.nestDeath]: (x, y) => ring(x, y, EFFECT.slam, 90),
+    [EVENT.boss]: (x, y) => ring(x, y, EFFECT.slam, 320, 0.5),
+    [EVENT.bossDeath]: (x, y) => ring(x, y, EFFECT.slam, 420, 0.4),
+    [EVENT.split]: (x, y) => ring(x, y, EFFECT.slam, 200, 0.7),
+    [EVENT.plate]: (x, y) => ring(x, y, EFFECT.plate, 180, 0.6),
+    [EVENT.chargeWarning]: (x, y, angle, time) => { charge.time = time; },
+    [EVENT.charge]: (x, y, angle, reach) => { charge.reach = reach; },
+    [EVENT.stompWarning]: (x, y, r, time) => { stomp.reach = r; stomp.time = time; },
+    [EVENT.stomp]: (x, y, r) => ring(x, y, EFFECT.slam, r, 0.8),
   };
   return {
-    reset() { effects.count = bolts.count = targets.count = 0; },
+    reset() { effects.count = bolts.count = targets.count = 0; bursts = []; shots = []; },
 
     /// Depois de cada passo da simulação.
     listen(sim) {
@@ -80,7 +109,20 @@ export function createEffects() {
           if (w[o + 5] === MORTAR) targets.add(w[o] + w[o + 2] * left, w[o + 1] + w[o + 3] * left, 0, 0, left, r);
         }
       }
-      return Object.assign(frame, { effects, bolts, targets });
+      signs.count = 0;
+      const { bosses } = sim.sections;
+      for (let i = 0; i < w[bosses.count] && w[H.over] === OVER.playing; i++) {
+        const o = bosses.base + i * bosses.stride, x = w[o + BOSS.x], y = w[o + BOSS.y], kind = w[o + BOSS.kind];
+        const phase = w[o + BOSS.phase], left = w[o + BOSS.phaseT], plates = w[o + BOSS.plates], body = sim.radius(kind);
+        if (kind === KIND.butcher && phase === CHARGE.aim) signs.add(x, y, w[o + BOSS.angle], SIGN.lane, 1 - left / charge.time, charge.reach, body + 12);
+        if (kind !== KIND.colossus) continue;
+        if (plates > 0) { signs.add(x, y, 0, SIGN.reach, 0, sim.info.plateReach); signs.add(x, y, 0, SIGN.plates, 0, body * 1.42, plates); }
+        if (phase) signs.add(x, y, 0, SIGN.stomp, 1 - left / stomp.time, stomp.reach);
+      }
+      // o que nasceu desde o último quadro: sai uma vez só
+      Object.assign(frame, { effects, bolts, targets, signs, bursts, shots });
+      bursts = []; shots = [];
+      return frame;
     },
   };
 }

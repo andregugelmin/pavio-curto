@@ -20,10 +20,15 @@ priv fn add_missile(mut w: [f32], x: f32, y: f32, vx: f32, vy: f32) {
     w[o + 5] = new_origin(mut w)
 }
 
+/// Lança-mísseis: um tiro; dois lado a lado do nível 3 em diante, três em leque no nível 5.
 priv fn fire_missile(mut w: [f32], aim: f32) {
+    let n = volley(mut w, tier(w, ITEM_MISSILE))
+    for k in 0..n { one_missile(mut w, aim + fan(k, n, 0.16)) }
+}
+
+priv fn one_missile(mut w: [f32], aim: f32) {
     let px = w[H_PX]
     let py = w[H_PY]
-    w[H_FIRE_CD] = stat(w, ITEM_MISSILE, 2) * cooldown_scale(w)
     let a = aim + (rnd(mut w) - 0.5) * 0.06
     let c = std.f32.cos(a)
     let s = std.f32.sin(a)
@@ -49,14 +54,24 @@ priv fn step_missiles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let origin = w[o + 5]
         let boom = w[o + 4] <= 0.0
         if !boom { boom = missile_hits_barrel(mut w, x, y, origin) }
-        if !boom { boom = missile_hits_zombie(z, g, x, y) }
+        if !boom { boom = missile_hits_zombie(w, z, g, x, y) }
         if boom {
             swap_remove(mut w, H_NB, B0, BS, i)
             explode(mut w, mut z, g, own_blast(x, y, radius, damage, origin, EV_MISSILE_BLAST))
+            if evolved(w, ITEM_MISSILE) { scatter(mut w, x, y, origin) }
         } else {
             add_particle(mut w, x, y, vx * -0.08, vy * -0.08, 0.16, 1.0)
             i += 1
         }
+    }
+}
+
+/// Fragmentação: a explosão solta pedaços que estouram em volta, na mesma cadeia.
+priv fn scatter(mut w: [f32], x: f32, y: f32, origin: f32) {
+    let turn = rnd(mut w) * std.f32.TAU
+    for i in 0..CLUSTER {
+        let a = turn + std.f32.TAU * i.to_f32() / CLUSTER.to_f32()
+        launch(mut w, ITEM_MISSILE, x, y, x + std.f32.cos(a) * CLUSTER_REACH, y + std.f32.sin(a) * CLUSTER_REACH, 0.22, origin, 0.0)
     }
 }
 
@@ -89,13 +104,13 @@ priv fn body_of(z: [f32], o: u64) -> f32 {
     if z[o + Z_ELITE] == ELITE_NONE { r } else { r * ELITE_SIZE }
 }
 
-priv fn touches_zombie(z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> bool {
-    zombie_at(z, g, x, y, extra) >= 0
+priv fn touches_zombie(w: [f32], z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> bool {
+    zombie_at(w, z, g, x, y, extra) >= 0
 }
 
 /// Um zumbi vivo cujo corpo, com `extra` de folga, cobre o ponto; -1 se não há.
-priv fn zombie_at(z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> i32 {
-    let c = cells_around(x, y, 27.0 + extra)
+priv fn zombie_at(w: [f32], z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> i32 {
+    let c = cells_around(x, y, std.f32.max(w[H_REACH], 33.0) + extra)
     for yy in c.y0..=c.y1 {
         for xx in c.x0..=c.x1 {
             let j = g[yy * GW + xx]
@@ -115,8 +130,8 @@ priv fn zombie_at(z: [f32], g: [i32], x: f32, y: f32, extra: f32) -> i32 {
     -1
 }
 
-priv fn missile_hits_zombie(z: [f32], g: [i32], x: f32, y: f32) -> bool {
-    touches_zombie(z, g, x, y, 3.0)
+priv fn missile_hits_zombie(w: [f32], z: [f32], g: [i32], x: f32, y: f32) -> bool {
+    touches_zombie(w, z, g, x, y, 3.0)
 }
 
 pub fn add_barrel(mut w: [f32], x: f32, y: f32) {
@@ -133,6 +148,14 @@ priv fn put_barrel(mut w: [f32], x: f32, y: f32, radius: f32, damage: f32, kind:
     w[o + 4] = radius
     w[o + 5] = damage
     w[o + 6] = kind
+    w[o + 7] = 0.0
+}
+
+/// Barril ou carga que o jogador pôs ali: conta como reação na cadeia de quem o acender.
+priv fn plant_barrel(mut w: [f32], x: f32, y: f32, radius: f32, damage: f32, kind: f32) {
+    put_barrel(mut w, x, y, radius, damage, kind)
+    let o = R0 + (w[H_NR].to_u64() - 1) * RS
+    w[o + 7] = 1.0
 }
 
 /// Um zumbi em chamas encostado no ponto; -1 se não há.
@@ -201,7 +224,10 @@ priv fn step_barrels(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                 event: if charge { EV_CHARGE_BLAST } else { EV_BARREL_BLAST }
                 elem: ELEM_BLAST
             }
+            let lit_by = w[o + 3]
+            let planted = w[o + 7] == 1.0
             swap_remove(mut w, H_NR, R0, RS, i)
+            if planted { note_reaction(mut w, lit_by, BARREL_REACTIONS) }
             explode(mut w, mut z, g, b)
         } else {
             if fuse > 0.0 {
@@ -220,7 +246,7 @@ priv fn step_barrels(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
 
 /// O preparador que o jogador tem na mão; sem nenhum, o Galão no nível zero.
 pub fn current_preparer(w: [f32]) -> u64 {
-    let id = held_in(w, 1)
+    let id = w[H_PREP_ITEM].to_u64()
     if id < N_ITEMS { id } else { ITEM_CAN }
 }
 
@@ -231,10 +257,30 @@ pub fn preparer_cooldown(w: [f32]) -> f32 {
     stat(w, id, column) * cooldown_scale(w)
 }
 
-/// Arremessa um item; ele cai exatamente em (tx, ty).
+/// Arremessa um item do jogador; ele cai exatamente em (tx, ty).
 priv fn throw_item(mut w: [f32], id: u64, tx: f32, ty: f32, time: f32) {
     let x = w[H_PX]
     let y = w[H_PY]
+    launch(mut w, id, x, y, tx, ty, time, 0.0, 0.0)
+    emit(mut w, EV_THROW, x, y, id.to_f32(), 0.0)
+}
+
+/// Arremesso de um preparador. Barris e cargas saem aos pares do nível 3 em diante, e três no nível 5,
+/// em linha atravessada ao arremesso.
+priv fn throw_preparer(mut w: [f32], id: u64, tx: f32, ty: f32) {
+    let n: u64 = if id == ITEM_BARREL || id == ITEM_CHARGE { tier(w, id) } else { 1 }
+    let a = std.f32.atan2(ty - w[H_PY], tx - w[H_PX])
+    let gap = item_stat(id, 1, 0) * 0.7
+    for k in 0..n {
+        let side = fan(k, n, gap)
+        let x = std.f32.clamp(tx - std.f32.sin(a) * side, 0.0, WORLD_W)
+        let y = std.f32.clamp(ty + std.f32.cos(a) * side, 0.0, WORLD_H)
+        throw_item(mut w, id, x, y, THROW_TIME)
+    }
+}
+
+/// Põe um arremesso no ar. `origin` 0 abre uma cadeia nova quando ele cair; `hops` é quantas vezes já caiu.
+priv fn launch(mut w: [f32], id: u64, x: f32, y: f32, tx: f32, ty: f32, time: f32, origin: f32, hops: f32) {
     let .Some(o) = alloc_slot(mut w, H_NCAN, CAN0, CANS, MAX_CAN) else { return }
     w[o] = x
     w[o + 1] = y
@@ -242,7 +288,28 @@ priv fn throw_item(mut w: [f32], id: u64, tx: f32, ty: f32, time: f32) {
     w[o + 3] = (ty - y) / time
     w[o + 4] = time
     w[o + 5] = id.to_f32()
-    emit(mut w, EV_THROW, x, y, id.to_f32(), 0.0)
+    w[o + 6] = origin
+    w[o + 7] = hops
+}
+
+/// Morteiro: um disparo no cursor; com o Bombardeio, três em linha atravessada à mira.
+priv fn fire_mortar(mut w: [f32], tx: f32, ty: f32) {
+    if !evolved(w, ITEM_MORTAR) {
+        throw_item(mut w, ITEM_MORTAR, tx, ty, MORTAR_TIME)
+        return
+    }
+    let a = std.f32.atan2(ty - w[H_PY], tx - w[H_PX])
+    let sx = -std.f32.sin(a) * SALVO_GAP
+    let sy = std.f32.cos(a) * SALVO_GAP
+    // os três são um disparo só, e uma cadeia só
+    let origin = new_origin(mut w)
+    let x = w[H_PX]
+    let y = w[H_PY]
+    for i in 0..SALVO {
+        let k = i.to_f32() - 1.0
+        launch(mut w, ITEM_MORTAR, x, y, tx + sx * k, ty + sy * k, MORTAR_TIME, origin, 0.0)
+    }
+    emit(mut w, EV_THROW, x, y, ITEM_MORTAR.to_f32(), 0.0)
 }
 
 priv fn step_throws(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
@@ -257,44 +324,90 @@ priv fn step_throws(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             let x = w[o]
             let y = w[o + 1]
             let id = w[o + 5].to_u64()
+            let origin = w[o + 6]
+            let hops = w[o + 7]
+            let way = std.f32.atan2(w[o + 3], w[o + 2])
             swap_remove(mut w, H_NCAN, CAN0, CANS, i)
-            land(mut w, mut z, g, id, x, y)
+            if origin == 0.0 { origin = new_origin(mut w) }
+            land(mut w, mut z, g, id, x, y, origin, hops)
+            hop(mut w, id, x, y, way, origin, hops)
         } else {
             i += 1
         }
     }
 }
 
+const HOP: f32 = 130.0
+const HOP_TIME: f32 = 0.38
+
+/// O que cai continua: o Morteiro e a Granada quicam para a frente, uma vez no nível 3 e duas no nível 5;
+/// o Galão respinga duas poças menores no nível 3 e quatro no nível 5.
+priv fn hop(mut w: [f32], id: u64, x: f32, y: f32, way: f32, origin: f32, hops: f32) {
+    let most = (tier(w, id) - 1).to_f32()
+    if id == ITEM_CAN && hops == 0.0 && most > 0.0 {
+        let n = most * 2.0
+        let far = stat(w, ITEM_CAN, 0) * 1.2
+        for k in 0..n.to_u64() {
+            let a = way + std.f32.TAU * (k.to_f32() + 0.5) / n
+            launch(mut w, id, x, y, x + std.f32.cos(a) * far, y + std.f32.sin(a) * far, HOP_TIME, origin, 1.0)
+        }
+    }
+    if (id == ITEM_MORTAR || id == ITEM_CRYO) && hops < most {
+        launch(mut w, id, x, y, x + std.f32.cos(way) * HOP, y + std.f32.sin(way) * HOP, HOP_TIME, origin, hops + 1.0)
+    }
+}
+
+// o que quica ou respinga chega com menos
+const HOP_SCALE: f32 = 0.7
+
 /// O arremesso caiu.
-priv fn land(mut w: [f32], mut z: [f32], g: [i32], id: u64, x: f32, y: f32) {
-    // trocou de arma com o arremesso no ar: vale o nível 1
+priv fn land(mut w: [f32], mut z: [f32], g: [i32], id: u64, x: f32, y: f32, origin: f32, hops: f32) {
     let level = std.num.max(level_of(w, id), 1)
-    let a = item_stat(id, level, 0)
-    let b = item_stat(id, level, 1)
+    let a = item_stat(id, level, 0) * (if hops > 0.0 { HOP_SCALE } else { 1.0 })
+    let b = item_stat(id, level, 1) * (if hops > 0.0 && id == ITEM_MORTAR { HOP_SCALE } else { 1.0 })
     let c = item_stat(id, level, 2)
     if id == ITEM_BARREL {
-        put_barrel(mut w, x, y, a, b, PLAIN_BARREL)
+        plant_barrel(mut w, x, y, a, b, PLAIN_BARREL)
+        self_light(mut w, id, origin)
     } else if id == ITEM_CHARGE {
-        put_barrel(mut w, x, y, a, b, CHARGE)
+        plant_barrel(mut w, x, y, a, b, CHARGE)
+        self_light(mut w, id, origin)
     } else if id == ITEM_CRYO {
         freeze_area(mut w, mut z, g, x, y, a, c)
+        if evolved(w, ITEM_CRYO) { add_puddle(mut w, x, y, a, BLIZZARD_TIME * tape_scale(w), PUDDLE_ICE) }
+    } else if id == ITEM_MISSILE {
+        let radius = a * CLUSTER_RADIUS * blast_scale(w)
+        explode(mut w, mut z, g, own_blast(x, y, radius, b * CLUSTER_DAMAGE, origin, EV_MISSILE_BLAST))
     } else if id == ITEM_MORTAR {
-        let origin = new_origin(mut w)
         let radius = a * blast_scale(w)
         explode(mut w, mut z, g, own_blast(x, y, radius, b, origin, EV_MORTAR_BLAST))
     } else if id == ITEM_COCKTAIL {
-        let origin = new_origin(mut w)
+        let n = w[H_NPUD].to_u64()
         add_fire(mut w, x, y, a, b, origin)
+        if w[H_NPUD].to_u64() > n { w[PUD0 + n * PUDS + 6] = 1.0 }
     } else {
-        add_puddle(mut w, x, y, a, c, PUDDLE_CAN)
-        emit(mut w, EV_POOL, x, y, a, c)
+        let n = w[H_NPUD].to_u64()
+        let lasts = c * tape_scale(w)
+        add_puddle(mut w, x, y, a, lasts, PUDDLE_CAN)
+        // só o óleo que o próprio jogador mirou o atrasa
+        if w[H_NPUD].to_u64() > n && !in_hand(w, ITEM_CAN) { w[PUD0 + n * PUDS + 6] = 1.0 }
+        emit(mut w, EV_POOL, x, y, a, lasts)
     }
+}
+
+const SELF_FUSE: f32 = 2.5
+
+/// No automático ninguém mira no barril: ele já cai com o pavio aceso.
+priv fn self_light(mut w: [f32], id: u64, origin: f32) {
+    if in_hand(w, id) { return }
+    let o = R0 + (w[H_NR].to_u64() - 1) * RS
+    light_barrel(mut w, o, SELF_FUSE, origin)
 }
 
 /// Fogo no chão, que leva os abates para a cadeia de `origin`.
 priv fn add_fire(mut w: [f32], x: f32, y: f32, radius: f32, time: f32, origin: f32) {
     let n = w[H_NPUD].to_u64()
-    let lasts = time * cfg(w, CFG_FIRE_TIME)
+    let lasts = time * cfg(w, CFG_FIRE_TIME) * tape_scale(w)
     add_puddle(mut w, x, y, radius, lasts, PUDDLE_FIRE)
     if w[H_NPUD].to_u64() == n { return }
     w[PUD0 + n * PUDS + 5] = origin
@@ -309,6 +422,7 @@ pub fn add_puddle(mut w: [f32], x: f32, y: f32, radius: f32, time: f32, kind: f3
     w[o + 3] = radius
     w[o + 4] = kind
     w[o + 5] = 0.0
+    w[o + 6] = 0.0
 }
 
 /// Poças secam com o tempo e encharcam, ou queimam, quem está em cima.
@@ -324,11 +438,20 @@ priv fn step_puddles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             let y = w[o + 1]
             let radius = w[o + 3]
             let origin = w[o + 5]
-            if w[o + 4] == PUDDLE_FIRE {
+            if w[o + 4] == PUDDLE_GOO {
+                // só atrasa o jogador: ver step_player
+            } else if w[o + 4] == PUDDLE_ICE {
+                let time = lasting(w, 1.0)
+                apply_area(mut w, mut z, g, x, y, radius, STATE_ICE, time, 0.0)
+            } else if w[o + 4] == PUDDLE_FIRE {
                 let time = fire_time(w)
                 apply_area(mut w, mut z, g, x, y, radius, STATE_FIRE, time, origin)
                 burn_barrels(mut w, x, y, radius, origin)
             } else {
+                // Oleoduto: a poça do galão se espalha
+                if w[o + 4] == PUDDLE_CAN && evolved(w, ITEM_CAN) {
+                    w[o + 3] = std.f32.min(radius + PIPE_GROWTH * dt, stat(w, ITEM_CAN, 0) * PIPE_MAX)
+                }
                 let time = lasting(w, OIL_TIME)
                 apply_area(mut w, mut z, g, x, y, radius, STATE_OIL, time, 0.0)
             }
@@ -337,11 +460,23 @@ priv fn step_puddles(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     }
 }
 
-/// O rastro não atrasa quem o deixou; a poça do galão atrasa.
+/// O Gordo morto deixa uma gosma. Com muitas no chão, a nova não vem.
+priv fn add_goo(mut w: [f32], x: f32, y: f32) {
+    let n: u64 = 0
+    for i in 0..w[H_NPUD].to_u64() {
+        if w[PUD0 + i * PUDS + 4] == PUDDLE_GOO { n += 1 }
+    }
+    if n >= MAX_GOO { return }
+    add_puddle(mut w, x, y, GOO_RADIUS, GOO_TIME, PUDDLE_GOO)
+    emit(mut w, EV_GOO, x, y, GOO_RADIUS, GOO_TIME)
+}
+
+/// O jogador está pisando numa poça deste tipo? O rastro não atrasa quem o deixou, e o fogo dos Coquetéis,
+/// que cai sem o jogador escolher onde, não o fere.
 priv fn in_puddle(w: [f32], x: f32, y: f32, kind: f32) -> bool {
     for i in 0..w[H_NPUD].to_u64() {
         let o = PUD0 + i * PUDS
-        if w[o + 4] == kind {
+        if w[o + 4] == kind && w[o + 6] == 0.0 {
             let dx = w[o] - x
             let dy = w[o + 1] - y
             if dx * dx + dy * dy < w[o + 3] * w[o + 3] { return true }
@@ -361,27 +496,52 @@ priv fn step_trail(mut w: [f32], dt: f32) {
     let x = w[H_PX]
     let y = w[H_PY]
     let radius = stat(w, ITEM_TRAIL, 0)
-    let time = stat(w, ITEM_TRAIL, 1)
-    add_puddle(mut w, x, y, radius, time, PUDDLE_TRAIL)
+    let time = stat(w, ITEM_TRAIL, 1) * tape_scale(w)
+    let level = level_of(w, ITEM_TRAIL)
+    if level < 3 {
+        add_puddle(mut w, x, y, radius, time, PUDDLE_TRAIL)
+        return
+    }
+    // nível 3: duas faixas, uma de cada lado. Nível 5: a cada tanto, uma carga no meio delas
+    let v = std.f32.sqrt(vx * vx + vy * vy) + 0.001
+    let sx = -vy / v * radius * 0.9
+    let sy = vx / v * radius * 0.9
+    add_puddle(mut w, x + sx, y + sy, radius, time, PUDDLE_TRAIL)
+    add_puddle(mut w, x - sx, y - sy, radius, time, PUDDLE_TRAIL)
+    if level < 5 { return }
+    w[H_WT + ITEM_TRAIL] = w[H_WT + ITEM_TRAIL] + 1.0
+    if w[H_WT + ITEM_TRAIL] >= TRAIL_CHARGE {
+        w[H_WT + ITEM_TRAIL] = 0.0
+        plant_barrel(mut w, x, y, TRAIL_CHARGE_RADIUS, TRAIL_CHARGE_DAMAGE, CHARGE)
+    }
 }
+
+const TRAIL_CHARGE: f32 = 9.0
+const TRAIL_CHARGE_RADIUS: f32 = 90.0
+const TRAIL_CHARGE_DAMAGE: f32 = 200.0
 
 const MINE_ARM: f32 = 0.5
 const MINE_LIFE: f32 = 30.0
 
-/// Planta uma mina atrás do jogador no ritmo do nível.
-priv fn step_mine_layer(mut w: [f32], dt: f32) {
-    if level_of(w, ITEM_MINES) == 0 { return }
-    w[H_MINE_T] -= dt
-    if w[H_MINE_T] > 0.0 { return }
-    w[H_MINE_T] = stat(w, ITEM_MINES, 2) * cooldown_scale(w)
+/// Minas atrás do jogador: uma, duas do nível 3 em diante, três no nível 5.
+priv fn lay_mines(mut w: [f32]) -> bool {
     let vx = w[H_PVX]
     let vy = w[H_PVY]
     let v = std.f32.sqrt(vx * vx + vy * vy)
     // parado, "atrás" é o lado oposto à mira
     let bx = if v > 1.0 { vx / v } else { std.f32.cos(w[H_AIM]) }
     let by = if v > 1.0 { vy / v } else { std.f32.sin(w[H_AIM]) }
-    let x = w[H_PX] - bx * 22.0
-    let y = w[H_PY] - by * 22.0
+    let n = volley(mut w, tier(w, ITEM_MINES))
+    for k in 0..n {
+        let side = fan(k, n, 44.0)
+        let x = w[H_PX] - bx * 22.0 - by * side
+        let y = w[H_PY] - by * 22.0 + bx * side
+        add_mine(mut w, x, y)
+    }
+    true
+}
+
+priv fn add_mine(mut w: [f32], x: f32, y: f32) {
     if w[H_NMINE].to_u64() >= MAX_MINE { swap_remove(mut w, H_NMINE, MINE0, MINES, 0) }
     let .Some(o) = alloc_slot(mut w, H_NMINE, MINE0, MINES, MAX_MINE) else { return }
     w[o] = x
@@ -402,8 +562,9 @@ priv fn step_mines(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         w[o + 3] -= dt
         let x = w[o]
         let y = w[o + 1]
+        if w[o + 2] <= 0.0 && evolved(w, ITEM_MINES) { pull_to(mut z, g, x, y, dt) }
         if arming && w[o + 2] <= 0.0 { emit(mut w, EV_MINE_ARM, x, y, 0.0, 0.0) }
-        if w[o + 2] <= 0.0 && touches_zombie(z, g, x, y, 6.0) {
+        if w[o + 2] <= 0.0 && touches_zombie(w, z, g, x, y, 6.0) {
             swap_remove(mut w, H_NMINE, MINE0, MINES, i)
             let origin = new_origin(mut w)
             explode(mut w, mut z, g, own_blast(x, y, radius, damage, origin, EV_MINE_BLAST))
@@ -411,6 +572,28 @@ priv fn step_mines(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             swap_remove(mut w, H_NMINE, MINE0, MINES, i)
         } else {
             i += 1
+        }
+    }
+}
+
+/// Campo minado: a mina armada puxa quem passa perto.
+priv fn pull_to(mut z: [f32], g: [i32], x: f32, y: f32, dt: f32) {
+    let c = cells_around(x, y, MINE_PULL_RADIUS)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = x - z[q]
+                let dy = y - z[q + 1]
+                let d = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+                if d < MINE_PULL_RADIUS && !is_heavy(z[q + Z_KIND]) {
+                    z[q + Z_KX] += dx / d * MINE_PULL * dt
+                    z[q + Z_KY] += dy / d * MINE_PULL * dt
+                }
+                j = g[NCELL + ju]
+            }
         }
     }
 }
@@ -454,21 +637,48 @@ priv fn densest(w: [f32], z: [f32], g: [i32]) -> Option<Point> {
     if best > 0.0 { .Some(at) } else { .None }
 }
 
-/// O drone gira em volta do jogador e solta uma bomba no maior aglomerado por perto.
-priv fn step_drone(mut w: [f32], z: [f32], g: [i32], dt: f32) {
+/// O drone gira em volta do jogador.
+priv fn step_drone(mut w: [f32]) {
     if level_of(w, ITEM_DRONE) == 0 { return }
     let t = w[H_TIME] * 1.6
     w[H_DRONE_X] = w[H_PX] + std.f32.cos(t) * 46.0
     w[H_DRONE_Y] = w[H_PY] + std.f32.sin(t) * 46.0
-    w[H_DRONE_T] -= dt
-    if w[H_DRONE_T] > 0.0 { return }
-    let .Some(at) = densest(w, z, g) else { return }
-    w[H_DRONE_T] = stat(w, ITEM_DRONE, 2) * cooldown_scale(w)
+}
+
+/// Uma bomba no maior aglomerado por perto; do nível 3 em diante, outra em um zumbi ao acaso. No nível 5 as bombas
+/// deixam óleo onde caem. Esquadrilha: mais dois drones bombardeiam ao acaso.
+priv fn drone_bombs(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(at) = densest(w, z, g) else { return false }
+    drop_bomb(mut w, at.x, at.y)
+    let more: u64 = (if level_of(w, ITEM_DRONE) >= 3 { 1 } else { 0 }) + (if evolved(w, ITEM_DRONE) { SQUADRON - 1 } else { 0 })
+    for _ in 0..more {
+        // quem está em aglomerado tem mais chance
+        let near = random_near(mut w, z, 60.0, DRONE_REACH)
+        if near is .Some(p) { drop_bomb(mut w, p.x, p.y) }
+    }
+    true
+}
+
+priv fn drop_bomb(mut w: [f32], x: f32, y: f32) {
     let .Some(o) = alloc_slot(mut w, H_NBOMB, BOMB0, BOMBS, MAX_BOMB) else { return }
-    w[o] = at.x
-    w[o + 1] = at.y
+    w[o] = x
+    w[o + 1] = y
     w[o + 2] = BOMB_FALL
-    emit(mut w, EV_DRONE_DROP, at.x, at.y, BOMB_FALL, 0.0)
+    emit(mut w, EV_DRONE_DROP, x, y, BOMB_FALL, 0.0)
+}
+
+/// Onde está um zumbi ao acaso, entre `min` e `max` do jogador.
+priv fn random_near(mut w: [f32], z: [f32], min: f32, max: f32) -> Option<Point> {
+    let n = w[H_NZ]
+    if n == 0.0 { return .None }
+    for _ in 0..12 {
+        let o = (rnd(mut w) * n).to_u64() * ZS
+        let dx = z[o] - w[H_PX]
+        let dy = z[o + 1] - w[H_PY]
+        let d2 = dx * dx + dy * dy
+        if d2 < max * max && d2 > min * min { return .Some(Point { x: z[o], y: z[o + 1] }) }
+    }
+    .None
 }
 
 priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
@@ -484,6 +694,7 @@ priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             swap_remove(mut w, H_NBOMB, BOMB0, BOMBS, i)
             let origin = new_origin(mut w)
             explode(mut w, mut z, g, own_blast(x, y, radius, damage, origin, EV_DRONE_BLAST))
+            if level_of(w, ITEM_DRONE) >= 5 { spill(mut w, x, y, radius * 0.7, 5.0) }
         } else {
             i += 1
         }
@@ -494,35 +705,51 @@ priv fn step_bombs(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
 priv fn step_beams(mut w: [f32], mut z: [f32], g: [i32], fire: bool, dt: f32) {
     w[H_FLAME_T] -= dt
     w[H_FLAME_ON] = 0.0
+    let id = w[H_FIRE_ITEM].to_u64()
     if !fire {
-        w[H_FLAME_T] = 0.0
+        if id == ITEM_FLAME { w[H_FLAME_T] = 0.0 }
         return
     }
-    let id = held_in(w, 0)
+    let aim = w[H_AIM]
     if id == ITEM_FLAME {
         w[H_FLAME_ON] = 1.0
-        if w[H_FIRE_CD] <= 0.0 { flame_jet(mut w, mut z, g) }
+        if w[H_FIRE_CD] <= 0.0 {
+            w[H_FIRE_CD] = stat(w, ITEM_FLAME, 2) * cooldown_scale(w)
+            flame_jet(mut w, mut z, g, aim)
+        }
     } else if id == ITEM_TESLA && w[H_FIRE_CD] <= 0.0 {
-        tesla_ray(mut w, mut z, g)
+        w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * cooldown_scale(w)
+        tesla_ray(mut w, mut z, g, aim)
     }
 }
 
 /// Um jato: fere de leve e põe fogo em todos no cone. Segundos seguidos de jato são um disparo só,
 /// para o fogo que corre pelo óleo contar como uma cadeia.
-priv fn flame_jet(mut w: [f32], mut z: [f32], g: [i32]) {
-    w[H_FIRE_CD] = stat(w, ITEM_FLAME, 2) * cooldown_scale(w)
+/// Nível 3: outro jato, curto, para as costas. Nível 5: jatos curtos para os três lados.
+priv fn flame_jet(mut w: [f32], mut z: [f32], g: [i32], aim: f32) {
     if w[H_FLAME_T] <= 0.0 {
         w[H_FLAME_T] = FLAME_ORIGIN_TIME
         let fresh = new_origin(mut w)
         w[H_FLAME_ORIGIN] = fresh
     }
     let origin = w[H_FLAME_ORIGIN]
+    let reach = stat(w, ITEM_FLAME, 0) * reach_scale(w)
+    flame_cone(mut w, mut z, g, aim, reach, origin)
+    let n = tier(w, ITEM_FLAME)
+    if n >= 2 { flame_cone(mut w, mut z, g, aim + std.f32.PI, reach * SIDE_JET, origin) }
+    if n >= 3 {
+        flame_cone(mut w, mut z, g, aim + std.f32.PI * 0.5, reach * SIDE_JET, origin)
+        flame_cone(mut w, mut z, g, aim - std.f32.PI * 0.5, reach * SIDE_JET, origin)
+    }
+}
+
+const SIDE_JET: f32 = 0.6
+
+priv fn flame_cone(mut w: [f32], mut z: [f32], g: [i32], aim: f32, reach: f32, origin: f32) {
     let px = w[H_PX]
     let py = w[H_PY]
-    let aim = w[H_AIM]
     let ax = std.f32.cos(aim)
     let ay = std.f32.sin(aim)
-    let reach = stat(w, ITEM_FLAME, 0)
     let damage = stat(w, ITEM_FLAME, 1) * state_power(w[H_TIME])
     let time = fire_time(w)
     let edge = std.f32.cos(FLAME_ANGLE)
@@ -537,9 +764,15 @@ priv fn flame_jet(mut w: [f32], mut z: [f32], g: [i32]) {
                 let dx = z[o] - px
                 let dy = z[o + 1] - py
                 let d = std.f32.sqrt(dx * dx + dy * dy)
+                if is_heavy(z[o + Z_KIND]) { d = std.f32.max(d - enemy_stat(z[o + Z_KIND].to_u64(), 3), 0.001) }
                 if d < reach && (d < 16.0 || dx * ax + dy * ay > d * edge) {
-                    z[o + Z_HP] -= damage
+                    wound(w, mut z, o, damage)
                     apply_state(mut w, mut z, o, STATE_FIRE, time, origin)
+                    // o jato segura a horda
+                    if !is_heavy(z[o + Z_KIND]) {
+                        z[o + Z_KX] += dx / (d + 0.001) * FLAME_PUSH
+                        z[o + Z_KY] += dy / (d + 0.001) * FLAME_PUSH
+                    }
                 }
                 j = g[NCELL + ju]
             }
@@ -552,6 +785,7 @@ priv fn flame_jet(mut w: [f32], mut z: [f32], g: [i32]) {
         let d = std.f32.sqrt(dx * dx + dy * dy)
         if w[o + 2] == 0.0 && d < reach + 10.0 && dx * ax + dy * ay > d * edge { light_barrel(mut w, o, 0.15, origin) }
     }
+    if evolved(w, ITEM_FLAME) { napalm(mut w, px, py, aim, reach, origin) }
     for k in 0..5u64 {
         let a = aim + (rnd(mut w) - 0.5) * 2.0 * FLAME_ANGLE
         let v = reach * (2.2 + rnd(mut w) * 1.2)
@@ -559,26 +793,43 @@ priv fn flame_jet(mut w: [f32], mut z: [f32], g: [i32]) {
     }
 }
 
+/// Napalm: o jato deixa focos de fogo no chão, do meio para a ponta.
+priv fn napalm(mut w: [f32], px: f32, py: f32, aim: f32, reach: f32, origin: f32) {
+    if w[H_TIME] < w[H_NAPALM_T] { return }
+    w[H_NAPALM_T] = w[H_TIME] + NAPALM_EVERY
+    let a = aim + (rnd(mut w) - 0.5) * 2.0 * FLAME_ANGLE
+    let d = reach * (0.5 + rnd(mut w) * 0.5)
+    add_fire(mut w, px + std.f32.cos(a) * d, py + std.f32.sin(a) * d, NAPALM_RADIUS, NAPALM_TIME, origin)
+}
+
 const RAY_STEP: f32 = 12.0
 const RAY_WIDTH: f32 = 15.0
 
-/// Raio em linha reta: dá choque nos primeiros zumbis do caminho, e cada um salta para os vizinhos.
-priv fn tesla_ray(mut w: [f32], mut z: [f32], g: [i32]) {
-    w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * cooldown_scale(w)
+/// Rifle Tesla: um raio; dois do nível 3 em diante, três em leque no nível 5.
+priv fn tesla_ray(mut w: [f32], mut z: [f32], g: [i32], aim: f32) {
+    let n = volley(mut w, tier(w, ITEM_TESLA))
     let origin = new_origin(mut w)
+    for k in 0..n { one_ray(mut w, mut z, g, aim + fan(k, n, 0.24), origin) }
+}
+
+/// Raio em linha reta: dá choque nos primeiros zumbis do caminho, e cada um salta para os vizinhos.
+priv fn one_ray(mut w: [f32], mut z: [f32], g: [i32], aim: f32, origin: f32) {
     let px = w[H_PX]
     let py = w[H_PY]
-    let aim = w[H_AIM]
     let ax = std.f32.cos(aim)
     let ay = std.f32.sin(aim)
     let left = stat(w, ITEM_TESLA, 0).to_u64()
     let damage = stat(w, ITEM_TESLA, 1)
     let jumps = shock_jumps(w)
     let at: f32 = 0.0
+    let hit = false
+    let hx: f32 = 0.0
+    let hy: f32 = 0.0
     // por fatias do raio: cada zumbi cai em uma só, então ninguém é atingido duas vezes
-    while at < TESLA_RANGE && left > 0 {
+    let range = TESLA_RANGE * reach_scale(w)
+    while at < range && left > 0 {
         let mid = at + RAY_STEP * 0.5
-        let c = cells_around(px + ax * mid, py + ay * mid, RAY_WIDTH + 14.0)
+        let c = cells_around(px + ax * mid, py + ay * mid, RAY_WIDTH + 14.0 + w[H_REACH])
         for yy in c.y0..=c.y1 {
             for xx in c.x0..=c.x1 {
                 let j = g[yy * GW + xx]
@@ -589,8 +840,11 @@ priv fn tesla_ray(mut w: [f32], mut z: [f32], g: [i32]) {
                     let dy = z[o + 1] - py
                     let along = dx * ax + dy * ay
                     let side = std.f32.abs(dy * ax - dx * ay)
-                    if left > 0 && along >= at && along < at + RAY_STEP && side < RAY_WIDTH && z[o + Z_HP] > 0.0 {
+                    if left > 0 && along >= at && along < at + RAY_STEP && side < RAY_WIDTH + ray_body(z, o) && z[o + Z_HP] > 0.0 {
                         left -= 1
+                        hit = true
+                        hx = z[o]
+                        hy = z[o + 1]
                         shock(mut w, mut z, g, ju, jumps, damage, origin)
                     }
                     j = g[NCELL + ju]
@@ -600,20 +854,43 @@ priv fn tesla_ray(mut w: [f32], mut z: [f32], g: [i32]) {
         at += RAY_STEP
     }
     emit(mut w, EV_TESLA, px, py, aim, at)
+    if !hit || !evolved(w, ITEM_TESLA) { return }
+    // Tempestade: raios caem em volta do último atingido
+    for _ in 0..STORM {
+        let a = rnd(mut w) * std.f32.TAU
+        let d = std.f32.sqrt(rnd(mut w)) * STORM_RADIUS
+        let near = nearest_open(z, g, hx + std.f32.cos(a) * d, hy + std.f32.sin(a) * d, 60.0, NCELL * NCELL, STATE_SHOCK)
+        if near >= 0 {
+            let n = near.to_u64()
+            let bx = z[n * ZS]
+            let by = z[n * ZS + 1]
+            emit(mut w, EV_BOLT, bx, by, 0.0, 0.0)
+            shock(mut w, mut z, g, n, jumps, damage, origin)
+        }
+    }
+}
+
+/// Quanto o corpo de um chefe alarga o alvo do raio.
+priv fn ray_body(z: [f32], o: u64) -> f32 {
+    if is_heavy(z[o + Z_KIND]) { enemy_stat(z[o + Z_KIND].to_u64(), 3) } else { 0.0 }
 }
 
 const COIL_REACH: f32 = 260.0
 
-/// Bobina: choque no zumbi mais próximo, com saltos.
-priv fn step_coil(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
-    if level_of(w, ITEM_COIL) == 0 { return }
-    w[H_COIL_T] -= dt
-    if w[H_COIL_T] > 0.0 { return }
+/// Bobina: choque no zumbi mais próximo, com saltos; em dois do nível 3 em diante, em três no nível 5.
+priv fn coil(mut w: [f32], mut z: [f32], g: [i32]) -> bool {
+    let struck = false
+    for _ in 0..tier(w, ITEM_COIL) {
+        if one_arc(mut w, mut z, g) { struck = true }
+    }
+    struck
+}
+
+priv fn one_arc(mut w: [f32], mut z: [f32], g: [i32]) -> bool {
     let px = w[H_PX]
     let py = w[H_PY]
-    let near = nearest_open(z, g, px, py, COIL_REACH, NCELL * NCELL, STATE_SHOCK)
-    if near < 0 { return }
-    w[H_COIL_T] = stat(w, ITEM_COIL, 2) * cooldown_scale(w)
+    let near = nearest_open(z, g, px, py, COIL_REACH * reach_scale(w), NCELL * NCELL, STATE_SHOCK)
+    if near < 0 { return false }
     let i = near.to_u64()
     let tx = z[i * ZS]
     let ty = z[i * ZS + 1]
@@ -622,44 +899,51 @@ priv fn step_coil(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let damage = stat(w, ITEM_COIL, 1)
     let jumps = stat(w, ITEM_COIL, 0).to_u64() + shock_jumps(w) - SHOCK_JUMPS
     shock(mut w, mut z, g, i, jumps, damage, origin)
+    true
 }
 
-/// Pulso criogênico: congela em volta do jogador de tempos em tempos, se houver alguém para congelar.
-priv fn step_pulse(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
-    if level_of(w, ITEM_PULSE) == 0 { return }
-    w[H_PULSE_T] -= dt
-    if w[H_PULSE_T] > 0.0 { return }
+/// Pulso criogênico: congela em volta do jogador, se houver alguém para congelar. Nível 3: outro pulso, maior, logo
+/// depois. Nível 5: os pulsos empurram a horda.
+priv fn pulse(mut w: [f32], mut z: [f32], g: [i32]) -> bool {
+    let radius = stat(w, ITEM_PULSE, 0) * reach_scale(w)
+    if nearest_open(z, g, w[H_PX], w[H_PY], radius, NCELL * NCELL, STATE_ICE) < 0 { return false }
+    pulse_wave(mut w, mut z, g, radius)
+    if level_of(w, ITEM_PULSE) >= 3 { w[H_PULSE2_T] = PULSE_GAP }
+    true
+}
+
+const PULSE_GAP: f32 = 0.6
+const PULSE_GROWTH: f32 = 1.35
+
+priv fn step_second_pulse(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    if w[H_PULSE2_T] <= 0.0 { return }
+    w[H_PULSE2_T] -= dt
+    if w[H_PULSE2_T] <= 0.0 { pulse_wave(mut w, mut z, g, stat(w, ITEM_PULSE, 0) * reach_scale(w) * PULSE_GROWTH) }
+}
+
+priv fn pulse_wave(mut w: [f32], mut z: [f32], g: [i32], radius: f32) {
     let px = w[H_PX]
     let py = w[H_PY]
-    let radius = stat(w, ITEM_PULSE, 0)
-    if nearest_open(z, g, px, py, radius, NCELL * NCELL, STATE_ICE) < 0 { return }
-    w[H_PULSE_T] = stat(w, ITEM_PULSE, 1) * cooldown_scale(w)
     let time = stat(w, ITEM_PULSE, 2)
     freeze_area(mut w, mut z, g, px, py, radius, time)
+    if level_of(w, ITEM_PULSE) >= 5 { hit_area(mut w, mut z, g, px, py, radius, Hit { push: 330.0, ..steady_hit(ITEM_PULSE, 0.0, 0.0) }) }
 }
 
 const COCKTAIL_REACH: f32 = 420.0
 
 /// Coquetéis: arremessa fogo em um zumbi ao acaso por perto; quem está em aglomerado tem mais chance.
-priv fn step_cocktail(mut w: [f32], z: [f32], dt: f32) {
-    if level_of(w, ITEM_COCKTAIL) == 0 { return }
-    w[H_COCKTAIL_T] -= dt
-    if w[H_COCKTAIL_T] > 0.0 { return }
-    let n = w[H_NZ]
-    if n == 0.0 { return }
-    for _ in 0..12 {
-        let o = (rnd(mut w) * n).to_u64() * ZS
-        let x = z[o]
-        let y = z[o + 1]
-        let dx = x - w[H_PX]
-        let dy = y - w[H_PY]
-        let d2 = dx * dx + dy * dy
-        if d2 < COCKTAIL_REACH * COCKTAIL_REACH && d2 > 110.0 * 110.0 {
-            w[H_COCKTAIL_T] = stat(w, ITEM_COCKTAIL, 2) * cooldown_scale(w)
-            throw_item(mut w, ITEM_COCKTAIL, x, y, THROW_TIME)
-            return
+/// Dois do nível 3 em diante, três no nível 5.
+priv fn cocktails(mut w: [f32], z: [f32]) -> bool {
+    let n = volley(mut w, tier(w, ITEM_COCKTAIL))
+    let thrown = false
+    for _ in 0..n {
+        let near = random_near(mut w, z, 110.0, COCKTAIL_REACH)
+        if near is .Some(p) {
+            throw_item(mut w, ITEM_COCKTAIL, p.x, p.y, THROW_TIME)
+            thrown = true
         }
     }
+    thrown
 }
 
 /// Fragmento da passiva Estilhaços: sai em direção ao acaso.
@@ -676,7 +960,7 @@ priv fn add_fragment(mut w: [f32], x: f32, y: f32, origin: f32) {
 
 /// O fragmento fere o primeiro zumbi vivo que toca, e só.
 priv fn step_fragments(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
-    let damage = stat(w, ITEM_SHRAPNEL, 1)
+    let damage = stat(w, ITEM_SHRAPNEL, 1) * state_power(w[H_TIME])
     let i: u64 = 0
     while i < w[H_NFRAG].to_u64() {
         let o = FRAG0 + i * FRAGS
@@ -685,10 +969,10 @@ priv fn step_fragments(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         w[o] = x
         w[o + 1] = y
         w[o + 4] -= dt
-        let hit = zombie_at(z, g, x, y, 2.0)
+        let hit = zombie_at(w, z, g, x, y, 2.0)
         if hit >= 0 {
             let q = hit.to_u64() * ZS
-            z[q + Z_HP] -= damage
+            wound(w, mut z, q, damage)
             if z[q + Z_FUSE] == 0.0 { z[q + Z_ORIGIN] = w[o + 5] }
         }
         if hit >= 0 || w[o + 4] <= 0.0 {

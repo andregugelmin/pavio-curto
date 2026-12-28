@@ -4,10 +4,10 @@ Jogo de horda para navegador. A simulação é escrita em Blood e compilada para
 
 ## Ambiente (Windows)
 
-Blood 0.0.25 está em `C:\Users\andre\.blood` e o LLVM 23.1.7 em `C:\Program Files\LLVM`. Em cada comando de PowerShell, comece com:
+Blood 0.0.25 está em `%USERPROFILE%\.blood` e o LLVM 23.1.7 em `C:\Program Files\LLVM`. Em cada comando de PowerShell, comece com:
 
 ```powershell
-$env:Path = 'C:\Users\andre\.blood\bin;C:\Program Files\LLVM\bin;' + $env:Path
+$env:Path = "$env:USERPROFILE\.blood\bin;C:\Program Files\LLVM\bin;" + $env:Path
 ```
 
 Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1"`: no PowerShell 5.1, a saída de erro de programa nativo vira falso erro.
@@ -17,15 +17,16 @@ Rode os comandos a partir desta pasta. Chame `blood` por `cmd /c "blood ... 2>&1
 | checar tipos e ownership | `blood check` |
 | testar | `blood test` |
 | compilar para o navegador | `blood build zumbis --target wasm32-unknown-unknown --emit cdylib -o web\zumbis.wasm` |
-| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (cerca de 30 s; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`; configuração: `--personagem geada --ameaca 10`; outro binário: `--wasm arquivo`) |
+| robô de equilíbrio, repetição e tempo por quadro, sem navegador | `node web/smoke.mjs` (de 1 a 2 minutos; só o robô: `--so-robo`; evolução no tempo: `--linha`; estratégias: `--so b,c`; sementes: `--sementes 1,2,3`; configuração: `--personagem geada --ameaca 10`; outro binário: `--wasm arquivo`) |
+| medir a partida de 15 minutos | `node web/smoke.mjs --marco3` (critérios nas ameaças 1, 5 e 10; minutos, em segundo plano), `--por-ameaca` (estatísticas de 1 a 10), `--ameacas 5,10` (só estas, nas duas anteriores), `--regra bossHp=2` (experimenta uma regra de ameaça), `--sozinhas` (cada arma sem mais nada), `--medir-itens [ids]` (quanto um item muda a taxa de vitória), `--cheia` (só o robô; aceita `--so`, `--construcoes`, `--ameaca`, `--sem item`, `--itens livres`, `--oficina 5`) |
 | servir a página | `node web/server.mjs` (porta 5173; pode já estar no ar) |
 
 ## Referência de Blood
 
 A linguagem é nova e não está no seu treinamento. Leia antes de escrever:
 
-- `C:\Users\andre\.blood\share\blood\skill\SKILL.md`
-- `C:\Users\andre\.blood\share\blood\skill\references\language.md`, `errors.md`, `traps.md`
+- `%USERPROFILE%\.blood\share\blood\skill\SKILL.md`
+- `%USERPROFILE%\.blood\share\blood\skill\references\language.md`, `errors.md`, `traps.md`
 - `blood guide ffi`, `blood guide testing`, `blood map --sig 'std.f32.*'`
 
 O código existente é o melhor exemplo do estilo que compila.
@@ -38,13 +39,15 @@ O código existente é o melhor exemplo do estilo que compila.
 | `data.blood` | **tabelas de equilíbrio**: itens por nível, inimigos, curva de nível, constantes de jogo |
 | `sim.blood` | início, jogador, isca e a ordem do passo (`tick`) |
 | `horde.blood` | grade, anel de nascimento, reposicionamento, comportamento dos inimigos, elites, cuspe |
-| `weapons.blood` | detonadores, arremessos, poças e fogo no chão, barris, automáticas |
+| `bosses.blood` | os três chefes e os ninhos: chegada, golpes, placas, divisão; vitória e modo sem fim |
+| `weapons.blood` | as armas antigas: detonadores, arremessos, poças e fogo no chão, barris, minas, drone |
+| `arms.blood` | o relógio e o alvo de toda arma automática, os engenhos (seção `arms`) e o golpe direto |
 | `states.blood` | **os estados e o que acontece quando dois se encontram**; choque, curto-circuito, vapor |
 | `run.blood` | eventos do passo (`EV_*`) e configuração da partida (`CFG_*`) |
 | `blast.blood` | explosão, disparo das reações, cadeia, mortos, partículas |
-| `progress.blood` | XP no chão, itens, nível, cartas |
+| `progress.blood` | XP no chão, itens, nível, cartas, baú e evoluções |
 | `web.blood` | funções exportadas |
-| `*_tests.blood` | um por arquivo; o apoio comum está em `testkit_tests.blood` |
+| `*_tests.blood` | um por assunto; o apoio comum está em `testkit_tests.blood` |
 | `web/sim.mjs` | **a única cópia em JavaScript das posições dos buffers**, a classe `Sim` e os textos dos itens |
 | `web/robo.mjs` | os robôs que jogam; usados pelo `smoke.mjs` e pelo console da página |
 | `web/index.html` | só a marcação; os arquivos da página estão na seção "Página" |
@@ -55,20 +58,33 @@ O código existente é o melhor exemplo do estilo que compila.
 
 | Arquivo em `web/` | O que tem |
 |---|---|
-| `game.mjs`, `game.css` | entrada, passo fixo, cartas, baú, pausa, começo e fim da partida, console `jogo` |
-| `hud.mjs` | painel, contador da cadeia, textos das cartas e do baú |
+| `game.mjs`, `game.css` | entrada, passo fixo, cartas, baú, pausa, vitória, modo sem fim, começo e fim da partida, console `jogo` |
+| `hud.mjs` | painel, contador da cadeia, barras dos chefes, textos das cartas, do baú e das evoluções |
 | `markers.mjs` | setas na borda, vida dos elites, recargas no cursor |
 | `guide.mjs`, `novato.mjs` | a primeira partida guiada e o jogador simulado que a testa |
-| `feel.mjs` | tremor, câmera lenta e prêmio da cadeia |
+| `tips.mjs`, `discover.mjs` | dicas de primeira vez; o que cada partida revela na enciclopédia |
+| `feel.mjs` | tremor (tem teto; `H.shake` só avisa que houve explosão), câmera lenta e prêmio da cadeia |
 | `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
+| `showcase.mjs` | o fundo do menu: a partida de verdade, jogada por um robô |
+| `fps.mjs` | medidor de FPS no canto; F3 ou clique abre os detalhes. Cronometra `sim.step`, `draw` e `stamp` por fora (`notas/fps-notas.md`) |
 | `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons |
 | `render/` | desenho em WebGL2; `from-sim.mjs` é o único de lá que conhece a simulação |
-| `meta/`, `theme.css` | menus, progresso salvo, opções; cores e fontes de tudo |
+| `render/tools/` | a arte, modelada por código; `bake.mjs` grava as folhas em `render/art/` |
+| `meta/`, `theme.css` | menus, enciclopédia (`codex.mjs`), teclas (`controls.mjs`), progresso salvo, opções; cores e fontes de tudo |
 
 - **Evento novo** pede uma linha em `EVENT_SOUNDS` (`sound.mjs`) e, se tiver desenho, uma em `effects.mjs`. `jogo.sons()` lista o que chegou, o que tocou e o que nunca tocou; `/?sons` mostra ao vivo.
-- **Inimigo ou estado novo** pede a aparência em `render/renderer.mjs` (`KINDS`, `LOOKS`). Confira em `render/demo.html?vitrine`.
-- **Testes:** `node --test web/tests/guide.test.mjs web/meta/tests/*.mjs`. Mudou o começo da partida ou uma arma inicial? O primeiro mostra se a lição ainda ensina.
-- **Medir com a aba oculta engana:** o navegador segura os quadros. O método e os números estão em `notas/marco2-pagina-notas.md`.
+- **A arte sai de `node web/render/tools/bake.mjs`** (uns 25 s; `horde`, `world` ou `icons` refaz só uma folha). Não edite `render/art/` à mão.
+- **Arma ou passiva nova:** ícone em `ITEMS` de `render/tools/things.mjs`, com o id do item, e a evolução em `EVOLVED`. Sem ele a carta mostra a forma da categoria e nada quebra. Se for detonador, a arma na mão vai em `WEAPONS`, em `things.mjs` e em `render/renderer.mjs`. Depois rode o `bake`.
+- **Projétil, item de chão ou barril novo:** objeto em `THINGS` (`things.mjs`) e uma linha em `THROWS`, `PICKS` ou `BARRELS` (`renderer.mjs`). Explosão nova é uma receita em `BURSTS` (`render/fx.mjs`).
+- **Inimigo novo:** figura em `render/tools/people.mjs` ou `horde.mjs`, linha em `KINDS` (`render/horde.mjs`), nome em `render/from-sim.mjs` e verbete em `meta/codex.mjs`.
+- **Estado novo:** `LOOKS` (`render/horde.mjs`), `LOOK_STYLE` (`renderer.mjs`) e, se tiver forma em volta do corpo, `AURA_FS` (`shaders.mjs`). Os vetores `[15]` do shader acompanham o tamanho de `LOOKS`. Confira em `render/demo.html?vitrine`, também com `&daltonico` e `&visao=deutan`: todo estado precisa se distinguir sem a cor.
+- **Cenário** fica em `render/scene.mjs` e é só visual, sem colisão.
+- **Ver um momento da partida:** no console, `const p = await import('/render/tools/passeio.mjs')`; `await p.comeca(42, 100)` joga até 100 s, `p.anda(30)` segue 30 quadros, `p.ate(w => w[22] > 80)` para na cadeia, `await p.mede(10000)` mede o quadro.
+- **Tecla nova** vira um comando em `meta/controls.mjs`; os textos usam o comando, não a tecla, porque o jogador troca.
+- **`menus.finish` paga a cada chamada.** Quem vence e segue sem fim só passa por ele quando morre ou encerra; `wonLevel` guarda o nível da vitória.
+- **Preço, conquista ou sucata** mudam em `meta/data.mjs`. `RITMO=1 node --test web/meta/tests/pacing.test.mjs` mostra o efeito sobre carreiras gravadas. Mudou a dificuldade do jogo? Regrave: `node web/meta/tools/carreira.mjs 12 25 1 web/meta/tests/careers.json` (minutos, em segundo plano).
+- **Testes:** `node --test "web/**/*.test.mjs"`. Mudou o começo da partida ou uma arma inicial? O primeiro mostra se a lição ainda ensina.
+- **Medir com a aba oculta engana:** o navegador segura os quadros. O método está em `notas/marco2-pagina-notas.md` e os números mais novos em `notas/visual-notas.md`. Antes, veja se outra sessão está rodando o `smoke.mjs`: ele ocupa quase todos os núcleos e deixa o quadro mais lento.
 
 ## Buffers e funções exportadas
 
@@ -76,16 +92,18 @@ O host aloca três buffers com `blood_alloc(bytes, 16)` e os passa a cada chamad
 
 | Função | Para quê |
 |---|---|
-| `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (16), células da grade |
+| `zb_world_len()`, `zb_zombie_stride()`, `zb_ncell()` | tamanho de `w`, números por zumbi (18), células da grade |
 | `zb_init(w, semente)` | começa uma partida com a configuração neutra |
 | `zb_default_config(w)`, `zb_config_base()`, `zb_begin(w, semente)` | começa com configuração: escreve a neutra, diz onde ela fica para o host mudar, começa |
 | `zb_tick(w, z, g, ax, ay, mx, my, botões)` | um passo de 1/60 s; mira em coordenadas do mapa; botões: 1 detonador, 2 preparador, 4 isca |
 | `zb_choose(w, carta)` | escolhe a carta 0, 1 ou 2 |
 | `zb_reroll(w)` | troca as cartas, uma vez por partida |
+| `zb_endless(w, z)` | depois da vitória, segue no modo sem fim |
+| `zb_enemy_stat(tipo, coluna)` | número da tabela de inimigos; a coluna 3 é o raio |
 | `zb_item_stat(item, nível, coluna)` | número da tabela de itens |
 
-- **`w`** (f32): cabeçalho de 256 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
-- **`z`** (f32): 16 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado, tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe (nos outros, segundos sem alvo), marca, elite. Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
+- **`w`** (f32): cabeçalho de 400 números e depois as seções. As posições do cabeçalho são as `H_*` de `layout.blood` (em JavaScript, `H`).
+- **`z`** (f32): 18 números por zumbi, com `w[H.nz]` zumbis seguidos: x, y, empurrão x e y, vida, tipo, velocidade, estado, tempo do estado, idade, origem, pavio (maior que 0 = aceso), fase, recarga do cuspe (nos outros, segundos sem alvo), marca, elite, segundos acelerado por um Uivador, e um número de cada tipo (fase do Escavador, vida cheia do chefe). Os índices mudam quando alguém morre: não guarde referência a um zumbi entre passos.
 - **`g`** (i32): 15625 células mais uma posição por zumbi que cabe em `z`. Só a simulação usa.
 
 Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de `H.layout`; em JavaScript, `sim.sections.nome` traz `count`, `base` e `stride`.
@@ -95,9 +113,9 @@ Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de
 | `missiles` | 300 | x, y, vx, vy, vida, origem |
 | `particles` | 6000 | x, y, vx, vy, vida, vida inicial, tipo (0 sangue, 1 fogo, 2 fumaça, 3 faísca) |
 | `barrels` | 128 | x, y, pavio, origem, raio, dano, tipo (0 barril, 1 carga de demolição) |
-| `throws` | 32 | x, y, vx, vy, tempo até cair, item (1 galão, 2 barril, 14 morteiro, 15 granada, 16 carga, 19 coquetel) |
+| `throws` | 128 | x, y, vx, vy, tempo até cair, item (0 pedaço da Fragmentação, 1 galão, 2 barril, 14 morteiro, 15 granada, 16 carga, 19 coquetel), origem, quantas vezes já quicou |
 | `flashes` | 256 | x, y, idade (some aos 0,4 s), raio |
-| `puddles` | 128 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro, 2 fogo no chão), origem |
+| `puddles` | 224 | x, y, tempo restante, raio, tipo (0 galão, 1 rastro, 2 fogo no chão, 3 gelo, 4 gosma), origem, 1 se não fere nem atrasa o jogador |
 | `orbs` | 512 | x, y, valor, velocidade de atração |
 | `picks` | 32 | x, y, tipo (0 kit, 1 ímã, 2 tambor, 3 baú) |
 | `mines` | 64 | x, y, tempo até armar, vida |
@@ -106,10 +124,12 @@ Seções de `w`. O início e o passo de cada uma ficam no cabeçalho a partir de
 | `clouds` | 64 | x, y, tempo restante, raio (vapor) |
 | `shards` | 512 | x, y, vx, vy, vida, origem (passiva Estilhaços) |
 | `elites` | 32 | x, y, vida, vida cheia, inimigo, modificador; refeita a cada passo |
+| `bosses` | 8 | x, y, vida, vida cheia, inimigo, fase, segundos da fase, ângulo, placas; refeita a cada passo |
+| `arms` | 512 | ver "Arsenal: o que há de novo" |
 
-Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete, 12 Lança-chamas, 13 Rifle Tesla, 14 Morteiro, 15 Granada criogênica, 16 Carga de demolição, 17 Bobina, 18 Pulso criogênico, 19 Coquetéis, 20 Sangue frio, 21 Capacitor, 22 Estilhaços, 23 Ganância. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor.
+Itens, na ordem de `H.items` (nível de 0 a 5): 0 Lança-mísseis, 1 Galão, 2 Barril, 3 Minas, 4 Drone, 5 Rastro, 6 Pólvora, 7 Pavio rápido, 8 Mistura instável, 9 Ímã, 10 Botas, 11 Colete, 12 Lança-chamas, 13 Rifle Tesla, 14 Morteiro, 15 Granada criogênica, 16 Carga de demolição, 17 Bobina, 18 Pulso criogênico, 19 Coquetéis, 20 Sangue frio, 21 Capacitor, 22 Estilhaços, 23 Ganância. Inimigos: 0 Andarilho, 1 Corredor, 2 Inflado, 3 Cuspidor. De 24 a 49, o arsenal novo, na ordem de `ITEM_IDS`.
 
-As cartas ficam em `H.cards`, três números cada: item (24 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 2 troca, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
+As cartas ficam em `H.cards`, três números cada: item (50 = cura), nível que ele terá, tipo (0 novo, 1 melhoria, 3 cura). Enquanto `w[H.choosing]` for 1, `zb_tick` não faz nada.
 
 ## Marco 2: o que há de novo nos buffers e eventos
 
@@ -131,8 +151,7 @@ Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVEN
 - **`Z.cd` maior que 0**, em quem não é Cuspidor: perdido no vapor, anda sem rumo.
 - **Seções novas:** `clouds`, `shards` e `elites`. Para barra de vida e seta de elite, use `elites`, sem percorrer a horda.
 - **Seções que mudaram:** `barrels` ganhou o tipo (1 é a carga), `puddles` ganhou o tipo 2 (fogo no chão) e a origem, `picks` ganhou tambor (2) e baú (3), e `throws` leva o Morteiro e os Coquetéis.
-- **Itens 12 a 23** são novos, e **a carta de cura passou de 12 para 24.** `sim.cards()` já trata disso.
-- **Só um detonador e um preparador por vez**, e as cartas podem trocar os dois. Para saber qual está na mão, procure entre os itens de mesmo `slot` o que tem nível maior que 0.
+- **Itens 12 a 23** são novos, e a carta de cura mudou de número; veja o arsenal.
 - **Lança-chamas:** `w[H.flameOn]` é 1 enquanto o jato está aberto. O cone parte do jogador na direção `H.aim`, com o alcance da coluna 0 do item e meia abertura `info.flameAngle`. A simulação já solta partículas de fogo.
 - **`w[H.inFire]`** é 1 com o jogador sobre fogo que o fere. Para a Piromaníaca é sempre 0.
 - **Elites:** `w[H.eliteT]` são os segundos até a próxima leva, e `w[H.eliteMod]` o modificador já anunciado (0 fora do aviso).
@@ -156,10 +175,149 @@ Tudo isto já está em `web/sim.mjs`: `STATE`, `ELITES`, `PUDDLE`, `PICK`, `EVEN
 | `eliteWarning` | jogador, 3 s antes | modificador; segundos | `eliteWarning` |
 | `elite` | onde nasceu | modificador; inimigo | nenhum |
 | `eliteDeath` | elite | modificador; inimigo | nenhum |
-| `chest` | baú aberto | item; nível novo (item 24 e nível 0: curou) | `levelUp` ou um novo |
+| `chest` | baú aberto | item; nível novo (item 50 e nível 0: curou) | `levelUp` ou um novo |
 | `drum` | tambor | quantos encharcou | `oilPool` |
 
 O elite Explosivo estoura com `bloatedBlast` de raio 150. O Tambor só cai de zumbi que reagiu pelo próprio estado.
+
+## Marco 3: o que há de novo nos buffers e eventos
+
+Tudo já está em `web/sim.mjs`: `KIND`, `HIVELING`, `DIG`, `BOSSES`, `BOSS`, `CHARGE`, `OVER`, `EVOLUTIONS`, `PUDDLE`, `EVENT`, `sim.sections.bosses`, `sim.evolved`, `sim.radius` e `sim.endless`.
+
+- **`w[H.over]` agora tem três valores:** 0 jogando, 1 morreu, 2 venceu. Nos dois últimos o relógio para e nada fere o jogador. `sim.result()` traz `won` e `bosses` de verdade.
+- **Modo sem fim:** com `over` igual a `OVER.won`, `sim.endless()` segue a mesma partida até morrer: vida cheia, a horda em volta some, os chefes voltam a cada 5 minutos com mais vida. O resultado continua `won: true`. Chame `menus.finish` **uma vez**: ao recusar o modo sem fim ou ao morrer nele.
+- **Inimigos novos** (`Z.kind`): `fat` 4, `howler` 5, `armored` 6, `cleaner` 7, `digger` 8, `nest` 9, `butcher` 10, `hive` 11, `colossus` 12 e **13, a Colmeia menor** (`HIVELING`), que fica fora de `KIND` para não quebrar a lista de aparências: acrescente `{ ...KINDS.hive, radius: ... }` no fim de `kinds`. `sim.radius(kind)` dá o raio do corpo.
+- **Escavador sob o chão:** `Z.aux` 1 (andando) ou 2 (vai surgir). Não o desenhe como zumbi: só terra remexida.
+- **`Z.haste` maior que 0:** acelerado por um Uivador. O passo de `z` mudou de 16 para 18; use `sim.ZS`.
+- **`sections.bosses`** (campos em `BOSS`): barra de vida, seta e avisos, sem percorrer a horda. Açougueiro: em `CHARGE.aim`, desenhe a faixa da investida a partir dele, no ângulo `angle`. Colosso: `phase` 1 é o pisão armado; `plates` são as placas inteiras, e com placas ele não perde vida. `info.plateReach` é a distância em que a cadeia conta e `info.colossusChain`, o tamanho dela. **Um quarto desse tamanho precisa ser de reações**; barril ou carga plantados valem 8. Vale dizer isso ao jogador: "tiro não quebra placa, reação quebra".
+- **`puddles`** ganhou os tipos 3 (gelo da Nevasca) e 4 (gosma do Gordo, que atrasa; `w[H.inGoo]`). O teto passou a 224.
+- **`throws`:** o item 0 é um pedaço da Fragmentação.
+- **Evoluções:** `sim.evolved(item)`; nome e passiva em `EVOLUTIONS[item]`. O baú evolui antes de subir nível.
+
+| `EVENT` | Posição | `valor`; `extra` | Som sugerido |
+|---|---|---|---|
+| `bossWarning` | jogador, 5 s antes | chefe (posição em `BOSSES`); segundos | `bossWarning` |
+| `boss`, `bossDeath` | chefe | chefe | um golpe grave; `chest` |
+| `chargeWarning` | Açougueiro | ângulo; segundos | aviso curto |
+| `charge` | Açougueiro | ângulo; distância | `explosion` baixo |
+| `stompWarning`, `stomp` | Colosso | raio; segundos, no aviso | aviso; `explosion` |
+| `plate` | Colosso | placas que restam | `ice` ou um novo |
+| `split` | Colmeia que morreu | em quantas | `bloatedBlast` |
+| `nest`, `nestDeath` | ninho | | nenhum |
+| `howl` | Uivador, a cada 2 s | raio; quantos acelerou | uivo baixo |
+| `clean` | Faxineiro, só se limpou alguém | raio; quantos | nenhum |
+| `goo` | Gordo morto | raio; segundos | `oilPool` baixo |
+| `digWarning` | onde o Escavador vai surgir | segundos | nenhum |
+| `emerge` | Escavador | | nenhum |
+| `evolve` | baú | item | `levelUp` ou um novo |
+| `bolt` | zumbi atingido pela Tempestade | | `shock` |
+| `victory` | Colosso | | novo |
+
+A Colmeia só conta como vencida, com `bossDeath` e baú, quando as três partes morrem.
+
+## Arsenal: o que há de novo
+
+O personagem começa com o par dele, que o jogador mira. **Todo o resto entra por carta e dispara sozinho**, de qualquer família: até 6 armas (contando as duas da mão) e 6 passivas (`CARRY`). Um Rifle Tesla que veio por carta é automático; na mão do Eletricista, não. São 30 armas, 20 passivas e 15 evoluções. As armas novas estão em `arms.blood`.
+
+### O que muda para a página
+
+- **Carta de troca não existe mais** (`CARD.swap` nunca sai). A carta de cura passou do item 24 para o **50**; `sim.cards()` já trata disso.
+- **Quem está na mão:** `sim.fireItem` e `sim.prepItem` (posição em `ITEMS`, ou -1). **Não procure mais pelo `slot`:** o jogador pode ter três detonadores, e só um é o da mão. Isso vale para `inHand` em `hud.mjs` e `GUNS` em `render/from-sim.mjs`.
+- **Categoria nesta partida:** `sim.slot(item)` devolve `automática` para detonador e preparador que vieram por carta. `sim.cards()` já usa.
+- **`about(s)` agora também lê `s(3)`, o próprio nível**, para dizer o que muda nos níveis 3 e 5. Quem chama com `k => sim.stat(item, nivel, k)` não precisa mudar nada.
+- **`H.items` tem 50 posições e `H.evolved` foi para 264.** `throws` passou a 128 vagas e 8 campos: o último é quantas vezes já quicou ou respingou. `puddles` tem 7: o último é 1 quando a poça não fere nem atrasa o jogador.
+- **O óleo e o fogo que caem sozinhos não atrapalham o jogador.** Só a poça que ele mirou o atrasa, e só o Napalm o queima.
+- **Regra nova de ameaça:** `hordeHp`, que os menus ainda não usam. Proposta para `THREATS`: `hordeHp: 1.2` na ameaça 5 e `hordeHp: 1.5` na 8, junto do que já está lá. O `smoke.mjs` já mede com ela.
+- **Desenhe diferente a poça que não faz mal** (último campo de `puddles` igual a 1), senão o jogador desvia dela à toa.
+- **`ARSENAL`**, em `sim.mjs`, traz a família de cada item novo e se ele já vem liberado. Os menus ainda não os conhecem: **enquanto não entrarem em `meta/data.mjs`, nenhum deles sai nas cartas**, porque `buildConfig` não os põe em `pool`.
+
+### Seção `arms`: os engenhos
+
+Uma só seção para tudo que as armas novas põem no mundo: `sim.sections.arms`, até 512, campos em `ARM`.
+
+| Campo | O que é |
+|---|---|
+| `x`, `y` | centro; na Cerca, no Feixe e no Aspersor, a ponta de cá |
+| `vx`, `vy` | velocidade; **na Cerca, no Feixe e no Aspersor, a distância até a outra ponta** |
+| `life` | segundos restantes; nas peças permanentes não diz nada |
+| `item` | posição em `ITEMS`: é por ele que se escolhe o desenho |
+| `angle` | para onde aponta, em radianos |
+| `radius` | tamanho do corpo ou da área; ver a tabela |
+| `aux` | número próprio da arma; ver a tabela |
+| `part` | 0 a peça, 1 o projétil dela (é o que separa a Torreta da bala) |
+
+| Item | Peças em `arms` | `radius` | `aux` |
+|---|---|---|---|
+| `sprinkler` | a máquina; um jato do centro até (`vx`, `vy`), e os outros em ângulos iguais | alcance | quantos jatos |
+| `tarball` | a bola; cresce de 1 a 1,4 vez enquanto rola | raio no começo | não use |
+| `embers`, `saw` | uma peça por brasa ou lâmina, sempre presente | raio de cada uma | posição na roda |
+| `lance`, `boomerang`, `shotgun`, `swarm` | um projétil por peça, `part` 1 | raio | bumerangue: volta, com ,5 quando está voltando |
+| `aura` | uma, no jogador | raio da aura | |
+| `storm` | uma por nuvem | raio da chuva | 0 a principal, 1 a segunda |
+| `fence` | um poste; o outro fica em (`x + vx`, `y + vy`) | metade do comprimento | |
+| `turret` | `part` 0 a torreta, apontada por `angle`; `part` 1 as balas | alcance; na bala, 3 | não use |
+| `timebomb` | a bomba; `life` é a contagem | raio da explosão | 1 à espera da segunda explosão |
+| `spikes` | o campo | raio | |
+| `laser` | uma por feixe, do jogador até (`vx`, `vy`) | meia largura | 0 o que mira |
+
+`firewall` não usa a seção: ergue poças de fogo (`puddles`, tipo 2) em linha ou em anel.
+
+### Eventos novos
+
+| `EVENT` | Posição | `valor`; `extra` | Som sugerido |
+|---|---|---|---|
+| `weapon` | jogador; na `turret`, a torreta | item; ângulo | um por arma: chiado do gelo na `lance`, zunido no `boomerang`, estampido na `shotgun`, vários assobios no `swarm`, tiro seco na `turret` (até 11 por segundo), fogo na `firewall`, algo pesado rolando na `tarball` |
+| `summon` | onde a máquina ficou | item; segundos | encaixe metálico; tique da `timebomb` |
+| `expire` | máquina que acabou | item; raio | desligar; estouro molhado da `tarball` |
+| `strike` | zumbi | item; dano | impacto baixo, um por quadro no máximo |
+| `crit` | zumbi | dano | estalo curto |
+| `swarmBlast`, `timebombBlast` | centro | raio | `explosion`, com `radius` |
+| `discharge` | centro da cerca, ou jogador | raio; item (`fence` choque, `aura` gelo) | `shock` ou `ice` |
+| `spring` | campo de espinhos | raio | metal saltando |
+
+- **`strike` e `crit` só saem de golpe avulso** (bala, chumbo, descarga, salto dos espinhos). Serra, Feixe, Brasas, Lança e Bumerangue ferem a cada passo e não avisam: o som deles é contínuo, enquanto a peça existir em `arms`.
+- A `storm` avisa cada raio com `bolt`, e os saltos com `arc`. As armas antigas mantêm os eventos que já tinham, agora também no automático: `flame` e `tesla` saem uma vez para cada jato ou raio, com o ângulo de cada um.
+
+### As armas
+
+Os níveis 2 e 4 aumentam os números; os níveis 3 e 5 mudam o comportamento. Os números estão em `data.blood`, e o texto pronto de cada nível, em `ITEMS[i].about`.
+
+| Id | Nome | Família | Forma de ataque | Nível 3 | Nível 5 | Evolução (passiva) |
+|---|---|---|---|---|---|---|
+| `missile` | Lança-mísseis | explosão | projétil reto | dois | três em leque | Fragmentação (Pólvora): cada explosão solta quatro |
+| `mortar` | Morteiro | explosão | cai do alto | quica uma vez | quica duas | Bombardeio (Estilhaços): três por vez |
+| `barrel` | Barril | explosão | armadilha; no automático já cai com o pavio aceso | dois | três | |
+| `charge` | Carga de demolição | explosão | armadilha; idem | duas | três | |
+| `mines` | Minas | explosão | armadilha atrás do jogador | duas | três | Campo minado (Pavio rápido): puxam os zumbis |
+| `drone` | Drone | explosão | companheiro que bombardeia | duas bombas | as bombas deixam óleo | Esquadrilha (Pólvora): mais dois drones |
+| `can` | Galão de óleo | óleo | poça | respinga em duas | respinga em quatro | Oleoduto (Mistura instável): a poça cresce |
+| `trail` | Rastro de óleo | óleo | trilha | duas faixas | larga cargas no meio | |
+| `sprinkler` | Aspersor | óleo | máquina que gira um jato | dois jatos | três, e deixa uma poça | |
+| `tarball` | Bola de piche | óleo | rola, esmaga e cobre de piche | deixa rastro de óleo | arrebenta em poça | |
+| `flame` | Lança-chamas | fogo | cone | outro, curto, para trás | para os três lados | Napalm (Sangue frio): fogo no chão |
+| `cocktail` | Coquetéis | fogo | focos ao acaso | dois | três | |
+| `embers` | Brasas | fogo | órbita larga; três | quatro | seis, e a roda abre e fecha | |
+| `firewall` | Muralha de fogo | fogo | linha entre o jogador e a horda | outra às costas | anel inteiro | |
+| `cryo` | Granada criogênica | gelo | área | quica uma vez | quica duas | Nevasca (Sangue frio): continua congelando |
+| `pulse` | Pulso criogênico | gelo | onda em volta | outra, maior, logo depois | as ondas empurram | |
+| `lance` | Lança de gelo | gelo | atravessa a fila | duas | três | Zero absoluto (Quebra-gelo): estilhaça quem já estava congelado |
+| `aura` | Aura gélida | gelo | aura: congela aos poucos | na hora, quem encosta | a cada 4 s estilhaça os congelados | |
+| `tesla` | Rifle Tesla | choque | raio em linha | dois | três em leque | Tempestade (Capacitor): raios em volta do alvo |
+| `coil` | Bobina | choque | arco no mais próximo | dois | três | |
+| `storm` | Nuvem de tempestade | choque | nuvem que segue a horda | dois raios por vez | duas nuvens | Supercélula (Luneta): chove óleo embaixo |
+| `fence` | Cerca elétrica | choque | linha entre dois postes | descarrega em volta ao acabar | duas em cruz | |
+| `saw` | Serra | neutra | lâminas em órbita curta; duas | três | quatro | Moedor (Carregador): varrem de perto até longe |
+| `boomerang` | Bumerangue | neutra | vai e volta | dois | quatro em cruz | Vendaval (Botas): sai de novo ao voltar, três vezes |
+| `turret` | Torreta | neutra | máquina que atira | cano duplo | até duas de pé | Sentinela (Fita isolante): três de pé, balas que atravessam |
+| `shotgun` | Escopeta | neutra | leque curto que empurra | também para trás | o chumbo atravessa | |
+| `swarm` | Enxame | explosão | mísseis que perseguem; três | cinco | oito | Praga (Eco): cada explosão solta outro |
+| `timebomb` | Bomba-relógio | explosão | fica onde você estava e conta 2 s | puxa a horda antes | estoura duas vezes | |
+| `spikes` | Campo de espinhos | neutra | chão que fere e atrasa | salta ao acabar | outro nasce no aglomerado | |
+| `laser` | Feixe | neutra | linha contínua, que vira devagar | outro para trás | três em estrela | Prisma (Olho clínico): acende encharcados e estilhaça congelados |
+
+**Passivas novas:** Carregador (`loader`, projéteis a mais), Luneta (`scope`, alcance e tamanho do que não explode), Olho clínico (`crit`, golpe direto triplo), Soro (`regen`), Couraça (`armor`), Fita isolante (`tape`, duração do que fica no chão), Combustível (`fuel`, dano das reações), Quebra-gelo (`icebreaker`, dano em quem está preso por gelo, piche ou choque), Trevo (`luck`, itens e baús) e Eco (`echo`, a arma dispara de novo).
+
+**Liberados e prêmios:** dos 26 novos, 18 já vêm liberados. Ficam para conquistas: `storm`, `laser`, `swarm`, `timebomb`, `crit`, `fuel`, `luck` e `echo`.
 
 ## Eventos e configuração da partida
 
@@ -206,9 +364,9 @@ São no máximo 128 eventos de cada tipo por passo, com vaga própria por tipo: 
 - **`hurt` sai a cada passo de contato**, com dano pequeno. Some o dano do quadro antes de escolher a força do som.
 - **`death` vem na mesma lista do último `hurt`.** Depois dele o mundo continua andando, sem o jogador.
 
-A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius`, `rerolls`, `fireDuration`, `groundFireImmune`, `shockJumps` e `shatterRadius`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage`, `spawnRate` e `elitesPerWave`. O resto (`cleanerAt`, `bossHp`, `colossusChain`) é aceito e ignorado, até existir na simulação. Todas as armas iniciais já existem. `info.furyAge` já traz o valor da partida.
+A configuração segue o contrato de `notas/menus-notas.md`. Vale hoje: `items`, `pool`, em `bonus` `hpMax`, `blastRadius`, `cooldown`, `pickupRadius`, `rerolls`, `fireDuration`, `groundFireImmune`, `shockJumps` e `shatterRadius`, e em `rules` `zombieSpeed`, `kitChance`, `furyAge`, `contactDamage`, `spawnRate`, `elitesPerWave`, `cleanerAt`, `bossHp`, `colossusChain` e o novo `hordeHp` (vida da horda e dos elites, sem os chefes). Todas as armas iniciais já existem. `info.furyAge` já traz o valor da partida.
 
-`sim.result()` devolve o que `menus.finish` espera, com `won: false`, `bosses: []` e `scrap: 0`, porque chefes e carta de sucata não existem ainda.
+`sim.result()` devolve o que `menus.finish` espera, com `won` e `bosses` de verdade e `scrap: 0`, porque não há carta de sucata.
 
 ## Notas para quem desenha
 

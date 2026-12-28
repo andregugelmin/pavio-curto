@@ -11,27 +11,31 @@
 <body class="pc">
 <canvas id="tela"></canvas>
 
+<div id="cortina" aria-hidden="true"></div>
 <div id="painel" hidden>
   <div id="ferido"></div>
   <div id="xp"><i></i><span></span></div>
   <div id="esquerda">
     <div id="vida" class="barra"><i></i><span></span></div>
-    <div id="prep" class="barra"><i></i><span></span></div>
-    <div id="isca" class="barra"><i></i><span></span></div>
+    <div id="prep" class="barra"><i></i><b></b><span></span></div>
+    <div id="isca" class="barra"><i></i><b></b><span></span></div>
     <ul id="itens"></ul>
   </div>
   <dl id="direita">
     <div id="tempo"></div>
+    <div id="semfim" hidden>modo sem fim</div>
     <div><dd id="abates"></dd><dt>abates</dt></div>
     <div><dd id="maior"></dd><dt>maior cadeia</dt></div>
     <div><dd id="vivos"></dd><dt>zumbis</dt></div>
   </dl>
   <div id="cadeia" hidden><b></b><span></span><i><b></b></i></div>
   <div id="aviso" role="status" hidden></div>
+  <div id="chefes"></div>
   <div id="marcas"></div>
   <div id="guia" role="status" hidden><p></p><div><span id="guia-tecla"></span><strong></strong></div><i><b></b></i></div>
 </div>
 <pre id="sons" hidden></pre>
+<div id="fps" hidden></div>
 
 <section id="subir" class="pc-veil" aria-labelledby="subir-titulo" hidden>
   <h1 id="subir-titulo"></h1>
@@ -40,24 +44,40 @@
 </section>
 
 <section id="bau" class="pc-veil" aria-labelledby="bau-titulo" hidden>
-  <h1 id="bau-titulo">Baú do elite</h1>
-  <svg viewBox="0 0 160 130" aria-hidden="true">
-    <path class="raios" d="M80 70L20 0h26zM80 70L62 0h36zM80 70L114 0h26z"/>
-    <g class="tampa"><path d="M20 62V44a20 20 0 0 1 20-20h80a20 20 0 0 1 20 20v18z"/><path class="ouro" d="M20 54h120v8H20zM44 24h10v38H44zM106 24h10v38h-10z"/></g>
-    <path d="M20 66h120v54H20z"/><path class="ouro" d="M20 66h120v8H20zM44 66h10v54H44zM106 66h10v54h-10zM70 60h20v26H70z"/>
-  </svg>
+  <h1 id="bau-titulo">Baú</h1>
+  <div class="arca" aria-hidden="true"><i class="raios"></i><span id="bau-arca"></span><span id="bau-icone"></span></div>
   <div class="carta"><strong id="bau-nome"></strong><span id="bau-tipo" class="tipo"></span><span id="bau-antes" class="pc-dim"></span><span id="bau-agora"></span></div>
   <button id="bau-ok" class="primary" data-nav>Continuar</button>
+</section>
+
+<section id="vitoria" class="pc-veil" aria-labelledby="vitoria-titulo" hidden>
+  <h1 id="vitoria-titulo">O Colosso caiu</h1>
+  <p id="vitoria-partida"></p>
+  <dl id="vitoria-numeros"></dl>
+  <p id="vitoria-sucata"></p>
+  <div class="pc-row"><button id="receber" class="primary" data-nav>Encerrar e receber</button><button id="semfim-ir" data-nav>Continuar sem fim</button></div>
+  <p class="pc-dim">No modo sem fim a horda só cresce e os chefes voltam mais fortes. A vitória já é sua.</p>
 </section>
 
 <section id="pausa" class="pc-veil" aria-labelledby="pausa-titulo" hidden>
   <h1 id="pausa-titulo">Pausa</h1>
   <p id="pausa-partida" class="pc-dim"></p>
-  <button id="continuar" class="primary" data-nav>Continuar</button>
-  <button id="opcoes" data-nav>Opções</button>
-  <button id="encerrar" data-nav>Encerrar partida</button>
-  <p class="pc-dim">Quem encerra recebe a sucata que já ganhou.</p>
+  <div id="pausa-corpo">
+    <div id="pausa-botoes">
+      <button id="continuar" class="primary" data-nav>Continuar</button>
+      <button id="enciclopedia" data-nav>Enciclopédia</button>
+      <button id="opcoes" data-nav>Opções</button>
+      <button id="encerrar" data-nav>Encerrar partida</button>
+    </div>
+    <ul id="pausa-itens" aria-label="Suas armas e passivas"></ul>
+  </div>
 </section>
+
+<dialog id="sair" class="pc-dialog" aria-labelledby="sair-titulo">
+  <h2 id="sair-titulo">Encerrar esta partida?</h2>
+  <p id="sair-texto"></p>
+  <div class="pc-row"><button id="sair-nao" data-nav>Continuar jogando</button><button id="sair-sim" class="danger" data-nav>Encerrar partida</button></div>
+</dialog>
 
 <div id="menus"></div>
 <div id="erro" class="pc-layer" role="alert" hidden></div>

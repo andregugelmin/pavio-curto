@@ -30,9 +30,12 @@ priv fn build_grid(w: [f32], z: [f32], mut g: [i32]) {
     let nz = w[H_NZ].to_u64()
     for i in 0..nz {
         let o = i * ZS
-        let c = cell_axis(z[o + 1], GH) * GW + cell_axis(z[o], GW)
-        g[NCELL + i] = g[c]
-        g[c] = i.to_i32()
+        // Escavador sob o chão fica fora da grade: nada o acha, então nada o fere
+        if z[o + Z_KIND] != KIND_DIGGER || z[o + Z_AUX] == DIG_OUT {
+            let c = cell_axis(z[o + 1], GH) * GW + cell_axis(z[o], GW)
+            g[NCELL + i] = g[c]
+            g[c] = i.to_i32()
+        }
     }
 }
 
@@ -48,11 +51,14 @@ pub fn add_zombie(mut w: [f32], mut z: [f32], x: f32, y: f32, kind: f32) {
     for f in 0..ZS { z[o + f] = 0.0 }
     z[o] = x
     z[o + 1] = y
-    z[o + Z_HP] = enemy_stat(k, 0) * horde_toughness(w[H_TIME])
+    z[o + Z_HP] = enemy_stat(k, 0) * horde_toughness(w[H_TIME]) * cfg(w, CFG_HORDE_HP)
     z[o + Z_KIND] = kind
     z[o + Z_SPEED] = (enemy_stat(k, 1) + r * enemy_stat(k, 2)) * cfg(w, CFG_ZOMBIE_SPEED)
     z[o + Z_PHASE] = phase
     if kind == KIND_SPITTER { z[o + Z_CD] = phase * SPIT_INTERVAL }
+    if kind == KIND_HOWLER { z[o + Z_CD] = phase * HOWL_EVERY }
+    if kind == KIND_CLEANER { z[o + Z_CD] = phase * CLEAN_EVERY }
+    if kind == KIND_DIGGER { z[o + Z_AUX] = DIG_UNDER }
 }
 
 @derive(Copy)
@@ -93,11 +99,16 @@ pub fn ring_point(mut w: [f32]) -> Point {
     Point { x: px + sx * RING_X, y: py }
 }
 
+/// Quando o inimigo entra; a ameaça antecipa o Faxineiro.
+priv fn enters_at(w: [f32], kind: u64) -> f32 {
+    if kind.to_f32() == KIND_CLEANER { cfg(w, CFG_CLEANER) } else { enemy_stat(kind, 4) }
+}
+
 /// Que inimigo nasce aos `t` segundos, dado um sorteio `r` em [0, 1).
-pub fn pick_kind(t: f32, r: f32) -> f32 {
+pub fn pick_kind(w: [f32], t: f32, r: f32) -> f32 {
     let left = r
-    for k in 1..N_KINDS {
-        if t >= enemy_stat(k, 4) {
+    for k in 1..N_COMMON {
+        if t >= enters_at(w, k) {
             left -= enemy_stat(k, 5)
             if left < 0.0 { return k.to_f32() }
         }
@@ -108,10 +119,17 @@ pub fn pick_kind(t: f32, r: f32) -> f32 {
 priv fn spawn_zombie(mut w: [f32], mut z: [f32]) {
     let at = ring_point(mut w)
     let r = rnd(mut w)
-    let kind = pick_kind(w[H_TIME], r)
+    let kind = pick_kind(w, w[H_TIME], r)
     // cuspidor não chega perto e por isso acumula: o excedente nasce andarilho
     if kind == KIND_SPITTER {
         if w[H_SPITTERS] >= MAX_SPITTERS { kind = KIND_WALKER } else { w[H_SPITTERS] += 1.0 }
+    }
+    // uivos e faxinas não se somam: além de poucos, só pesariam
+    if kind == KIND_HOWLER {
+        if w[H_HOWLERS] >= MAX_HOWLERS { kind = KIND_WALKER } else { w[H_HOWLERS] += 1.0 }
+    }
+    if kind == KIND_CLEANER {
+        if w[H_CLEANERS] >= MAX_CLEANERS { kind = KIND_WALKER } else { w[H_CLEANERS] += 1.0 }
     }
     add_zombie(mut w, mut z, at.x, at.y, kind)
     w[H_SPAWNED] += 1.0
@@ -143,6 +161,16 @@ priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
     while w[H_SPAWN_ACC] >= 1.0 {
         w[H_SPAWN_ACC] -= 1.0
         spawn_zombie(mut w, mut z)
+    }
+    if w[H_TIME] >= enemy_stat(KIND_NEST.to_u64(), 4) {
+        w[H_NEST_T] -= dt
+        if w[H_NEST_T] <= 0.0 {
+            w[H_NEST_T] = NEST_EVERY
+            if w[H_NESTS] < MAX_NESTS {
+                let at = ring_point(mut w)
+                add_nest(mut w, mut z, at.x, at.y)
+            }
+        }
     }
     w[H_BARREL_T] -= dt
     if w[H_BARREL_T] <= 0.0 {
@@ -196,7 +224,12 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let extra: f32 = 0.0
     let power = state_power(w[H_TIME])
     w[H_NELITE] = 0.0
+    w[H_NBOSS] = 0.0
+    w[H_REACH] = 0.0
     let spitters: f32 = 0.0
+    let howlers: f32 = 0.0
+    let cleaners: f32 = 0.0
+    let nests: f32 = 0.0
     for i in 0..nz {
         let o = i * ZS
         let x = z[o]
@@ -206,8 +239,14 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let age = z[o + Z_AGE] + dt
         z[o + Z_AGE] = age
         // fúria: quem está vivo há muito tempo acelera, para esperar não ser de graça
-        if age > fury_age && age - dt <= fury_age { emit(mut w, EV_ENRAGED, x, y, 0.0, 0.0) }
-        let speed = if age > fury_age { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
+        let heavy = is_heavy(kind)
+        let angry = age > fury_age && !heavy
+        if angry && age - dt <= fury_age { emit(mut w, EV_ENRAGED, x, y, 0.0, 0.0) }
+        let speed = if angry { z[o + Z_SPEED] * FURY_SPEED } else { z[o + Z_SPEED] }
+        if z[o + Z_HASTE] > 0.0 {
+            z[o + Z_HASTE] = std.f32.max(z[o + Z_HASTE] - dt, 0.0)
+            speed *= HOWL_SPEED
+        }
         // com o pavio aceso o estado é a reação que vem, e não corre
         if z[o + Z_STATE] != STATE_NONE && z[o + Z_FUSE] == 0.0 {
             z[o + Z_STATE_T] -= dt
@@ -216,15 +255,17 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let state = z[o + Z_STATE]
         if state != STATE_NONE {
             if state == STATE_FIRE {
-                z[o + Z_HP] -= FIRE_DPS * power * dt
+                wound(w, mut z, o, FIRE_DPS * power * dt)
                 if rnd(mut w) < FIRE_SPREAD * dt { spread_fire(mut w, mut z, g, i) }
             } else if state == STATE_SHOCK {
-                z[o + Z_HP] -= SHOCK_DPS * power * dt
+                wound(w, mut z, o, SHOCK_DPS * power * dt)
                 speed *= SHOCK_SLOW
             } else if state == STATE_TAR {
                 speed *= TAR_SLOW
+            } else if state == STATE_OIL {
+                speed *= OILY_SLOW
             } else if is_still(state) || state == STATE_SHATTERING {
-                speed = 0.0
+                speed *= if heavy { BOSS_CHILL } else { 0.0 }
             }
         }
         if z[o + Z_ELITE] != ELITE_NONE {
@@ -243,14 +284,14 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let dy = to_py + pvy * lead
         let lured = false
         // perdido no vapor: anda sem rumo
-        let lost = z[o + Z_CD] > 0.0 && kind != KIND_SPITTER
+        let lost = z[o + Z_CD] > 0.0 && gets_lost(kind)
         if lost {
             z[o + Z_CD] = std.f32.max(z[o + Z_CD] - dt, 0.0)
             let a = phase * 50.0 + age * 0.8
             dx = std.f32.cos(a)
             dy = std.f32.sin(a)
         }
-        if bait_on && !lost {
+        if bait_on && !lost && !heavy {
             let bx = bait_x - x
             let by = bait_y - y
             if bx * bx + by * by < BAIT_RADIUS * BAIT_RADIUS {
@@ -283,8 +324,54 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                 }
             }
         }
-        if d < body_of(z, o) + 7.0 && !is_still(state) {
+        let hidden = false
+        if kind >= KIND_HOWLER {
+            if kind == KIND_HOWLER {
+                howlers += 1.0
+                z[o + Z_CD] -= dt
+                if z[o + Z_CD] <= 0.0 && z[o + Z_HP] > 0.0 && !is_still(state) {
+                    z[o + Z_CD] = HOWL_EVERY
+                    howl(mut w, mut z, g, x, y)
+                }
+            } else if kind == KIND_CLEANER {
+                cleaners += 1.0
+                z[o + Z_CD] -= dt
+                if z[o + Z_CD] <= 0.0 && z[o + Z_HP] > 0.0 && !is_still(state) {
+                    z[o + Z_CD] = CLEAN_EVERY
+                    clean(mut w, mut z, g, x, y)
+                }
+            } else if kind == KIND_DIGGER {
+                hidden = z[o + Z_AUX] != DIG_OUT
+                if hidden {
+                    let under = z[o + Z_AUX] == DIG_UNDER
+                    vx = if under { to_px / d * DIG_SPEED } else { 0.0 }
+                    vy = if under { to_py / d * DIG_SPEED } else { 0.0 }
+                    dig(mut w, mut z, o, d, dt)
+                }
+            } else if kind == KIND_NEST {
+                nests += 1.0
+                z[o + Z_CD] -= dt
+                if z[o + Z_CD] <= 0.0 && z[o + Z_HP] > 0.0 && !over {
+                    z[o + Z_CD] = NEST_SPAWN
+                    let a = rnd(mut w) * std.f32.TAU
+                    add_zombie(mut w, mut z, x + std.f32.cos(a) * 26.0, y + std.f32.sin(a) * 26.0, KIND_WALKER)
+                    w[H_SPAWNED] += 1.0
+                }
+            } else if is_boss(kind) {
+                w[H_REACH] = std.f32.max(w[H_REACH], enemy_stat(kind.to_u64(), 3))
+                if kind == KIND_BUTCHER && w[H_CHARGE] != CHARGE_WALK {
+                    let run = if w[H_CHARGE] == CHARGE_RUN { CHARGE_SPEED } else { 0.0 }
+                    vx = std.f32.cos(w[H_CHARGE_A]) * run
+                    vy = std.f32.sin(w[H_CHARGE_A]) * run
+                }
+                z[o + Z_KX] = 0.0
+                z[o + Z_KY] = 0.0
+                list_boss(mut w, z, o)
+            }
+        }
+        if !hidden && d < body_of(z, o) + 7.0 && (heavy || !is_still(state)) && kind != KIND_NEST {
             touching += 1.0
+            if heavy { extra += 3.0 }
             if state == STATE_FIRE { extra += 1.0 }
             if z[o + Z_ELITE] != ELITE_NONE { extra += 2.0 }
         }
@@ -292,7 +379,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         let push_y: f32 = 0.0
         // afasta dos vizinhos para a horda não virar um ponto só; é a parte cara, então
         // cada metade da horda faz isso em passos alternados
-        if i % 2 == turn {
+        if i % 2 == turn && !heavy && !hidden {
             let c = cells_around(x, y, SPACING)
             for yy in c.y0..=c.y1 {
                 for xx in c.x0..=c.x1 {
@@ -324,10 +411,84 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
         z[o + Z_KY] *= decay
     }
     w[H_SPITTERS] = spitters
+    w[H_HOWLERS] = howlers
+    w[H_CLEANERS] = cleaners
+    w[H_NESTS] = nests
     if touching > 0.0 {
         let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * (std.f32.min(touching, CONTACT_CAP) + std.f32.min(extra, CONTACT_CAP)) * dt
         damage_player(mut w, hurt)
     }
+}
+
+/// O vapor confunde quem não usa a recarga para outra coisa.
+priv fn gets_lost(kind: f32) -> bool {
+    kind != KIND_SPITTER && kind != KIND_HOWLER && kind != KIND_CLEANER && kind != KIND_DIGGER && !is_heavy(kind)
+}
+
+/// Uivo: quem está em volta anda mais depressa até o próximo.
+priv fn howl(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32) {
+    let n: f32 = 0.0
+    let c = cells_around(x, y, HOWL_RADIUS)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                if dx * dx + dy * dy < HOWL_RADIUS * HOWL_RADIUS && !is_heavy(z[q + Z_KIND]) {
+                    z[q + Z_HASTE] = HOWL_EVERY + 0.2
+                    n += 1.0
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    emit(mut w, EV_HOWL, x, y, HOWL_RADIUS, n)
+}
+
+/// Faxina: tira o estado de quem está em volta. Pavio já aceso não se apaga.
+priv fn clean(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32) {
+    let n: f32 = 0.0
+    let c = cells_around(x, y, CLEAN_RADIUS)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                if dx * dx + dy * dy < CLEAN_RADIUS * CLEAN_RADIUS && z[q + Z_STATE] != STATE_NONE && z[q + Z_FUSE] == 0.0 {
+                    z[q + Z_STATE] = STATE_NONE
+                    z[q + Z_STATE_T] = 0.0
+                    n += 1.0
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    if n > 0.0 { emit(mut w, EV_CLEAN, x, y, CLEAN_RADIUS, n) }
+}
+
+/// Escavador sob o chão: chega perto, avisa onde vai surgir e sai. Uma vez só.
+priv fn dig(mut w: [f32], mut z: [f32], o: u64, d: f32, dt: f32) {
+    let x = z[o]
+    let y = z[o + 1]
+    if z[o + Z_AUX] == DIG_UNDER {
+        if d < DIG_REACH {
+            z[o + Z_AUX] = DIG_RISING
+            z[o + Z_CD] = DIG_NOTICE
+            emit(mut w, EV_DIG_WARNING, x, y, DIG_NOTICE, 0.0)
+        }
+        return
+    }
+    z[o + Z_CD] -= dt
+    if z[o + Z_CD] > 0.0 { return }
+    z[o + Z_CD] = 0.0
+    z[o + Z_AUX] = DIG_OUT
+    emit(mut w, EV_EMERGE, x, y, 0.0, 0.0)
 }
 
 const SPACING: f32 = 16.0
@@ -396,7 +557,7 @@ priv fn spread_fire(mut w: [f32], mut z: [f32], g: [i32], i: u64) {
 /// Vida com que o elite nasceu: sai da idade dele, porque a horda endurece com o tempo.
 priv fn elite_full_hp(w: [f32], z: [f32], o: u64) -> f32 {
     let born = std.f32.max(w[H_TIME] - z[o + Z_AGE], 0.0)
-    enemy_stat(z[o + Z_KIND].to_u64(), 0) * horde_toughness(born) * ELITE_HP
+    enemy_stat(z[o + Z_KIND].to_u64(), 0) * horde_toughness(born) * cfg(w, CFG_HORDE_HP) * ELITE_HP
 }
 
 /// Publica o elite na lista que a página usa para a barra de vida e a seta.
@@ -452,7 +613,7 @@ priv fn step_elites(mut w: [f32], mut z: [f32], dt: f32) {
         let modifier = if i == 0 { w[H_ELITE_MOD] } else { draw_modifier(mut w) }
         let at = ring_point(mut w)
         let r = rnd(mut w)
-        let kind = pick_elite_kind(w[H_TIME], r)
+        let kind = pick_elite_kind(w, w[H_TIME], r)
         if kind == KIND_SPITTER { w[H_SPITTERS] += 1.0 }
         add_elite(mut w, mut z, at.x, at.y, kind, modifier)
         w[H_SPAWNED] += 1.0
@@ -462,10 +623,17 @@ priv fn step_elites(mut w: [f32], mut z: [f32], dt: f32) {
 }
 
 /// O elite é um dos inimigos que já entraram, com chance igual.
-priv fn pick_elite_kind(t: f32, r: f32) -> f32 {
-    let n: u64 = 0
-    for k in 0..N_KINDS {
-        if t >= enemy_stat(k, 4) { n += 1 }
+priv fn pick_elite_kind(w: [f32], t: f32, r: f32) -> f32 {
+    let n: f32 = 0.0
+    for k in 0..N_COMMON {
+        if t >= enters_at(w, k) { n += 1.0 }
     }
-    std.f32.floor(r * n.to_f32() * 0.9999)
+    let left = std.f32.floor(r * n * 0.9999)
+    for k in 0..N_COMMON {
+        if t >= enters_at(w, k) {
+            if left == 0.0 { return k.to_f32() }
+            left -= 1.0
+        }
+    }
+    KIND_WALKER
 }

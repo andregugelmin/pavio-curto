@@ -1,26 +1,35 @@
 // A página do jogo: entrada, passo fixo, cartas, pausa e a passagem entre menus e partida.
 // Quem desenha é render/, quem toca é audio/, quem guarda o progresso é meta/, e as regras do jogo
 // ficam na simulação em Blood (sim.mjs faz a ponte).
-import { Sim, H, Z, EVENT, PICK, ITEM_IDS, STEP } from './sim.mjs';
+import { Sim, H, Z, BOSS, EVENT, OVER, PICK, ITEM_IDS, STEP } from './sim.mjs';
 import { createRenderer } from './render/renderer.mjs';
+import { loadArt } from './render/art.mjs';
 import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
 import { createAudio } from './audio/audio.mjs';
 import { createEventSounds, createSoundLog } from './sound.mjs';
 import { createFeel } from './feel.mjs';
 import { createEffects } from './effects.mjs';
 import { createGuide, canGuide } from './guide.mjs';
+import { createTips } from './tips.mjs';
+import { createDiscoveries } from './discover.mjs';
 import { createMarkers } from './markers.mjs';
 import { createHud } from './hud.mjs';
+import { createFpsMeter } from './fps.mjs';
 import { SaveStore } from './meta/save.mjs';
 import { createMenus } from './meta/screens.mjs';
 import { CHARACTERS } from './meta/data.mjs';
-import { buildConfig, newProgress } from './meta/rules.mjs';
+import { ARROWS } from './meta/controls.mjs';
+import { ENTRY_IDS } from './meta/codex.mjs';
+import { buildConfig, discover, formatNumber, formatTime, newProgress, readResult, scrapFor } from './meta/rules.mjs';
+import { createPortraits } from './render/portraits.mjs';
 import { installNav } from './meta/nav.mjs';
+import { iconArt } from './meta/art.mjs';
+import { createShowcase } from './showcase.mjs';
 
 const $ = id => document.getElementById(id);
 const tela = $('tela');
 // tempo de jogo entre a morte e a tela de resultado, para a morte ser vista
-const DEATH_PAUSE = 1.6;
+const DEATH_PAUSE = 1.6, WIN_PAUSE = 2.4;
 // depois de um engasgo o jogo anda no máximo isto e esquece o resto
 const MAX_STEPS = 6;
 
@@ -29,30 +38,42 @@ const store = new SaveStore(() => localStorage);
 const audio = createAudio();
 const log = createSoundLog(audio, $('sons'));
 const sounds = createEventSounds(log.play, log);
-const hud = createHud(), feel = createFeel(), markers = createMarkers(), effects = createEffects();
-let sim, drawer, frames, menus;
+const hud = createHud(() => store.prefs.keys), feel = createFeel(), markers = createMarkers(), effects = createEffects();
+let sim, drawer, frames, menus, showcase, meter;
 
 /// A partida em curso, ou null nos menus. `practice`: começou pelo console e não vale progresso.
 let run = null;
 let paused = false;
 /// A partida guiada, enquanto o jogador não aprendeu.
 let guide = null;
-/// Baús abertos que ainda não foram mostrados: [item, nível].
+/// As dicas de primeira vez, e o que foi encontrado para a enciclopédia. Null em partida de teste.
+let tips = null, finds = null;
+/// Baús abertos que ainda não foram mostrados: [item, nível], ou [item, 'evolve'] quando a arma evoluiu.
 let chests = [];
 const GREED = ITEM_IDS.indexOf('greed');
 
 // ---- entrada ----
 
-const keys = new Set();
+/// Os comandos de andar que estão apertados.
+const walking = new Set();
 // posição do mouse na tela; vira posição no mapa a cada passo, porque a câmera anda
 const mouse = { sx: innerWidth / 2 + 100, sy: innerHeight / 2, fire: false, prep: false, bait: false, tapFire: false, tapPrep: false, tapBait: false };
 let zoom = 1, dpr = 1;
 
 const release = () => {
-  keys.clear();
+  walking.clear();
   mouse.fire = mouse.prep = mouse.bait = mouse.tapFire = mouse.tapPrep = mouse.tapBait = false;
 };
 const point = ev => { mouse.sx = ev.clientX; mouse.sy = ev.clientY; };
+/// Aperta (`down`) ou solta o comando ligado a uma tecla ou botão do mouse. O toque fica guardado até o passo seguinte.
+function press(code, down) {
+  const bound = store.prefs.keys, id = Object.keys(bound).find(k => bound[k] === code) ?? ARROWS[code];
+  if (!id || id === 'meter') return;
+  if (id === 'fire' || id === 'prep' || id === 'bait') {
+    mouse[id] = down;
+    if (down) mouse[{ fire: 'tapFire', prep: 'tapPrep', bait: 'tapBait' }[id]] = true;
+  } else if (down) walking.add(id); else walking.delete(id);
+}
 /// A partida está na frente e recebe o teclado.
 const inRun = () => run && !menus.visible;
 
@@ -61,6 +82,7 @@ function resize() {
   drawer.resize(innerWidth * dpr, innerHeight * dpr);
   // a janela mostra no máximo viewW x viewH do mapa: quem tem tela larga não vê o anel de nascimento
   zoom = Math.max(tela.width / sim.info.viewW, tela.height / sim.info.viewH);
+  meter.refresh();
 }
 
 function onKey(ev) {
@@ -69,7 +91,7 @@ function onKey(ev) {
   // com as cartas abertas, o espaço de quem jogava a isca não pode escolher por ele
   if (!paused && (ev.code === 'Space' || ev.code.startsWith('Arrow'))) ev.preventDefault();
   if (ev.repeat) return;
-  if (!$('bau').hidden) return;
+  if (!$('bau').hidden || !$('vitoria').hidden || $('sair').open) return;
   if (sim.choosing) {
     const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(ev.code);
     if (i >= 0) pick(i);
@@ -78,32 +100,49 @@ function onKey(ev) {
   }
   if (ev.code === 'Escape' && !sim.w[H.over]) { setPaused(!paused); return; }
   if (paused) return;
-  keys.add(ev.code);
-  if (ev.code === 'Space') mouse.bait = mouse.tapBait = true;
+  press(ev.code, true);
 }
 
 function listen() {
   addEventListener('resize', resize);
-  addEventListener('blur', release);
+  addEventListener('blur', () => {
+    release();
+    if (store.prefs.autoPause && inRun() && !paused && !waiting() && !sim.w[H.over]) setPaused(true);
+  });
+  // fechar a aba no meio da partida perde o que ela renderia
+  addEventListener('beforeunload', ev => { if (run && !run.practice && sim.w[H.over] !== OVER.dead) ev.preventDefault(); });
   addEventListener('keydown', onKey);
-  addEventListener('keyup', ev => { keys.delete(ev.code); if (ev.code === 'Space') mouse.bait = false; });
+  // o medidor vale em qualquer tela; F3 é a busca do navegador, por isso o preventDefault
+  addEventListener('keydown', ev => {
+    if (ev.code !== store.prefs.keys.meter || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    ev.preventDefault();
+    if (!ev.repeat) meter.toggle();
+  });
+  addEventListener('mousedown', ev => { if (`Mouse${ev.button}` === store.prefs.keys.meter) meter.toggle(); });
+  $('fps').addEventListener('mousemove', point);
+  addEventListener('keyup', ev => { press(ev.code, false); });
   tela.addEventListener('mousemove', point);
   tela.addEventListener('mousedown', ev => {
     point(ev);
-    if (ev.button === 0) mouse.fire = mouse.tapFire = true;
-    if (ev.button === 2) mouse.prep = mouse.tapPrep = true;
+    if (ev.button) ev.preventDefault();
+    press(`Mouse${ev.button}`, true);
   });
-  addEventListener('mouseup', ev => { if (ev.button === 0) mouse.fire = false; if (ev.button === 2) mouse.prep = false; });
+  addEventListener('mouseup', ev => press(`Mouse${ev.button}`, false));
   addEventListener('contextmenu', ev => ev.preventDefault());
 
   $('rerrolar').onclick = reroll;
   $('bau-ok').onclick = closeChest;
   $('continuar').onclick = () => setPaused(false);
   $('opcoes').onclick = () => menus.open('options', { back: () => $('opcoes').focus() });
-  $('encerrar').onclick = () => finishRun(true);
+  $('enciclopedia').onclick = () => menus.open('codex', { back: () => $('enciclopedia').focus() });
+  $('encerrar').onclick = askLeave;
+  $('receber').onclick = () => { if (settled()) finishRun(); };
+  $('semfim-ir').onclick = () => { if (settled()) goEndless(); };
+  $('sair-nao').onclick = () => $('sair').close();
+  $('sair-sim').onclick = () => { $('sair').close(); finishRun(true); };
   installNav({
-    scope: () => !inRun() ? null : !$('bau').hidden ? $('bau') : !$('subir').hidden ? $('subir') : !$('pausa').hidden ? $('pausa') : null,
-    back: () => {}, // o Esc da partida é o de onKey
+    scope: () => !inRun() ? null : $('sair').open ? $('sair') : !$('vitoria').hidden ? $('vitoria') : !$('bau').hidden ? $('bau') : !$('subir').hidden ? $('subir') : !$('pausa').hidden ? $('pausa') : null,
+    back: () => $('sair').close(), // fora da pergunta, o Esc da partida é o de onKey
   });
   // os mesmos dois sons para cartas, pausa e menus: um ao passar de um botão a outro, outro ao escolher
   addEventListener('focusin', ev => { if (ev.target.closest?.('[data-nav]') && ev.relatedTarget) log.play('cardHover'); });
@@ -115,16 +154,29 @@ function listen() {
 
 // ---- partida ----
 
+/// A tela escurece e abre: a troca entre menu e partida não é um corte seco.
+function curtain() {
+  if (store.prefs.calm) return;
+  $('cortina').getAnimations().forEach(a => a.cancel());
+  $('cortina').animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+}
+
 /// Começa uma partida com a configuração dos menus (contrato em notas/menus-notas.md).
 function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false } = {}) {
+  curtain();
   sim.restart(seed, config);
-  run = { config, practice, ending: 0, diedAt: 0 };
+  run = { config, practice, ending: 0 };
   menus.hide();
   late = 0; paused = false; chests = [];
   guide = !practice && store.prefs.tips && canGuide(sim) ? createGuide(sim) : null;
+  tips = practice ? null : createTips(store.prefs.learned, id => store.setPrefs({ learned: [...store.prefs.learned, id] }));
+  finds = practice ? null : createDiscoveries(store.progress.seen, ids => {
+    const known = ids.filter(id => ENTRY_IDS.includes(id));
+    if (known.length) store.updateProgress(p => discover(p, known));
+  });
   frames.reset(); drawer.reset(); hud.reset(); feel.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
   $('painel').hidden = false;
-  $('subir').hidden = $('pausa').hidden = $('bau').hidden = true;
+  $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
   document.activeElement?.blur();
   release();
   resize();
@@ -133,13 +185,40 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
 /// Fecha a partida e passa o resultado aos menus, uma única vez.
 function finishRun(quit = false) {
   if (!run) return;
-  const { practice, diedAt } = run, result = { ...sim.result(), quit };
-  // o relógio da simulação segue andando na pausa da morte; o que vale é a hora em que ela chegou
-  if (diedAt) result.time = diedAt;
+  const { practice, wonLevel } = run, result = { ...sim.result(), quit, ...(wonLevel && { wonLevel }) };
   run = null; paused = false;
   release();
-  $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('bau').hidden = true;
+  $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
+  audio.pause(false);
+  curtain();
   if (practice) menus.open(); else menus.finish(result);
+}
+
+/// A partida acabou e a pausa para ver o fim passou.
+function endRun() {
+  if (sim.w[H.over] === OVER.won) openVictory(); else finishRun();
+}
+/// Venceu: mostra o que a partida rendeu e pergunta se ela continua.
+function openVictory() {
+  if (!$('vitoria').hidden || chests.length) return;
+  opened = performance.now();
+  release();
+  run.wonLevel = sim.w[H.level];
+  const result = sim.result(), { character, threat } = run.config;
+  $('vitoria-partida').textContent = `${CHARACTERS[character].name}, ameaça ${threat}, nível ${result.level}`;
+  $('vitoria-numeros').innerHTML = [[formatTime(result.time), 'de partida'], [formatNumber(result.kills), 'abates'], [formatNumber(result.bestChain), 'maior cadeia']]
+    .map(([n, label]) => `<div><dd>${n}</dd><dt>${label}</dt></div>`).join('');
+  $('vitoria-sucata').textContent = run.practice ? 'Partida de teste: nada dela será guardado.' : `${formatNumber(scrapFor(readResult(result)).total)} de sucata, mais as conquistas.`;
+  $('vitoria').hidden = false;
+  audio.pause(true);
+  $('receber').focus();
+}
+function goEndless() {
+  $('vitoria').hidden = true;
+  sim.endless();
+  run.ending = 0;
+  audio.pause(false);
+  document.activeElement?.blur();
 }
 
 function setPaused(on) {
@@ -150,7 +229,16 @@ function setPaused(on) {
   if (!on) { document.activeElement?.blur(); return; }
   const { character, threat } = run.config;
   $('pausa-partida').textContent = `${CHARACTERS[character].name}, ameaça ${threat}`;
+  hud.loadout(sim);
   $('continuar').focus();
+}
+
+function askLeave() {
+  const { total } = scrapFor(readResult(sim.result()));
+  $('sair-texto').textContent = run.practice ? 'É uma partida de teste: nada dela será guardado.'
+    : `Ela termina agora e não dá para voltar. Você leva ${formatNumber(total)} de sucata e as conquistas que já cumpriu.`;
+  $('sair').showModal();
+  $('sair-nao').focus();
 }
 
 let opened = 0;
@@ -177,19 +265,20 @@ function openChest() {
   $('bau').classList.toggle('calmo', store.prefs.calm);
   $('bau').hidden = false;
   audio.pause(true);
-  log.play('chest');
+  log.play(chests[0][1] === 'evolve' ? 'evolve' : 'chest');
   $('bau-ok').focus();
 }
+// quem estava com o botão apertado não fecha sem ver
+const settled = () => performance.now() - opened > 500;
 function closeChest() {
-  // quem estava com o botão apertado não fecha sem ver
-  if (performance.now() - opened < 500) return;
+  if (!settled()) return;
   $('bau').hidden = true;
   chests.shift();
   audio.pause(false);
   document.activeElement?.blur();
 }
-/// O jogo espera por uma tela: cartas ou baú.
-const waiting = () => sim.choosing || chests.length > 0;
+/// O jogo espera por uma tela: cartas, baú ou vitória.
+const waiting = () => sim.choosing || chests.length > 0 || !$('vitoria').hidden;
 
 function pick(i) {
   // quem estava clicando na horda não escolhe carta sem querer
@@ -200,10 +289,10 @@ function pick(i) {
 function reroll() { if (sim.choosing && sim.w[H.rerolls]) { sim.reroll(); openCards(); } }
 
 function readInput() {
-  const held = (a, b) => keys.has(a) || keys.has(b) ? 1 : 0, w = sim.w;
+  const held = id => walking.has(id) ? 1 : 0, w = sim.w;
   const input = {
-    ax: held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'),
-    ay: held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp'),
+    ax: held('right') - held('left'),
+    ay: held('down') - held('up'),
     mx: w[H.px] + (mouse.sx - innerWidth / 2) * dpr / zoom,
     my: w[H.py] + (mouse.sy - innerHeight / 2) * dpr / zoom,
     // o toque fica guardado até o passo seguinte: um clique mais curto que um quadro não se perde
@@ -220,18 +309,21 @@ function step(input = readInput()) {
   sounds.listen(sim);
   feel.listen(sim);
   effects.listen(sim);
-  sim.eachEvent((type, x, y, item, level) => { if (type === EVENT.chest) chests.push([item, level]); });
+  sim.eachEvent((type, x, y, item, level) => { if (type === EVENT.chest) chests.push([item, level]); if (type === EVENT.evolve) chests.push([item, 'evolve']); });
   if (guide) {
     guide.update(input);
     if (guide.done) { guide = null; store.setPrefs({ tips: false }); }
   }
+  tips?.update(sim, !!guide);
+  finds?.listen(sim);
   drawer.stamp(sectionsFromSim(sim, marks));
-  if (sim.w[H.over]) { run.diedAt ||= sim.w[H.time]; run.ending += STEP; }
+  if (sim.w[H.over]) run.ending += STEP;
 }
 
 /// O que merece uma seta na borda quando está fora da tela. Kit, só o mais próximo e só para quem precisa.
 function offscreen() {
-  const { w } = sim, out = [], { picks, elites } = sim.sections;
+  const { w } = sim, out = [], { picks, elites, bosses } = sim.sections;
+  for (let i = 0; i < w[bosses.count]; i++) { const o = bosses.base + i * bosses.stride; out.push({ kind: 'boss', x: w[o + BOSS.x], y: w[o + BOSS.y] }); }
   for (let i = 0; i < w[elites.count]; i++) { const o = elites.base + i * elites.stride; out.push({ kind: 'elite', x: w[o], y: w[o + 1] }); }
   let kit = null, near = Infinity;
   for (let i = 0; i < w[picks.count]; i++) {
@@ -247,8 +339,10 @@ function offscreen() {
 
 /// Desenha o estado atual e atualiza o painel. `steps`: quantos passos andaram desde o último desenho.
 function show(t, steps, alpha) {
-  const { calm } = store.prefs, tip = sim.w[H.over] ? null : guide?.view;
-  const scene = frames.next({ time: t, steps, alpha, zoom, calm, shake: feel.shake });
+  const { calm } = store.prefs, tip = sim.w[H.over] ? null : guide?.view ?? tips?.view;
+  const scene = frames.next({ time: t, steps, alpha, zoom, calm,
+    // com o jogo parado a tela também para
+    shake: paused || waiting() ? 0 : feel.shake * store.prefs.shake });
   drawer.draw(effects.into(scene, sim));
   hud.update(sim, t, { calm, prize: feel.prize, tip });
   markers.update(sim, { scale: zoom / dpr, camera: scene.camera, mouse, things: offscreen(), target: tip?.target });
@@ -263,9 +357,14 @@ function show(t, steps, alpha) {
 let last = 0, late = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
+  meter.begin(ms);
+  turn(ms);
+  meter.end();
+}
+function turn(ms) {
   const t = ms / 1000, passed = Math.max(0, t - last);
   last = t;
-  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1 }); return; }
+  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1 }); if (!run) showcase.frame(t, passed); return; }
   let steps = 0;
   if (!paused && !waiting()) {
     late = Math.min(late + passed * feel.speed(passed), MAX_STEPS * STEP);
@@ -279,14 +378,19 @@ function frame(ms) {
   // com a Ganância as faixas são menores: o som recebe a cadeia na medida das faixas normais
   const ease = 1 - sim.stat(GREED, sim.level(GREED), 0);
   audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult] });
-  if (run.ending > DEATH_PAUSE) finishRun();
+  if (ended()) endRun();
 }
+const ended = () => run.ending > (sim.w[H.over] === OVER.won ? WIN_PAUSE : DEATH_PAUSE);
 
 // ---- opções ----
 
 function applyPrefs(prefs) {
   audio.setVolume(prefs);
   audio.setMuted(prefs.muted);
+  drawer.setColorblind(prefs.colorblind);
+  drawer.setQuality(prefs.quality);
+  document.documentElement.style.setProperty('--painel', prefs.panel);
+  meter.refresh();
 }
 
 // ---- console ----
@@ -295,7 +399,7 @@ const freshConfig = () => buildConfig(newProgress(), 'sapador', 1);
 
 /// Para depurar e para os robôs. Partida começada por aqui não mexe no progresso salvo.
 const debug = {
-  mundo: () => sim.w, zumbis: () => sim.z, mouse, keys, H, Z,
+  mundo: () => sim.w, zumbis: () => sim.z, mouse, walking, H, Z,
   /// Partida nova, de propósito igual para a mesma semente.
   recomecar: (seed, config = freshConfig()) => startRun(config, { seed, practice: true }),
   /// jogo.avancar(600) simula 10 segundos de uma vez e desenha; para quando abre uma escolha de carta,
@@ -311,7 +415,7 @@ const debug = {
       sounds.flush(0, 0, log.ask);
     }
     show(performance.now() / 1000, Math.max(1, i), 1);
-    if (run.ending > DEATH_PAUSE) finishRun();
+    if (ended()) endRun();
     return i;
   },
   /// Joga sozinho até `segundos` de partida, ou até `parar(mundo)` dar verdadeiro; deixa o jogo congelado.
@@ -331,7 +435,7 @@ const debug = {
     }
     debug.avancar(0);
     const w = sim.w;
-    return { tempo: w[H.time], vida: w[H.hp], nivel: w[H.level], abates: w[H.kills], maior: w[H.best], fim: !!w[H.over] };
+    return { tempo: w[H.time], vida: w[H.hp], nivel: w[H.level], abates: w[H.kills], maior: w[H.best], fim: w[H.over], chefes: sim.result().bosses };
   },
   /// Joga como quem só faz o que as dicas mandam (novato.mjs), até `parar(dica)` ou `segundos`; congela no fim.
   async novato(parar = () => false, segundos = 60) {
@@ -348,6 +452,10 @@ const debug = {
     debug.avancar(0);
     return { dica: guide?.view?.id ?? null, tempo: sim.w[H.time], maior: sim.w[H.best] };
   },
+  /// Liga as dicas de primeira vez na partida atual, todas como não vistas.
+  dicas() { if (!run) debug.recomecar(); return tips = createTips([], () => {}); },
+  /// Marca a enciclopédia inteira como vista, ou volta ao zero. Mexe no progresso salvo.
+  enciclopedia: (tudo = true) => store.updateProgress(p => ({ ...p, seen: tudo ? ENTRY_IDS : [] })),
   pausar: v => { paused = v; },
   /// O que os eventos pediram de som desde o começo: { eventos, sons, faltam }. jogo.sons.painel() mostra ao vivo.
   sons: Object.assign(() => log.report(), { painel: log.panel, limpar: log.clear }),
@@ -355,23 +463,31 @@ const debug = {
   guia() { if (!run) debug.recomecar(); return guide = createGuide(sim); },
   /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
   bau(item, nivel) { if (!run) debug.recomecar(); chests.push([item, nivel]); debug.avancar(0); },
+  /// O que a partida atual devolveria aos menus agora.
+  resultado: () => sim.result(),
+  semfim: goEndless,
   escolher: i => { opened = 0; pick(i); },
 };
 
 try {
-  const res = await fetch('zumbis.wasm');
+  const [res, art] = await Promise.all([fetch('zumbis.wasm'), loadArt()]);
   if (!res.ok) throw new Error(`zumbis.wasm respondeu ${res.status}`);
   sim = await Sim.create(await WebAssembly.compile(await res.arrayBuffer()), 1);
-  drawer = createRenderer(tela, optionsFromSim(sim));
+  drawer = createRenderer(tela, { ...optionsFromSim(sim), art });
   frames = new SimFrames(sim);
-  menus = createMenus({ root: $('menus'), store, onPlay: config => startRun(config), onPrefs: applyPrefs });
+  const picture = createPortraits(art, () => store.prefs.colorblind);
+  menus = createMenus({ root: $('menus'), store, picture, onPlay: config => startRun(config), onPrefs: applyPrefs });
+  showcase = createShowcase({ sim, drawer, frames, menus, calm: () => store.prefs.calm, zoom: () => zoom });
+  $('isca').querySelector('b').innerHTML = iconArt('bait');
+  $('bau-arca').innerHTML = iconArt('chest', { cls: 'fechada' }) + iconArt('chestOpen', { cls: 'aberta' });
+  meter = createFpsMeter({ root: $('fps'), sim, drawer, prefs: () => store.prefs });
   applyPrefs(store.prefs);
   audio.unlockOn(window);
   if (new URLSearchParams(location.search).has('sons')) log.panel(true);
   listen();
   resize();
   menus.open();
-  window.jogo = Object.assign(debug, { sim, menus, audio, store, desenho: drawer });
+  window.jogo = Object.assign(debug, { sim, menus, audio, store, desenho: drawer, fps: meter });
   requestAnimationFrame(frame);
 } catch (err) {
   $('erro').hidden = false;

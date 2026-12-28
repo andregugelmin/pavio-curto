@@ -9,6 +9,7 @@ const MARGIN = 44;
 const POINTERS = {
   kit: { label: 'Kit', color: '#f2f2ea', icon: '<path fill="#d63a3c" d="M8 3h4v5h5v4h-5v5H8v-5H3V8h5z"/>' },
   chest: { label: 'Baú', color: '#f0c040', icon: '<path fill="#5a3d08" d="M2 4h16v5H2zM2 11h6v2h4v-2h6v6H2z"/>' },
+  boss: { label: 'Chefe', color: '#ff3d3d', icon: '<path fill="#2a0505" d="M3 2l3 5h8l3-5 1 11-5 5H7l-5-5zM6 10l4 2-4 1zM14 10l-4 2 4 1z"/>' },
   elite: { label: 'Elite', color: '#ff6b63', icon: '<path fill="#3a0a08" d="M3 3l4 4h6l4-4v9l-4 5H7l-4-5zM6 9v3h3zM14 9v3h-3z"/>' },
 };
 
@@ -85,6 +86,7 @@ export function createMarkers() {
       const panels = things.length ? [$('esquerda'), $('direita')].map(el => el.getBoundingClientRect()) : [];
       // o contador da cadeia e o aviso ocupam o meio, em cima
       for (const id of things.length ? ['cadeia', 'aviso'] : []) if (!$(id).hidden) panels.push({ left: W / 2 - 170, right: W / 2 + 170, bottom: $(id).getBoundingClientRect().bottom });
+      const boss = things.length && $('chefes').firstChild ? $('chefes').getBoundingClientRect() : null;
       let n = 0;
       const cx = W / 2, cy = HH / 2;
       for (const t of things) {
@@ -95,6 +97,7 @@ export function createMarkers() {
         let x = cx + dx * k, y = cy + dy * k;
         // em cima há painel e contador: a seta desce para baixo deles
         for (const box of panels) if (x > box.left - 24 && x < box.right + 24 && y < box.bottom + 30) y = box.bottom + 30;
+        if (boss && x > boss.left - 24 && x < boss.right + 24 && y > boss.top - 30) y = boss.top - 30;
         point(n++, t.kind, x, y, Math.atan2(dy, dx));
       }
       for (let i = n; i < pool.length; i++) pool[i].hidden = true;

@@ -65,12 +65,13 @@ test "zumbi que fica para tras volta para o anel, e o aceso nao" {
 }
 
 test "cada inimigo entra no seu tempo" {
-    let seen: [u64; 4] = [0, 0, 0, 0]
-    for i in 0..1000 { seen[pick_kind(119.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    let w = empty_world()
+    let seen: [u64; 14] = [0; 14]
+    for i in 0..1000 { seen[pick_kind(w, 119.0, i.to_f32() / 1000.0).to_u64()] += 1 }
     assert seen[1] > 100 && seen[2] == 0 && seen[3] == 0
-    for i in 0..1000 { seen[pick_kind(121.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    for i in 0..1000 { seen[pick_kind(w, 121.0, i.to_f32() / 1000.0).to_u64()] += 1 }
     assert seen[2] > 40 && seen[3] == 0
-    for i in 0..1000 { seen[pick_kind(181.0, i.to_f32() / 1000.0).to_u64()] += 1 }
+    for i in 0..1000 { seen[pick_kind(w, 181.0, i.to_f32() / 1000.0).to_u64()] += 1 }
     assert seen[3] > 30
     assert seen[0] > 2000
 }

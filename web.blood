@@ -53,6 +53,20 @@ pub fn zb_choose(mut w: [f32], card: u32) {
     choose(mut w, card.to_u64())
 }
 
+/// Coluna `k` da tabela de inimigos: vida, velocidade, variação, raio, entra aos (s), fração.
+@export("zb_enemy_stat")
+pub fn zb_enemy_stat(kind: u32, k: u32) -> f32 {
+    if kind.to_u64() >= N_KINDS || k > 5 { return 0.0 }
+    enemy_stat(kind.to_u64(), k.to_u64())
+}
+
+/// Depois da vitória (`over` igual a 2), continua a partida no modo sem fim.
+@export("zb_endless")
+pub fn zb_endless(mut w: [f32], mut z: [f32]) {
+    if w.len() < WORLD_LEN { return }
+    endless(mut w, mut z)
+}
+
 /// Troca as três cartas, se ainda houver rerrolagem.
 @export("zb_reroll")
 pub fn zb_reroll(mut w: [f32]) {

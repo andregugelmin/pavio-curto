@@ -1,6 +1,7 @@
 // O painel da partida e as cartas, em HTML por cima do desenho. Só lê a simulação.
-import { H, ITEMS, ITEM_IDS, HEAL_CARD, ELITES, CARD } from './sim.mjs';
-import { fuseBar } from './meta/art.mjs';
+import { H, BOSS, BOSSES, CARD, ELITES, EVOLUTIONS, HEAL_CARD, HIVELING, ITEMS, ITEM_IDS, KIND, OVER } from './sim.mjs';
+import { fuseBar, iconArt } from './meta/art.mjs';
+import { keyName } from './meta/controls.mjs';
 import { formatNumber, formatTime } from './meta/rules.mjs';
 import { TIERS } from './audio/audio.mjs';
 import { PRIZE_TIME } from './feel.mjs';
@@ -9,11 +10,30 @@ const $ = id => document.getElementById(id);
 const GREED = ITEM_IDS.indexOf('greed');
 /// O item da categoria que está na mão, ou -1.
 const inHand = (sim, slot) => ITEMS.findIndex((it, i) => it.slot === slot && sim.level(i) > 0);
+/// Nome do item agora: o da evolução, se ele já evoluiu.
+const nameOf = (sim, i) => (sim.evolved(i) ? EVOLUTIONS[i].name : ITEMS[i].name);
+/// Para onde um item leva: { text, ready }, ou null. `ready`: a evolução vem no próximo baú.
+function evolution(sim, i) {
+  const evo = EVOLUTIONS[i];
+  if (evo) {
+    if (sim.evolved(i)) return null;
+    const passive = ITEMS[evo.passive].name, has = sim.level(evo.passive) > 0;
+    return has && sim.level(i) === MAX_LEVEL ? { text: `Vira ${evo.name} no próximo baú`, ready: true }
+      : { text: `Nível ${MAX_LEVEL} e ${passive}${has ? ' (você tem)' : ''}: vira ${evo.name} num baú` };
+  }
+  const arms = Object.entries(EVOLUTIONS).filter(([arm, e]) => e.passive === i && sim.level(+arm) > 0 && !sim.evolved(+arm));
+  return arms.length ? { text: arms.map(([arm, e]) => `Leva ${ITEMS[arm].name} a ${e.name}`).join('. ') } : null;
+}
+/// Ícone do item pela posição em ITEMS; fora da lista é a cura.
+const art = (i, evolved) => iconArt(ITEM_IDS[i] ?? 'heal', { evolved });
+const evolutionLine = (sim, i) => { const e = evolution(sim, i); return e ? `<span class="evolui${e.ready ? ' ja' : ''}">${e.text}</span>` : ''; };
 const SLOTS = ['detonador', 'preparador', 'automática', 'passiva'];
 const FEMININE = new Set(['cryo', 'charge']);
 const comma = n => String(n).replace('.', ',');
 const MAX_LEVEL = 5;
 // do branco ao fogo: a cadeia esquenta a cada faixa do multiplicador
+const BOSS_NOTICE = 5;
+const BOSS_NAMES = { [KIND.butcher]: 'Açougueiro', [KIND.hive]: 'Colmeia', [HIVELING]: 'Colmeia dividida', [KIND.colossus]: 'Colosso' };
 const TIER_COLORS = { 1: '#eef0e8', 1.5: '#ffe08a', 2: '#ffc04d', 3: '#ff9a1f', 4: '#ff6a2b', 5: '#ff3d3d' };
 const CARD_KINDS = { [CARD.fresh]: 'Item novo', [CARD.heal]: 'Cura' };
 
@@ -31,7 +51,8 @@ function bar(id, part, text, cls, on) {
   if (cls && b.on !== on) b.el.classList.toggle(cls, b.on = on);
 }
 
-export function createHud() {
+/// `keys()`: os comandos em vigor, { up: 'KeyW', ... }.
+export function createHud(keys) {
   // a cadeia some do cabeçalho quando fecha; o painel segura o último valor para ele apagar devagar
   let shown, itemsKey;
 
@@ -68,20 +89,51 @@ export function createHud() {
   }
 
   function items(sim) {
-    const levels = ITEMS.map((_, i) => sim.level(i)), key = levels.join();
+    const levels = ITEMS.map((_, i) => sim.level(i)), key = levels.map((l, i) => l + (sim.evolved(i) ? '!' : '')).join();
     if (key === itemsKey) return;
     itemsKey = key;
     // primeiro o que está nas mãos, depois o que atira sozinho, por fim as passivas
     const order = ITEMS.map((it, i) => i).filter(i => levels[i]).sort((a, b) => SLOTS.indexOf(ITEMS[a].slot) - SLOTS.indexOf(ITEMS[b].slot) || a - b);
-    $('itens').innerHTML = order.map(i => ({ it: ITEMS[i], i })).map(({ it, i }) =>
-      `<li aria-label="${it.name}, nível ${levels[i]} de ${MAX_LEVEL}"><span>${it.name}</span>${fuseBar(levels[i], MAX_LEVEL)}<b>${levels[i] === MAX_LEVEL ? 'máximo' : `nível ${levels[i]}`}</b></li>`).join('');
+    $('itens').innerHTML = order.map(i => {
+      const state = sim.evolved(i) ? 'evoluida' : levels[i] === MAX_LEVEL ? 'maximo' : '';
+      return `<li class="${state} ${ITEMS[i].slot === 'passiva' ? 'passiva' : ''}" aria-label="${nameOf(sim, i)}, ${state === 'evoluida' ? 'evoluída' : `nível ${levels[i]} de ${MAX_LEVEL}`}">${art(i, sim.evolved(i))}${fuseBar(levels[i], MAX_LEVEL)}</li>`;
+    }).join('');
+    const hand = inHand(sim, 'preparador');
+    $('prep').querySelector('b').innerHTML = hand < 0 ? '' : art(hand, sim.evolved(hand));
   }
 
-  const KEYS = { left: 'esquerdo', right: 'direito', space: 'Espaço', WASD: 'W A S D' };
+  // cada chefe vivo tem uma barra; as partes da Colmeia dividem uma só
+  function bosses(sim) {
+    const { w, info } = sim, s = sim.sections.bosses, rows = new Map();
+    for (let i = 0; i < w[s.count] && w[H.over] === OVER.playing; i++) {
+      const o = s.base + i * s.stride, kind = w[o + BOSS.kind];
+      const row = rows.get(kind) ?? { hp: 0, max: 0, plates: 0, n: 0 };
+      row.n++; row.hp += w[o + BOSS.hp]; row.max += w[o + BOSS.hpMax]; row.plates = w[o + BOSS.plates];
+      rows.set(kind, row);
+    }
+    const parts = rows.get(HIVELING);
+    // quem já morreu saiu da lista, mas ainda conta na barra
+    shown.parts = parts ? Math.max(shown.parts, parts.n) : 0;
+    if (parts) parts.max *= shown.parts / parts.n;
+    const el = $('chefes'), key = [...rows.keys()].join();
+    if (shown.bosses !== key) {
+      shown.bosses = key;
+      el.innerHTML = [...rows.keys()].map(k => `<div><b>${BOSS_NAMES[k]}</b><span></span><i><b></b></i></div>`).join('');
+    }
+    [...rows].forEach(([kind, r], i) => {
+      const [, note, track] = el.children[i].children, armor = kind === KIND.colossus && r.plates > 0;
+      const chain = Math.min(w[H.chain], info.colossusChain);
+      const text = armor ? `${r.plates} ${r.plates === 1 ? 'placa' : 'placas'}. Cadeia perto dele: ${chain} de ${info.colossusChain}` : kind === HIVELING ? `${r.n} de ${shown.parts} partes` : '';
+      if (note.textContent !== text) note.textContent = text;
+      track.classList.toggle('placas', armor);
+      track.firstElementChild.style.width = `${(armor ? chain / info.colossusChain : r.hp / r.max) * 100}%`;
+    });
+  }
+
   // o mouse desenhado com o botão aceso: quem está jogando reconhece sem ler
-  const keyArt = k => k === 'left' || k === 'right'
-    ? `<svg viewBox="0 0 40 52" aria-label="Botão ${KEYS[k]}"><path fill="var(--fire)" d="${k === 'left' ? 'M19 3A16 16 0 0 0 4 19v4h15z' : 'M21 3a16 16 0 0 1 15 16v4H21z'}"/><rect x="3" y="2" width="34" height="48" rx="17"/><path d="M3 24h34M20 2v22"/></svg>`
-    : `<kbd>${KEYS[k]}</kbd>`;
+  const keyArt = (command, code = keys()[command]) => code === 'Mouse0' || code === 'Mouse2'
+    ? `<svg viewBox="0 0 40 52" aria-label="${keyName(code)}"><path fill="var(--fire)" d="${code === 'Mouse0' ? 'M19 3A16 16 0 0 0 4 19v4h15z' : 'M21 3a16 16 0 0 1 15 16v4H21z'}"/><rect x="3" y="2" width="34" height="48" rx="17"/><path d="M3 24h34M20 2v22"/></svg>`
+    : command === 'move' ? ['up', 'left', 'down', 'right'].map(c => `<kbd>${keyName(keys()[c])}</kbd>`).join('') : `<kbd>${keyName(code)}</kbd>`;
 
   function guide(view, py) {
     const el = $('guia');
@@ -104,7 +156,7 @@ export function createHud() {
   }
 
   return {
-    reset() { shown = { n: 0, mult: 1, t: -9, bump: -9, rise: -9, hp: 0, hurtAt: 0, pain: 0 }; itemsKey = ''; },
+    reset() { shown = { parts: 0, bosses: null, n: 0, mult: 1, t: -9, bump: -9, rise: -9, hp: 0, hurtAt: 0, pain: 0 }; itemsKey = ''; },
 
     /// `t` em segundos, do relógio da página. `prize` vem de feel.mjs; `tip`, de guide.mjs.
     update(sim, t, { calm, prize, tip }) {
@@ -113,10 +165,10 @@ export function createHud() {
       const hp = w[H.hp] / w[H.hpMax];
       bar('vida', hp, `Vida ${Math.ceil(w[H.hp])} de ${Math.round(w[H.hpMax])}`, 'baixa', hp < 0.35);
       const wait = (cd, name, ready) => cd > 0 ? `${name} em ${comma(cd.toFixed(1))} s` : `${name} ${ready}`;
-      const hand = inHand(sim, 'preparador'), prep = ITEMS[hand]?.name ?? 'Preparador';
+      const hand = inHand(sim, 'preparador'), prep = hand < 0 ? 'Preparador' : nameOf(sim, hand);
       bar('prep', 1 - w[H.prepCd] / w[H.prepMax], wait(w[H.prepCd], prep, FEMININE.has(ITEM_IDS[hand]) ? 'pronta' : 'pronto'), 'cheia', w[H.prepCd] <= 0);
       bar('isca', 1 - w[H.baitCd] / info.baitCooldown, wait(w[H.baitCd], 'Isca', 'pronta'), 'cheia', w[H.baitCd] <= 0);
-      if (!w[H.over]) write('tempo', formatTime(w[H.time]));
+      write('tempo', formatTime(w[H.time]));
       write('abates', formatNumber(w[H.kills]));
       write('maior', formatNumber(w[H.best]));
       write('vivos', formatNumber(w[H.nz]));
@@ -128,9 +180,12 @@ export function createHud() {
       $('ferido').style.opacity = pain.toFixed(2);
       items(sim);
       $('ferido').classList.toggle('fogo', w[H.inFire] > 0);
-      const coming = w[H.eliteMod] > 0 && !w[H.over];
+      bosses(sim);
+      $('semfim').hidden = !w[H.endless];
+      const left = (w[H.bossCalls] + 1) * info.bossEvery - w[H.time], boss = left > 0 && left <= BOSS_NOTICE && w[H.spawnOn];
+      const coming = (boss || w[H.eliteMod] > 0) && !w[H.over];
       $('aviso').hidden = !coming;
-      if (coming) write('aviso', `Elite chegando: ${ELITES[w[H.eliteMod]]}`);
+      if (coming) write('aviso', boss ? `${BOSSES[w[H.bossCalls] % BOSSES.length].name} em ${Math.ceil(left)}` : `Elite chegando: ${ELITES[w[H.eliteMod]]}`);
       chain(sim, t, calm, prize);
       guide(tip, w[H.py]);
     },
@@ -141,12 +196,13 @@ export function createHud() {
       $('subir-titulo').textContent = `Nível ${sim.w[H.level]}`;
       $('cartas').replaceChildren(...sim.cards().map((c, i) => {
         const b = document.createElement('button');
-        b.className = 'carta';
+        b.className = `carta ${c.type === CARD.heal ? 'cura' : c.slot === 'automática' ? 'automatica' : c.slot}`;
+        b.style.setProperty('--i', i);
         b.dataset.nav = '';
         const swap = c.type === CARD.swap && ITEMS[inHand(sim, c.slot)];
         const kind = swap ? `No lugar de ${swap.name}` : CARD_KINDS[c.type] ?? `Nível ${c.level}`;
         const level = c.type === CARD.heal ? '' : fuseBar(c.level, MAX_LEVEL);
-        b.innerHTML = `<span class="topo"><span>${c.slot}</span><span>tecla ${i + 1}</span></span><strong>${c.name}</strong><span class="tipo">${kind}${level}</span><span>${c.about}</span>`;
+        b.innerHTML = `<span class="topo"><span>${c.slot}</span><kbd aria-label="tecla ${i + 1}">${i + 1}</kbd></span><span class="quadro">${c.type === CARD.heal ? iconArt('heal') : art(c.item, sim.evolved(c.item))}</span><strong>${c.name}</strong><span class="tipo">${kind}${level}</span><span>${c.about}</span>${c.type === CARD.heal ? '' : evolutionLine(sim, c.item)}`;
         b.onclick = () => pick(i);
         return b;
       }));
@@ -154,8 +210,26 @@ export function createHud() {
       $('rerrolar').setAttribute('aria-disabled', left ? 'false' : 'true');
     },
 
-    /// Preenche a tela do baú: o que veio, de que nível para que nível. Item fora da lista é cura.
+    /// O que o jogador tem na mão, para a pausa.
+    loadout(sim) {
+      const have = ITEMS.map((it, i) => ({ ...it, i, level: sim.level(i) })).filter(it => it.level > 0)
+        .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || a.i - b.i);
+      $('pausa-itens').innerHTML = have.map(it => `<li>${art(it.i, sim.evolved(it.i))}<strong>${nameOf(sim, it.i)}</strong><span class="tipo">${it.slot}${fuseBar(it.level, MAX_LEVEL)}</span><p>${it.about(k => sim.stat(it.i, it.level, k))}${sim.evolved(it.i) ? `. ${EVOLUTIONS[it.i].about}` : ''}</p>${evolutionLine(sim, it.i)}</li>`).join('');
+    },
+
+    /// Preenche a tela do baú: o que veio, de que nível para que nível. Item fora da lista é cura; nível 'evolve', evolução.
     chest(sim, item, level) {
+      const evo = level === 'evolve' && EVOLUTIONS[item];
+      $('bau').classList.toggle('evolucao', !!evo);
+      $('bau-icone').innerHTML = art(item, !!evo);
+      $('bau-titulo').textContent = evo ? 'Sua arma evoluiu' : 'Baú';
+      if (evo) {
+        $('bau-nome').textContent = evo.name;
+        $('bau-tipo').textContent = `Antes: ${ITEMS[item].name}`;
+        $('bau-antes').textContent = '';
+        $('bau-agora').textContent = `${evo.about}.`;
+        return;
+      }
       const def = ITEMS[item] ?? HEAL_CARD, at = n => def.about(k => sim.stat(item, n, k)), healed = def === HEAL_CARD;
       $('bau-nome').textContent = def.name;
       $('bau-tipo').innerHTML = healed ? 'Você já tem tudo no máximo' : `${level > 1 ? `Nível ${level - 1} para ${level === MAX_LEVEL ? 'o máximo' : level}` : 'Item novo'}${fuseBar(level, MAX_LEVEL)}`;

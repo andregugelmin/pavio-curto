@@ -1,0 +1,734 @@
+namespace zumbis
+
+// As armas automáticas: uma por uma, com o que muda nos níveis 3 e 5, as passivas novas e as evoluções.
+
+/// Mundo vazio com uma arma automática no nível pedido e as da mão guardadas.
+priv fn arm_world(id: u64, level: u64) -> Vec<f32> {
+    let w = empty_world()
+    set_item(mut w, id, level)
+    w
+}
+
+/// Zumbi que aguenta tudo e não anda, a (dx, dy) do jogador.
+priv fn dummy(mut w: [f32], mut z: [f32], dx: f32, dy: f32) -> u64 {
+    let o = tough_at(mut w, mut z, dx, dy)
+    z[o + Z_HP] = 1.0e6
+    o
+}
+
+/// Quantos projéteis da arma há no ar.
+priv fn shots(w: [f32], id: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..w[H_NARM].to_u64() {
+        if w[ARM0 + i * ARMS + A_ITEM].to_u64() == id && w[ARM0 + i * ARMS + A_PART] == ARM_SHOT { n += 1 }
+    }
+    n
+}
+
+/// Quantos projéteis saem de um disparo no nível `level`.
+priv fn salvo_of(id: u64, level: u64) -> u64 {
+    let w = arm_world(id, level)
+    let z = zombies()
+    let g = grid()
+    dummy(mut w, mut z, 180.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    shots(w, id)
+}
+
+test "sem alvo por perto nenhuma arma automatica gasta o disparo" {
+    let tried: u64 = 0
+    for id in 0..N_ITEMS {
+        if !is_passive(id) {
+            tried += 1
+            let w = arm_world(id, 5)
+            if id == ITEM_MISSILE { w[H_FIRE_ITEM] = N_ITEMS.to_f32() }
+            if id == ITEM_CAN { w[H_PREP_ITEM] = N_ITEMS.to_f32() }
+            let z = zombies()
+            let g = grid()
+            run(mut w, mut z, mut g, idle(), 30)
+            assert shots(w, id) == 0
+            assert w[H_NPUD] == 0.0
+            assert w[H_NCAN] == 0.0
+            assert w[H_NB] == 0.0
+        }
+    }
+    assert tried == 30
+}
+
+test "toda arma no automatico faz algo a quem esta perto, em todos os niveis" {
+    let worked: u64 = 0
+    for id in 0..N_ITEMS {
+        if !is_passive(id) {
+            for level in 1..=MAX_LEVEL {
+                let w = arm_world(id, level)
+                if id == ITEM_MISSILE { w[H_FIRE_ITEM] = N_ITEMS.to_f32() }
+                if id == ITEM_CAN { w[H_PREP_ITEM] = N_ITEMS.to_f32() }
+                let z = zombies()
+                let g = grid()
+                for i in 0..12u64 {
+                    for j in 0..9u64 { dummy(mut w, mut z, 40.0 + i.to_f32() * 26.0, -104.0 + j.to_f32() * 26.0) }
+                }
+                // o Rastro e as Minas precisam do jogador andando para o meio deles
+                let walk = Input { ax: 0.5, ..idle() }
+                let touched: u64 = 0
+                for _ in 0..900 {
+                    w[H_HP] = 100.0
+                    run(mut w, mut z, mut g, walk, 1)
+                    for i in 0..w[H_NZ].to_u64() {
+                        if z[i * ZS + Z_HP] < 1.0e6 || z[i * ZS + Z_STATE] != STATE_NONE || z[i * ZS + Z_FUSE] > 0.0 { touched += 1 }
+                    }
+                    if touched > 0 { break }
+                }
+                assert touched > 0
+                worked += 1
+            }
+        }
+    }
+    assert worked == 150
+}
+
+test "Aspersor: o jato gira e encharca em volta; tres jatos e uma poca no nivel 5" {
+    let w = arm_world(ITEM_SPRINKLER, 1)
+    let z = zombies()
+    let g = grid()
+    let a = dummy(mut w, mut z, 100.0, 0.0)
+    let b = dummy(mut w, mut z, -100.0, 0.0)
+    let out = dummy(mut w, mut z, 200.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 5)
+    assert w[EVC0 + EV_SUMMON] == 0.0 && w[H_NARM] == 1.0
+    assert z[a + Z_STATE] == STATE_OIL
+    assert z[b + Z_STATE] == STATE_NONE
+    run(mut w, mut z, mut g, idle(), 200)
+    assert z[b + Z_STATE] == STATE_OIL
+    assert z[out + Z_STATE] == STATE_NONE
+    let five = arm_world(ITEM_SPRINKLER, 5)
+    let y = zombies()
+    dummy(mut five, mut y, 100.0, 0.0)
+    five[H_WT + ITEM_SPRINKLER] = 0.0
+    run(mut five, mut y, mut g, idle(), 1)
+    assert five[ARM0 + A_AUX] == 3.0
+    five[ARM0 + A_LIFE] = 0.01
+    run(mut five, mut y, mut g, idle(), 1)
+    assert five[H_NPUD] == 1.0
+    // essa poça não atrasa o jogador
+    assert !in_puddle(five, five[H_PX], five[H_PY], PUDDLE_CAN)
+}
+
+test "Bola de piche: cobre de piche e esmaga; rastro no nivel 3, poca no fim no nivel 5" {
+    for level in 1..=5u64 {
+        let w = arm_world(ITEM_TARBALL, level)
+        let z = zombies()
+        let g = grid()
+        let o = dummy(mut w, mut z, 150.0, 0.0)
+        run(mut w, mut z, mut g, idle(), 70)
+        assert z[o + Z_STATE] == STATE_TAR
+        assert z[o + Z_HP] < 1.0e6
+        let trail = w[H_NPUD]
+        assert (trail > 0.0) == (level >= 3)
+        let pools: f32 = 0.0
+        for _ in 0..90 {
+            run(mut w, mut z, mut g, idle(), 1)
+            pools += w[EVC0 + EV_POOL]
+        }
+        assert (pools > 0.0) == (level >= 5)
+    }
+}
+
+test "Brasas poem fogo em quem tocam; 3, 4 e 6 em orbita" {
+    let counts: [u64; 3] = [3, 4, 6]
+    let levels: [u64; 3] = [1, 3, 5]
+    for i in 0..3u64 {
+        let w = arm_world(ITEM_EMBERS, levels[i])
+        let z = zombies()
+        let g = grid()
+        let far = stat(w, ITEM_EMBERS, 0)
+        let o = dummy(mut w, mut z, far, 0.0)
+        run(mut w, mut z, mut g, idle(), 240)
+        assert count_arms(w, ITEM_EMBERS) == counts[i]
+        assert z[o + Z_HP] < 1.0e6
+        assert z[o + Z_STATE] == STATE_FIRE
+    }
+}
+
+test "Muralha de fogo: uma linha, duas no nivel 3, a volta no nivel 5, e nunca fere quem a ergueu" {
+    let one: f32 = 0.0
+    for level in 1..=5u64 {
+        let w = arm_world(ITEM_FIREWALL, level)
+        let z = zombies()
+        let g = grid()
+        dummy(mut w, mut z, 130.0, 0.0)
+        run(mut w, mut z, mut g, idle(), 2)
+        if level == 1 { one = w[H_NPUD] }
+        if level == 3 { assert w[H_NPUD] >= one * 2.0 }
+        assert z[Z_STATE] == STATE_FIRE || level == 5
+        w[H_WT + ITEM_FIREWALL] = 1.0e6
+        w[H_PX] = w[PUD0]
+        w[H_PY] = w[PUD0 + 1]
+        run(mut w, mut z, mut g, idle(), 10)
+        assert w[H_IN_FIRE] == 0.0
+        assert w[H_HP] == 100.0
+    }
+}
+
+test "Lanca de gelo atravessa a fila inteira; uma, duas e tres" {
+    let w = arm_world(ITEM_LANCE, 1)
+    let z = zombies()
+    let g = grid()
+    for i in 0..10u64 { dummy(mut w, mut z, 60.0 + i.to_f32() * 40.0, 0.0) }
+    run(mut w, mut z, mut g, idle(), 55)
+    for i in 0..10u64 {
+        assert z[i * ZS + Z_STATE] == STATE_ICE
+        assert z[i * ZS + Z_HP] < 1.0e6
+        // a passagem inteira soma mais ou menos o dano da tabela
+        assert z[i * ZS + Z_HP] > 1.0e6 - 160.0
+    }
+    assert salvo_of(ITEM_LANCE, 1) == 1
+    assert salvo_of(ITEM_LANCE, 3) == 2
+    assert salvo_of(ITEM_LANCE, 5) == 3
+}
+
+test "Aura gelida congela aos poucos; no nivel 3, na hora quem encosta; no nivel 5 ela estala" {
+    let w = arm_world(ITEM_AURA, 1)
+    let z = zombies()
+    let g = grid()
+    let out = dummy(mut w, mut z, 130.0, 0.0)
+    for i in 0..5u64 { dummy(mut w, mut z, 25.0, i.to_f32() * 9.0) }
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[ARM0 + A_R] == stat(w, ITEM_AURA, 0)
+    let frozen: u64 = 0
+    for _ in 0..600 {
+        w[H_HP] = 100.0
+        run(mut w, mut z, mut g, idle(), 1)
+        for i in 1..6u64 {
+            if z[i * ZS + Z_STATE] == STATE_ICE { frozen += 1 }
+        }
+        assert z[out + Z_STATE] == STATE_NONE
+    }
+    assert frozen > 60
+    let three = arm_world(ITEM_AURA, 3)
+    let y = zombies()
+    let near = dummy(mut three, mut y, 25.0, 0.0)
+    run(mut three, mut y, mut g, idle(), 3)
+    assert y[near + Z_STATE] == STATE_ICE
+    let five = arm_world(ITEM_AURA, 5)
+    let v = zombies()
+    dummy(mut five, mut v, 25.0, 0.0)
+    let cracks: f32 = 0.0
+    for _ in 0..60 {
+        run(mut five, mut v, mut g, idle(), 1)
+        cracks += five[EVC0 + EV_SHATTER]
+    }
+    assert cracks == 1.0
+}
+
+test "Nuvem de tempestade vai ate a horda e solta raios; duas nuvens no nivel 5" {
+    let w = arm_world(ITEM_STORM, 1)
+    let z = zombies()
+    let g = grid()
+    for i in 0..20u64 { dummy(mut w, mut z, 260.0 + (i % 5).to_f32() * 14.0, (i / 5).to_f32() * 14.0) }
+    let bolts: f32 = 0.0
+    for _ in 0..360 {
+        run(mut w, mut z, mut g, idle(), 1)
+        bolts += w[EVC0 + EV_BOLT]
+    }
+    assert bolts >= 3.0
+    assert w[ARM0] > w[H_PX] + 150.0
+    set_item(mut w, ITEM_STORM, 5)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert count_arms(w, ITEM_STORM) == 2
+}
+
+test "Cerca eletrica da choque em quem cruza; descarrega no nivel 3 e cruza duas no nivel 5" {
+    for level in 1..=5u64 {
+        let w = arm_world(ITEM_FENCE, level)
+        let z = zombies()
+        let g = grid()
+        let o = dummy(mut w, mut z, 90.0, 0.0)
+        run(mut w, mut z, mut g, idle(), 3)
+        assert z[o + Z_STATE] == STATE_SHOCK
+        assert z[o + Z_HP] < 1.0e6
+        assert count_arms(w, ITEM_FENCE) == (if level >= 5 { 2 } else { 1 })
+        w[H_WT + ITEM_FENCE] = 1.0e6
+        let bursts: f32 = 0.0
+        for _ in 0..380 {
+            run(mut w, mut z, mut g, idle(), 1)
+            bursts += w[EVC0 + EV_DISCHARGE]
+        }
+        assert w[H_NARM] == 0.0
+        assert bursts == (if level >= 5 { 2.0 } else if level >= 3 { 1.0 } else { 0.0 })
+    }
+}
+
+test "Serra corta quem encosta nela, sem estado nenhum; 2, 3 e 4 laminas" {
+    let w = arm_world(ITEM_SAW, 1)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 62.0, 0.0)
+    let out = dummy(mut w, mut z, 140.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 120)
+    assert count_arms(w, ITEM_SAW) == 2
+    assert z[o + Z_HP] < 1.0e6 - 20.0
+    assert z[o + Z_STATE] == STATE_NONE
+    assert z[out + Z_HP] == 1.0e6
+    set_item(mut w, ITEM_SAW, 3)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert count_arms(w, ITEM_SAW) == 3
+    set_item(mut w, ITEM_SAW, 5)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert count_arms(w, ITEM_SAW) == 4
+}
+
+test "Bumerangue fere na ida e na volta, e some ao voltar; 1, 2 e 4" {
+    let w = arm_world(ITEM_BOOMERANG, 1)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 120.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    w[H_WT + ITEM_BOOMERANG] = 1.0e6
+    run(mut w, mut z, mut g, idle(), 30)
+    let after_out = z[o + Z_HP]
+    assert after_out < 1.0e6
+    run(mut w, mut z, mut g, idle(), 90)
+    assert z[o + Z_HP] < after_out
+    assert w[H_NARM] == 0.0
+    assert salvo_of(ITEM_BOOMERANG, 1) == 1
+    assert salvo_of(ITEM_BOOMERANG, 3) == 2
+    assert salvo_of(ITEM_BOOMERANG, 5) == 4
+}
+
+test "Torreta atira sozinha de onde ficou; cano duplo no nivel 3 e duas de pe no nivel 5" {
+    let w = arm_world(ITEM_TURRET, 1)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 200.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 60)
+    let hits = (1.0e6 - z[o + Z_HP]) / arms_power(0.5) / stat(w, ITEM_TURRET, 1)
+    assert hits > 1.5 && hits < 5.0
+    // ela não acompanha o jogador
+    let x = w[ARM0]
+    w[H_PX] += 100.0
+    run(mut w, mut z, mut g, idle(), 5)
+    assert w[ARM0] == x
+    run(mut w, mut z, mut g, idle(), 370)
+    assert count_arms(w, ITEM_TURRET) == 0
+    let five = arm_world(ITEM_TURRET, 5)
+    let y = zombies()
+    dummy(mut five, mut y, 200.0, 0.0)
+    run(mut five, mut y, mut g, idle(), 700)
+    assert count_arms(five, ITEM_TURRET) == 2
+}
+
+test "Escopeta: leque curto que empurra; para tras no nivel 3; atravessa no nivel 5" {
+    let w = arm_world(ITEM_SHOTGUN, 1)
+    let z = zombies()
+    let g = grid()
+    let near = dummy(mut w, mut z, 90.0, 0.0)
+    let hidden = dummy(mut w, mut z, 125.0, 0.0)
+    let far = dummy(mut w, mut z, 400.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    assert shots(w, ITEM_SHOTGUN) == 6
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[near + Z_HP] < 1.0e6
+    assert z[near] > w[H_PX] + 92.0
+    assert z[hidden + Z_HP] == 1.0e6
+    assert z[far + Z_HP] == 1.0e6
+    assert salvo_of(ITEM_SHOTGUN, 3) == 16
+    let five = arm_world(ITEM_SHOTGUN, 5)
+    let y = zombies()
+    dummy(mut five, mut y, 90.0, 0.0)
+    let behind = dummy(mut five, mut y, 125.0, 0.0)
+    run(mut five, mut y, mut g, idle(), 30)
+    assert y[behind + Z_HP] < 1.0e6
+}
+
+test "Enxame persegue quem saiu da linha e explode; 3, 5 e 8" {
+    let w = arm_world(ITEM_SWARM, 1)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 200.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    z[o + 1] += 110.0
+    w[H_WT + ITEM_SWARM] = 1.0e6
+    let blasts: f32 = 0.0
+    for _ in 0..170 {
+        run(mut w, mut z, mut g, idle(), 1)
+        blasts += w[EVC0 + EV_SWARM_BLAST]
+    }
+    assert blasts == 3.0
+    assert z[o + Z_HP] < 1.0e6
+    assert salvo_of(ITEM_SWARM, 3) == 5
+    assert salvo_of(ITEM_SWARM, 5) == 8
+}
+
+test "Bomba-relogio estoura no prazo; puxa no nivel 3; duas vezes no nivel 5" {
+    for level in 1..=5u64 {
+        let w = arm_world(ITEM_TIMEBOMB, level)
+        let z = zombies()
+        let g = grid()
+        let o = dummy(mut w, mut z, 100.0, 0.0)
+        let start = z[o]
+        run(mut w, mut z, mut g, idle(), 1)
+        w[H_WT + ITEM_TIMEBOMB] = 1.0e6
+        run(mut w, mut z, mut g, idle(), 115)
+        assert z[o + Z_HP] == 1.0e6
+        assert (z[o] < start - 5.0) == (level >= 3)
+        let blasts: f32 = 0.0
+        for _ in 0..60 {
+            run(mut w, mut z, mut g, idle(), 1)
+            blasts += w[EVC0 + EV_TIMEBOMB_BLAST]
+        }
+        assert blasts == (if level >= 5 { 2.0 } else { 1.0 })
+        assert z[o + Z_HP] < 1.0e6
+        // a bomba é do jogador e não o fere; quem ela puxa encosta um pouco
+        assert w[H_HP] > 99.0
+    }
+}
+
+test "Espinhos ferem e atrasam quem pisa; saltam no nivel 3; outro campo no nivel 5" {
+    let w = arm_world(ITEM_SPIKES, 1)
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    // um anda sobre os espinhos, o outro fora deles: a mesma velocidade
+    let o = put(mut w, mut z, px + 60.0, py, KIND_WALKER)
+    z[o + Z_HP] = 1.0e6
+    z[o + Z_SPEED] = 40.0
+    run(mut w, mut z, mut g, idle(), 40)
+    assert z[o + Z_HP] < 1.0e6
+    assert px + 60.0 - z[o] < 24.0
+    let three = arm_world(ITEM_SPIKES, 3)
+    let y = zombies()
+    dummy(mut three, mut y, 50.0, 0.0)
+    let springs: f32 = 0.0
+    for _ in 0..274 {
+        run(mut three, mut y, mut g, idle(), 1)
+        springs += three[EVC0 + EV_SPRING]
+    }
+    assert springs == 1.0
+    let five = arm_world(ITEM_SPIKES, 5)
+    let v = zombies()
+    dummy(mut five, mut v, 300.0, 0.0)
+    run(mut five, mut v, mut g, idle(), 2)
+    assert count_arms(five, ITEM_SPIKES) == 2
+}
+
+test "Feixe vira devagar para o mais proximo e fere todos na linha; 1, 2 e 3 feixes" {
+    let w = arm_world(ITEM_LASER, 1)
+    let z = zombies()
+    let g = grid()
+    let a = dummy(mut w, mut z, 0.0, 100.0)
+    let b = dummy(mut w, mut z, 0.0, 200.0)
+    run(mut w, mut z, mut g, idle(), 5)
+    // começa apontado para a direita e ainda não chegou
+    assert z[a + Z_HP] == 1.0e6
+    run(mut w, mut z, mut g, idle(), 90)
+    assert z[a + Z_HP] < 1.0e6
+    assert z[b + Z_HP] < 1.0e6
+    assert crew_size(arm_world(ITEM_LASER, 3), ITEM_LASER) == 2
+    assert crew_size(arm_world(ITEM_LASER, 5), ITEM_LASER) == 3
+}
+
+// ---- as armas que já existiam, nos níveis 3 e 5 ----
+
+test "Misseis e raios em leque, minas e coqueteis em dobro" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let shot = Input { fire: true, ..aim_at(w, 300.0, 0.0) }
+    set_item(mut w, ITEM_MISSILE, 3)
+    run(mut w, mut z, mut g, shot, 1)
+    assert w[H_NB] == 2.0
+    let t = empty_world()
+    wield(mut t, ITEM_TESLA, 5)
+    run(mut t, mut z, mut g, shot, 1)
+    assert t[EVC0 + EV_TESLA] == 3.0
+    let m = arm_world(ITEM_MINES, 5)
+    run(mut m, mut z, mut g, idle(), 1)
+    assert m[H_NMINE] == 3.0
+}
+
+test "Galao respinga, Morteiro e Granada quicam" {
+    let counts: [u64; 3] = [1, 3, 5]
+    let levels: [u64; 3] = [1, 3, 5]
+    for i in 0..3u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        wield(mut w, ITEM_CAN, levels[i])
+        let throw = Input { prep: true, ..aim_at(w, 300.0, 0.0) }
+        run(mut w, mut z, mut g, throw, 1)
+        run(mut w, mut z, mut g, idle(), 80)
+        assert w[H_NPUD].to_u64() == counts[i]
+        let m = empty_world()
+        wield(mut m, ITEM_MORTAR, levels[i])
+        let press = Input { fire: true, ..aim_at(m, 300.0, 0.0) }
+        run(mut m, mut z, mut g, press, 1)
+        let blasts: u64 = 0
+        for _ in 0..120 {
+            run(mut m, mut z, mut g, idle(), 1)
+            blasts += m[EVC0 + EV_MORTAR_BLAST].to_u64()
+        }
+        assert blasts == i + 1
+    }
+}
+
+test "Lanca-chamas: jato curto para as costas no nivel 3 e para os lados no nivel 5" {
+    let expect: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 1.0]]
+    let levels: [u64; 3] = [1, 3, 5]
+    for i in 0..3u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        wield(mut w, ITEM_FLAME, levels[i])
+        let back = dummy(mut w, mut z, -70.0, 0.0)
+        let up = dummy(mut w, mut z, 0.0, -70.0)
+        let down = dummy(mut w, mut z, 0.0, 70.0)
+        let press = Input { fire: true, ..aim_at(w, 300.0, 0.0) }
+        run(mut w, mut z, mut g, press, 1)
+        assert (z[back + Z_STATE] == STATE_FIRE) == (expect[i][0] == 1.0)
+        assert (z[up + Z_STATE] == STATE_FIRE) == (expect[i][1] == 1.0)
+        assert (z[down + Z_STATE] == STATE_FIRE) == (expect[i][2] == 1.0)
+    }
+}
+
+test "Rastro: duas faixas no nivel 3 e cargas no nivel 5; Pulso duplo no nivel 3" {
+    let walk = Input { ax: 1.0, ..idle() }
+    let z = zombies()
+    let g = grid()
+    let one = arm_world(ITEM_TRAIL, 2)
+    run(mut one, mut z, mut g, walk, 60)
+    let two = arm_world(ITEM_TRAIL, 3)
+    run(mut two, mut z, mut g, walk, 60)
+    assert two[H_NPUD] == one[H_NPUD] * 2.0
+    assert two[H_NR] == 0.0
+    let five = arm_world(ITEM_TRAIL, 5)
+    run(mut five, mut z, mut g, walk, 200)
+    assert five[H_NR] >= 1.0
+    assert five[R0 + 6] == CHARGE
+    let p = arm_world(ITEM_PULSE, 3)
+    let y = zombies()
+    dummy(mut p, mut y, 100.0, 0.0)
+    let waves: f32 = 0.0
+    for _ in 0..60 {
+        run(mut p, mut y, mut g, idle(), 1)
+        waves += p[EVC0 + EV_CRYO]
+    }
+    assert waves == 2.0
+}
+
+// ---- passivas novas ----
+
+test "Carregador: a parte inteira sempre vem, a quebrada e chance" {
+    let w = arm_world(ITEM_LOADER, 3)
+    let total: u64 = 0
+    for _ in 0..400 {
+        let n = volley(mut w, 2)
+        assert n == 3 || n == 4
+        total += n
+    }
+    // 1,2 a mais em média
+    assert total > 1240 && total < 1320
+    let plain = empty_world()
+    assert volley(mut plain, 2) == 2
+}
+
+test "Luneta alarga o alcance, Fita estica o que fica no chao, Combustivel e Trevo multiplicam" {
+    let w = empty_world()
+    set_item(mut w, ITEM_SCOPE, 5)
+    set_item(mut w, ITEM_TAPE, 5)
+    assert std.f32.abs(reach_scale(w) - 1.4) < 0.001
+    let x = w[H_PX]
+    let y = w[H_PY]
+    build(mut w, ITEM_SPIKES, x, y, 0.0, 0.0, 4.0, 50.0)
+    assert std.f32.abs(w[ARM0 + A_LIFE] - 7.0) < 0.001
+    add_fire(mut w, x, y, 40.0, 4.0, 1.0)
+    assert std.f32.abs(w[PUD0 + 2] - 7.0) < 0.001
+    set_item(mut w, ITEM_FUEL, 5)
+    set_item(mut w, ITEM_LUCK, 5)
+    assert std.f32.abs(fuel_scale(w) - 1.8) < 0.001
+    assert std.f32.abs(luck_scale(w) - 1.8) < 0.001
+}
+
+test "Soro cura, Couraca desconta o dano" {
+    let w = arm_world(ITEM_REGEN, 5)
+    let z = zombies()
+    let g = grid()
+    w[H_HP] = 50.0
+    run(mut w, mut z, mut g, idle(), 60)
+    assert std.f32.abs(w[H_HP] - 51.3) < 0.05
+    set_item(mut w, ITEM_ARMOR, 5)
+    let hp = w[H_HP]
+    damage_player(mut w, 10.0)
+    assert std.f32.abs(hp - w[H_HP] - 7.0) < 0.01
+}
+
+test "Olho clinico fere o triplo na chance do nivel; Quebra-gelo so conta em quem esta preso" {
+    let w = arm_world(ITEM_CRIT, 5)
+    let z = zombies()
+    let o = dummy(mut w, mut z, 50.0, 0.0)
+    for _ in 0..500 { strike(mut w, mut z, o, plain_hit(ITEM_SAW, 10.0, 1.0), 0.0, 0.0) }
+    // 30% das vezes o triplo: 1,6 em média
+    let mean = (1.0e6 - z[o + Z_HP]) / 500.0
+    assert mean > 14.0 && mean < 18.0
+    let b = arm_world(ITEM_ICEBREAKER, 5)
+    let y = zombies()
+    let q = dummy(mut b, mut y, 50.0, 0.0)
+    strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 100.0) < 0.5
+    set_state(mut y, q, STATE_ICE, 3.0)
+    y[q + Z_HP] = 1.0e6
+    strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 250.0) < 0.5
+    // piche e choque também contam
+    set_state(mut y, q, STATE_TAR, 3.0)
+    y[q + Z_HP] = 1.0e6
+    strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 250.0) < 0.5
+}
+
+test "a Serra empurra para longe do jogador, mesmo quem esta entre ele e a lamina" {
+    let w = arm_world(ITEM_SAW, 1)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 55.0, 0.0)
+    build_grid(w, z, mut g)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    hit_area_from(mut w, mut z, g, px + 64.0, py, 21.0, Hit { push: 10.0, ..steady_hit(ITEM_SAW, 0.0, 0.0) }, px, py)
+    assert z[o + Z_KX] > 0.0
+}
+
+test "Eco: as vezes a arma dispara de novo quase na hora" {
+    let w = arm_world(ITEM_ECHO, 5)
+    set_item(mut w, ITEM_LANCE, 1)
+    let again: u64 = 0
+    for _ in 0..500 {
+        rearm(mut w, ITEM_LANCE)
+        if w[H_WT + ITEM_LANCE] == ECHO_GAP { again += 1 }
+    }
+    assert again > 160 && again < 260
+}
+
+// ---- evoluções novas ----
+
+test "sao quinze evolucoes, e cada uma pede uma passiva" {
+    let n: u64 = 0
+    for id in 0..N_ITEMS {
+        let passive = evolution_passive(id)
+        if passive < N_ITEMS {
+            n += 1
+            assert is_passive(passive) && !is_passive(id)
+        }
+    }
+    assert n == 15
+}
+
+test "Zero absoluto: a lanca estilhaca quem ja estava congelado" {
+    let w = evolve_world(ITEM_LANCE)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 100.0, 0.0)
+    set_state(mut z, o, STATE_ICE, 1.0)
+    let cracks: f32 = 0.0
+    for _ in 0..30 {
+        run(mut w, mut z, mut g, idle(), 1)
+        cracks += w[EVC0 + EV_SHATTER]
+    }
+    assert cracks >= 1.0
+}
+
+test "Supercelula: chove oleo e os raios fazem curto-circuito" {
+    let w = evolve_world(ITEM_STORM)
+    let z = zombies()
+    let g = grid()
+    for i in 0..25u64 { dummy(mut w, mut z, 120.0 + (i % 5).to_f32() * 20.0, (i / 5).to_f32() * 20.0) }
+    let shorts: f32 = 0.0
+    for _ in 0..300 {
+        run(mut w, mut z, mut g, idle(), 1)
+        shorts += w[EVC0 + EV_SHORT]
+    }
+    assert shorts >= 5.0
+}
+
+test "Moedor: as laminas alcancam quem a serra comum nao alcanca" {
+    let w = evolve_world(ITEM_SAW)
+    let z = zombies()
+    let g = grid()
+    let o = dummy(mut w, mut z, 180.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 600)
+    assert z[o + Z_HP] < 1.0e6
+    let plain = arm_world(ITEM_SAW, 5)
+    let y = zombies()
+    let q = dummy(mut plain, mut y, 180.0, 0.0)
+    run(mut plain, mut y, mut g, idle(), 600)
+    assert y[q + Z_HP] == 1.0e6
+}
+
+test "Vendaval: o bumerangue sai de novo ao voltar" {
+    let w = evolve_world(ITEM_BOOMERANG)
+    let z = zombies()
+    let g = grid()
+    dummy(mut w, mut z, 120.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    w[H_WT + ITEM_BOOMERANG] = 1.0e6
+    let laps: f32 = 0.0
+    for _ in 0..400 {
+        run(mut w, mut z, mut g, idle(), 1)
+        for i in 0..w[H_NARM].to_u64() { laps = std.f32.max(laps, w[ARM0 + i * ARMS + A_AUX]) }
+    }
+    assert laps == 2.5
+    assert w[H_NARM] == 0.0
+}
+
+test "Sentinela: tres torretas de pe e balas que atravessam" {
+    let w = evolve_world(ITEM_TURRET)
+    let z = zombies()
+    let g = grid()
+    let a = dummy(mut w, mut z, 150.0, 0.0)
+    let b = dummy(mut w, mut z, 190.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 40)
+    assert z[a + Z_HP] < 1.0e6
+    assert z[b + Z_HP] < 1.0e6
+    run(mut w, mut z, mut g, idle(), 1700)
+    assert count_arms(w, ITEM_TURRET) == 3
+}
+
+test "Praga: a explosao solta outro missil, ate duas geracoes" {
+    let w = evolve_world(ITEM_SWARM)
+    let z = zombies()
+    let g = grid()
+    dummy(mut w, mut z, 150.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 1)
+    w[H_WT + ITEM_SWARM] = 1.0e6
+    let blasts: f32 = 0.0
+    for _ in 0..500 {
+        run(mut w, mut z, mut g, idle(), 1)
+        blasts += w[EVC0 + EV_SWARM_BLAST]
+    }
+    // oito, e mais duas gerações de cada um; o Eco pode ter dado mais um disparo antes
+    assert blasts >= 24.0
+    assert w[H_NARM] == 0.0
+}
+
+test "Prisma: o feixe acende encharcados e estilhaca congelados" {
+    let w = evolve_world(ITEM_LASER)
+    let z = zombies()
+    let g = grid()
+    let a = dummy(mut w, mut z, 100.0, 0.0)
+    oil(mut z, a)
+    let pops: f32 = 0.0
+    for _ in 0..30 {
+        run(mut w, mut z, mut g, idle(), 1)
+        pops += w[EVC0 + EV_POP]
+    }
+    assert pops == 1.0
+    z[a + Z_FUSE] = 0.0
+    set_state(mut z, a, STATE_ICE, 3.0)
+    let cracks: f32 = 0.0
+    for _ in 0..30 {
+        run(mut w, mut z, mut g, idle(), 1)
+        cracks += w[EVC0 + EV_SHATTER]
+    }
+    assert cracks == 1.0
+}

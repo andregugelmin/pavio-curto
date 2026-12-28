@@ -47,7 +47,35 @@ pub const EV_ELITE: u64 = 39 // chegou: modificador, inimigo
 pub const EV_ELITE_DEATH: u64 = 40 // modificador, inimigo
 pub const EV_CHEST: u64 = 41 // baú aberto: item, nível novo (0 = curou)
 pub const EV_DRUM: u64 = 42 // tambor: quantos encharcou
-pub const N_EVENTS: u64 = 43
+pub const EV_BOSS_WARNING: u64 = 43 // aviso, no jogador: chefe (BOSS_*), segundos até chegar
+pub const EV_BOSS: u64 = 44 // chegou: chefe
+pub const EV_BOSS_DEATH: u64 = 45 // vencido: chefe
+pub const EV_CHARGE_WARNING: u64 = 46 // Açougueiro mira: ângulo, segundos
+pub const EV_CHARGE: u64 = 47 // investida: ângulo, distância
+pub const EV_STOMP_WARNING: u64 = 48 // Colosso levanta o pé: raio, segundos
+pub const EV_STOMP: u64 = 49 // pisão: raio
+pub const EV_PLATE: u64 = 50 // placa quebrada: quantas restam
+pub const EV_SPLIT: u64 = 51 // Colmeia se dividiu: em quantas
+pub const EV_NEST: u64 = 52 // ninho novo
+pub const EV_NEST_DEATH: u64 = 53
+pub const EV_HOWL: u64 = 54 // uivo: raio, quantos acelerou
+pub const EV_CLEAN: u64 = 55 // Faxineiro limpou: raio, quantos
+pub const EV_GOO: u64 = 56 // gosma no chão: raio, segundos
+pub const EV_DIG_WARNING: u64 = 57 // Escavador vai surgir aqui: segundos
+pub const EV_EMERGE: u64 = 58
+pub const EV_EVOLVE: u64 = 59 // arma evoluiu no baú: item
+pub const EV_BOLT: u64 = 60 // raio da Tempestade
+pub const EV_VICTORY: u64 = 61
+pub const EV_WEAPON: u64 = 62 // arma automática disparou: item, ângulo
+pub const EV_SUMMON: u64 = 63 // engenho posto no mundo: item, segundos que dura
+pub const EV_EXPIRE: u64 = 64 // engenho acabou: item, raio
+pub const EV_STRIKE: u64 = 65 // projétil ou lâmina acertou: item, dano
+pub const EV_CRIT: u64 = 66 // acerto crítico: dano
+pub const EV_SWARM_BLAST: u64 = 67 // raio
+pub const EV_TIMEBOMB_BLAST: u64 = 68 // raio
+pub const EV_DISCHARGE: u64 = 69 // Cerca descarregou ou a Aura estalou: raio, item
+pub const EV_SPRING: u64 = 70 // os Espinhos saltaram: raio
+pub const N_EVENTS: u64 = 71
 
 /// Publica um evento. Sem vaga para o tipo, ele só entra na contagem.
 priv fn emit(mut w: [f32], kind: u64, x: f32, y: f32, value: f32, extra: f32) {
@@ -88,11 +116,18 @@ pub const CFG_JUMPS: u64 = 12
 pub const CFG_SHATTER: u64 = 13
 // elites por leva
 pub const CFG_ELITES: u64 = 14
+// segundo em que o Faxineiro entra
+pub const CFG_CLEANER: u64 = 15
+pub const CFG_BOSS_HP: u64 = 16
+// cadeia que quebra uma placa do Colosso
+pub const CFG_COLOSSUS: u64 = 17
+// vida da horda e dos elites, sem os chefes
+pub const CFG_HORDE_HP: u64 = 18
 // nível inicial de cada item, na ordem de ITEM_*
-pub const CFG_ITEMS: u64 = 16
+pub const CFG_ITEMS: u64 = 24
 // 1 se o item pode sair nas cartas
-pub const CFG_POOL: u64 = 40
-pub const CFG_LEN: u64 = 64
+pub const CFG_POOL: u64 = 88
+pub const CFG_LEN: u64 = 152
 
 priv fn cfg(w: [f32], key: u64) -> f32 { w[CFG0 + key] }
 
@@ -102,6 +137,8 @@ pub fn default_config(mut w: [f32]) {
     w[CFG0 + CFG_FURY_AGE] = FURY_AGE
     w[CFG0 + CFG_FIREPROOF] = 0.0
     w[CFG0 + CFG_JUMPS] = 0.0
+    w[CFG0 + CFG_CLEANER] = enemy_stat(KIND_CLEANER.to_u64(), 4)
+    w[CFG0 + CFG_COLOSSUS] = PLATE_CHAIN
     for i in 0..N_ITEMS { w[CFG0 + CFG_ITEMS + i] = 0.0 }
     w[CFG0 + CFG_ITEMS + ITEM_MISSILE] = 1.0
     w[CFG0 + CFG_ITEMS + ITEM_CAN] = 1.0

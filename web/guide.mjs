@@ -13,15 +13,15 @@ const OIL = 1, [MISSILE, CAN, BARREL_ITEM, FLAME] = ['missile', 'can', 'barrel',
 const LOCK_HP = 0.5, LOCK_TIME = 50;
 
 const TEXTS = {
-  move: { keys: 'WASD', text: 'Ande' },
-  throwCan: { keys: 'right', text: 'Jogue óleo na horda' },
-  throwBarrel: { keys: 'right', text: 'Plante um barril na horda' },
-  bait: { keys: 'space', text: 'Isca ali: a horda vai junto' },
+  move: { keys: 'move', text: 'Ande' },
+  throwCan: { keys: 'prep', text: 'Jogue óleo na horda' },
+  throwBarrel: { keys: 'prep', text: 'Plante um barril na horda' },
+  bait: { keys: 'bait', text: 'Isca ali: a horda vai junto' },
   soak: { keys: null, text: 'Segure o tiro. Deixe encharcar' },
   gather: { keys: null, text: 'Segure o tiro. Deixe juntar' },
-  shoot: { keys: 'left', text: 'Agora! Um tiro só' },
+  shoot: { keys: 'fire', text: 'Agora! Um tiro só' },
   // o fogo alcança pouco: a lição inclui ir até lá
-  burn: { keys: 'left', text: 'Agora! Chegue perto e queime o barril' },
+  burn: { keys: 'fire', text: 'Agora! Chegue perto e queime o barril' },
   watch: { keys: null, text: 'A horda é o combustível' },
 };
 
@@ -84,7 +84,7 @@ export function createGuide(sim) {
     /// O jogador apertou o detonador com a trava ligada.
     refuse() { refused = clock; },
 
-    /// O que mostrar: { id, keys, text, note, target: { x, y, r } | null, part (0 a 1) | null, refused }.
+    /// O que mostrar: { id, keys (o comando, não a tecla), text, note, target: { x, y, r } | null, part (0 a 1) | null, refused }.
     get view() {
       if (guide.done) return null;
       const id = step === 'throw' ? (barrel ? 'throwBarrel' : 'throwCan') : step === 'soak' && barrel ? 'gather' : step === 'shoot' && flame && barrel ? 'burn' : step;

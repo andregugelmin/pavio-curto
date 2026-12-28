@@ -58,7 +58,7 @@ priv fn step_orbs(mut w: [f32], dt: f32) {
             w[o + 1] += dy / d * go
         }
         if taken {
-            let value = w[o + 2]
+            let value = w[o + 2] * (1.0 + stat(w, ITEM_MAGNET, 1))
             swap_remove(mut w, H_NORB, ORB0, ORBS, i)
             w[H_XP] += value
             w[H_XP_CUR] += value
@@ -86,13 +86,13 @@ pub fn add_pickup(mut w: [f32], x: f32, y: f32, kind: f32) {
 priv fn drop_item(mut w: [f32], x: f32, y: f32) {
     let r = rnd(mut w)
     // a regra da partida muda a chance e o intervalo: numa cadeia grande é o intervalo que manda
-    let scale = cfg(w, CFG_KIT)
+    let scale = cfg(w, CFG_KIT) * luck_scale(w)
     let chance = KIT_CHANCE * scale
     if r < chance {
         if w[H_KIT_T] > 0.0 { return }
         w[H_KIT_T] = KIT_GAP / scale
         add_pickup(mut w, x, y, PICK_KIT)
-    } else if r < chance + MAGNET_CHANCE {
+    } else if r < chance + MAGNET_CHANCE * luck_scale(w) {
         if w[H_MAGNET_T] > 0.0 { return }
         w[H_MAGNET_T] = MAGNET_GAP
         add_pickup(mut w, x, y, PICK_MAGNET)
@@ -155,7 +155,8 @@ priv fn drum(mut w: [f32], mut z: [f32], x: f32, y: f32) {
     let n: f32 = 0.0
     for i in 0..w[H_NZ].to_u64() {
         let o = i * ZS
-        if std.f32.abs(z[o] - px) < VIEW_W * 0.5 && std.f32.abs(z[o + 1] - py) < VIEW_H * 0.5 {
+        let under = z[o + Z_KIND] == KIND_DIGGER && z[o + Z_AUX] != DIG_OUT
+        if !under && std.f32.abs(z[o] - px) < VIEW_W * 0.5 && std.f32.abs(z[o + 1] - py) < VIEW_H * 0.5 {
             apply_state(mut w, mut z, o, STATE_OIL, time, 0.0)
             n += 1.0
         }
@@ -163,8 +164,24 @@ priv fn drum(mut w: [f32], mut z: [f32], x: f32, y: f32) {
     emit(mut w, EV_DRUM, x, y, n, 0.0)
 }
 
-/// Baú: sobe um nível de um item ao acaso entre os que o jogador tem. Com tudo no máximo, cura.
+/// Arma pronta para evoluir: no nível máximo, com a passiva dela; N_ITEMS se não há.
+pub fn ready_to_evolve(w: [f32]) -> u64 {
+    for id in 0..N_ITEMS {
+        let passive = evolution_passive(id)
+        if passive < N_ITEMS && level_of(w, id) == MAX_LEVEL && level_of(w, passive) > 0 && !evolved(w, id) { return id }
+    }
+    N_ITEMS
+}
+
+/// Baú: evolui uma arma pronta. Sem nenhuma, sobe um nível de um item ao acaso entre os que o jogador tem.
+/// Com tudo no máximo, cura.
 priv fn open_chest(mut w: [f32], x: f32, y: f32) {
+    let ready = ready_to_evolve(w)
+    if ready < N_ITEMS {
+        w[H_EVO + ready] = 1.0
+        emit(mut w, EV_EVOLVE, x, y, ready.to_f32(), 0.0)
+        return
+    }
     let n: f32 = 0.0
     for id in 0..N_ITEMS {
         if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL { n += 1.0 }
@@ -179,6 +196,11 @@ priv fn open_chest(mut w: [f32], x: f32, y: f32) {
         if level_of(w, id) > 0 && level_of(w, id) < MAX_LEVEL {
             if r == 0.0 {
                 raise_item(mut w, id)
+                // o Trevo às vezes rende um nível a mais
+                let luck = stat(w, ITEM_LUCK, 0)
+                if luck > 0.0 && level_of(w, id) < MAX_LEVEL {
+                    if rnd(mut w) < luck { raise_item(mut w, id) }
+                }
                 let level = w[H_ITEMS + id]
                 emit(mut w, EV_CHEST, x, y, id.to_f32(), level)
             }
@@ -193,7 +215,7 @@ priv fn step_level(mut w: [f32]) {
     if w[H_XP_CUR] < w[H_XP_NEED] { return }
     w[H_XP_CUR] -= w[H_XP_NEED]
     w[H_LEVEL] += 1.0
-    w[H_XP_NEED] = xp_to_next(w[H_LEVEL])
+    w[H_XP_NEED] = xp_needed(w, w[H_LEVEL])
     w[H_CHOOSING] = 1.0
     let px = w[H_PX]
     let py = w[H_PY]
@@ -203,10 +225,11 @@ priv fn step_level(mut w: [f32]) {
     draw_cards(mut w)
 }
 
-priv fn slots_used(w: [f32], category: u64) -> u64 {
+/// Quantas armas, ou quantas passivas, o jogador tem.
+pub fn slots_used(w: [f32], passive: bool) -> u64 {
     let n: u64 = 0
     for id in 0..N_ITEMS {
-        if item_category(id) == category && level_of(w, id) > 0 { n += 1 }
+        if is_passive(id) == passive && level_of(w, id) > 0 { n += 1 }
     }
     n
 }
@@ -227,19 +250,17 @@ priv fn can_get_state_item(w: [f32]) -> bool {
     false
 }
 
-/// Que carta este item daria agora: melhoria, item novo ou troca. `.None` quando não cabe.
-/// A troca só existe nas categorias de um espaço só, e herda o nível do que sai.
+/// Que carta este item daria agora: melhoria ou item novo. `.None` quando não cabe.
 pub fn card_for(w: [f32], id: u64) -> Option<f32> {
     let level = level_of(w, id)
     if level >= MAX_LEVEL || cfg(w, CFG_POOL + id) == 0.0 { return .None }
     if level > 0 { return .Some(CARD_UPGRADE) }
-    let category = item_category(id)
-    if slots_used(w, category) < category_slots(category) { return .Some(CARD_NEW) }
-    if category_slots(category) == 1 { return .Some(CARD_SWAP) }
+    let passive = is_passive(id)
+    if slots_used(w, passive) < (if passive { MAX_PASSIVES } else { MAX_WEAPONS }) { return .Some(CARD_NEW) }
     .None
 }
 
-/// Item da mesma categoria que o jogador já tem (o que sai numa troca).
+/// A primeira arma de uma categoria que o jogador tem; N_ITEMS se nenhuma.
 priv fn held_in(w: [f32], category: u64) -> u64 {
     for id in 0..N_ITEMS {
         if item_category(id) == category && level_of(w, id) > 0 { return id }
@@ -247,14 +268,14 @@ priv fn held_in(w: [f32], category: u64) -> u64 {
     N_ITEMS
 }
 
+const OWNED_WEIGHT: f32 = 3.0
+
 /// Peso de um item no sorteio das cartas. `forced` sorteia só entre os que aplicam estado.
 priv fn card_weight(w: [f32], id: u64, forced: bool) -> f32 {
     if forced && !applies_state(id) { return 0.0 }
     let .Some(card) = card_for(w, id) else { return 0.0 }
-    if card != CARD_SWAP || forced { return 1.0 }
-    // arma no máximo não é trocada; com tudo no máximo as cartas viram cura
-    if level_of(w, held_in(w, item_category(id))) >= MAX_LEVEL { return 0.0 }
-    0.15
+    // com meia centena de itens no baralho, o que o jogador já tem precisa sair mais para dar para montar algo
+    if card == CARD_UPGRADE && !forced { OWNED_WEIGHT } else { 1.0 }
 }
 
 /// Sorteia três cartas diferentes. Quem não tem nada que aplique estado recebe ao menos uma que aplica.
@@ -292,9 +313,8 @@ priv fn draw_cards(mut w: [f32]) {
             w[o + 2] = CARD_HEAL
         } else {
             let card = card_for(w, id) ?? CARD_NEW
-            let from = if card == CARD_SWAP { held_in(w, item_category(id)) } else { id }
-            let level = level_of(w, from)
-            w[o + 1] = if card == CARD_SWAP { level.to_f32() } else { (level + 1).to_f32() }
+            let level = level_of(w, id)
+            w[o + 1] = (level + 1).to_f32()
             w[o + 2] = card
         }
     }
@@ -307,17 +327,9 @@ priv fn open_weight(w: [f32], id: u64, forced: bool, picked: [u64], old: [u64]) 
     if old[0] == id || old[1] == id || old[2] == id { base * 0.1 } else { base }
 }
 
-/// Dá um item ao jogador: sobe o nível, estreia ou troca.
+/// Dá um item ao jogador: sobe o nível ou estreia.
 pub fn give_item(mut w: [f32], id: u64) {
-    let .Some(card) = card_for(w, id) else { return }
-    if card == CARD_SWAP {
-        let out = held_in(w, item_category(id))
-        let level = w[H_ITEMS + out]
-        w[H_ITEMS + out] = 0.0
-        w[H_ITEMS + id] = level
-    } else {
-        raise_item(mut w, id)
-    }
+    if card_for(w, id) is .Some(_) { raise_item(mut w, id) }
 }
 
 priv fn raise_item(mut w: [f32], id: u64) {

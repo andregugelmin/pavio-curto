@@ -3,15 +3,26 @@
 //   const menus = createMenus({ root, store, onPlay: config => ..., onPrefs: prefs => ... });
 //   menus.open();              // menu principal
 //   menus.open('options', { back: () => ... });   // opções no meio da partida; `back` atende o Voltar
+//   menus.open('codex', { back: () => ... });     // a enciclopédia, também no meio da partida
 //   menus.finish(runResult);   // aplica o resultado da partida, salva e mostra a tela de resultado
-import { ACHIEVEMENTS, CHARACTERS, THREATS, UPGRADES } from './data.mjs';
+import { ACHIEVEMENTS, CHARACTERS, ITEMS, THREATS, TIP_IDS, UPGRADES } from './data.mjs';
 import { applyResult, buildConfig, buyUpgrade, canBuy, describe, formatNumber as num, formatTime, hasCharacter, MAX_THREAT, unlockedBy, upgradeCost } from './rules.mjs';
-import { createHorde, fuseBar, itemLabel, portrait, scrapIcon, slotName } from './art.mjs';
+import { CODEX, ENTRY_IDS } from './codex.mjs';
+import { CONTROLS, defaultKeys, keyName, rebind } from './controls.mjs';
+import { fuseBar, iconArt, itemLabel, portrait, scrapIcon, slotName } from './art.mjs';
 import { installNav } from './nav.mjs';
 
 const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda' };
 
-const SWITCHES = { muted: 'Sem som', calm: 'Reduzir piscadas e tremor', tips: 'Dicas na próxima partida' };
+const SWITCHES = {
+  muted: 'Sem som', calm: 'Reduzir piscadas e tremor', colorblind: 'Cores para daltônicos',
+  fps: 'Medidor de FPS', autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida',
+};
+
+/// `render/renderer.mjs` (QUALITY) diz o que cada uma liga.
+const QUALITIES = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+/// O ícone de cada melhoria da oficina.
+const UPGRADE_ICONS = { hp: 'vest', blast: 'powder', cooldown: 'fuse', pickup: 'magnet', reroll: 'mix' };
 
 const NOTICES = {
   corrupt: 'O progresso salvo estava ilegível, então o jogo começou do zero. O arquivo antigo ficou guardado no navegador.',
@@ -23,6 +34,13 @@ const scrapAmount = n => `<span class="pc-scrap">${scrapIcon}<span>${num(n)}</sp
 const reward = a => (a.scrap ? `${scrapIcon}<span>${num(a.scrap)} de sucata</span>`
   : a.unlocks.item ? itemLabel(a.unlocks.item) : `<span>${CHARACTERS[a.unlocks.character].name}</span>`);
 
+/// Quanto falta, para as conquistas de um número só: "Seu recorde: 118". Null quando não há o que comparar.
+function bestSoFar(progress, when) {
+  const [[key, goal], more] = Object.entries(when), best = progress.records[key];
+  if (more || !best || best >= goal) return null;
+  return key === 'time' ? formatTime(best) : num(best);
+}
+
 function upgradeEffect(id, level) {
   const u = UPGRADES[id];
   if (u.bonus === 'rerolls') return `+${level} ${level === 1 ? 'rerrolagem' : 'rerrolagens'} por partida`;
@@ -30,17 +48,17 @@ function upgradeEffect(id, level) {
   return `${u.step < 0 ? '−' : '+'}${pct}% ${u.about}`;
 }
 
-export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
-  let screen = null, choice = null, summary = null, leave = null;
+/// `picture(look)` dá o endereço do retrato de um verbete, ou null; sem ela, a enciclopédia fica só com texto.
+export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture = () => null }) {
+  let screen = null, choice = null, summary = null, leave = null, listening = null;
   root.classList.add('pc', 'pc-layer');
   root.hidden = true;
-  root.innerHTML = '<canvas class="pc-horde" aria-hidden="true"></canvas><main class="pc-screen"></main>'
+  root.innerHTML = '<main class="pc-screen"></main>'
     + '<dialog class="pc-dialog" aria-labelledby="pc-ask"><h2 id="pc-ask">Apagar todo o progresso?</h2>'
-    + '<p>Sucata, melhorias, conquistas, personagens, ameaças e recordes voltam ao zero. Não dá para desfazer. Os volumes ficam como estão.</p>'
+    + '<p>Sucata, melhorias, conquistas, personagens, ameaças e recordes voltam ao zero. Não dá para desfazer. As opções ficam como estão.</p>'
     + '<div class="pc-row"><button data-nav data-do="keep">Manter progresso</button><button data-nav data-do="erase" class="danger">Apagar progresso</button></div></dialog>';
   const view = root.querySelector('.pc-screen');
   const dialog = root.querySelector('dialog');
-  const horde = createHorde(root.querySelector('.pc-horde'));
 
   const heading = (title, aside = '') =>
     `<header class="pc-head"><button data-nav data-do="menu" class="pc-back">Voltar</button><h1>${title}</h1>${aside}</header>`;
@@ -54,11 +72,12 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     menu() {
       const p = store.progress;
       const entry = (go, label, note = '') => `<li><button data-nav data-do="${go}"><span>${label}</span><small>${note}</small></button></li>`;
-      return `<h1 class="pc-title">Pavio<br>Curto</h1>
+      return `<h1 class="pc-title" aria-label="Pavio Curto"><span>Pavio</span><span>Curto</span></h1>
         <nav><ul class="pc-menu">
           ${entry('choose', 'Jogar')}
           ${entry('workshop', 'Oficina', scrapAmount(p.scrap))}
           ${entry('achievements', 'Conquistas', `${p.achievements.length} de ${ACHIEVEMENTS.length}`)}
+          ${entry('codex', 'Enciclopédia', `${p.seen.length} de ${ENTRY_IDS.length}`)}
           ${entry('options', 'Opções')}
         </ul></nav>
         <p class="pc-foot">${p.runs ? `Recordes: ${formatTime(p.records.time)} de partida, ${num(p.records.kills)} abates, cadeia de ${num(p.records.bestChain)}` : 'A horda é o combustível.'}</p>
@@ -97,7 +116,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
       const rows = Object.entries(UPGRADES).map(([id, u]) => {
         const level = p.upgrades[id], cost = upgradeCost(p, id), can = canBuy(p, id);
         const text = cost === null ? 'No máximo' : can ? `Comprar por ${scrapAmount(cost)}` : `${scrapAmount(cost)} <small>faltam ${num(cost - p.scrap)}</small>`;
-        return `<li><div><h2>${u.name}</h2>
+        return `<li>${iconArt(UPGRADE_ICONS[id] ?? 'powder')}<div><h2>${u.name}</h2>
             <p>${level ? upgradeEffect(id, level) : 'Ainda sem melhoria'}${cost === null ? '' : ` <span class="pc-dim">Próximo nível: ${upgradeEffect(id, level + 1)}</span>`}</p></div>
           <div class="pc-level">${fuseBar(level, u.costs.length)}<span>${level} de ${u.costs.length}</span></div>
           <button data-nav data-do="buy" data-id="${id}" aria-label="${u.name}: ${cost === null ? 'no máximo' : `próximo nível custa ${cost} de sucata`}" ${can ? '' : 'aria-disabled="true"'}>${text}</button></li>`;
@@ -109,12 +128,27 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     achievements() {
       const got = store.progress.achievements;
       const tiles = ACHIEVEMENTS.map(a => {
-        const done = got.includes(a.id);
-        return `<li data-nav tabindex="0" class="${done ? 'done' : ''}"><strong>${a.name}</strong><span>${describe(a.when)}.</span>
+        const done = got.includes(a.id), best = done ? null : bestSoFar(store.progress, a.when);
+        return `<li data-nav tabindex="0" class="${done ? 'done' : ''}"><strong>${a.name}</strong><span>${describe(a.when)}.${best ? ` Seu recorde: ${best}.` : ''}</span>
           <span class="pc-reward">${reward(a)}</span><span class="pc-mark">${done ? 'Feita' : 'Falta'}</span></li>`;
       }).join('');
       return `${heading('Conquistas', `<div class="pc-wallet">${got.length} de ${ACHIEVEMENTS.length}</div>`)}
         <p class="pc-dim">Cada condição precisa ser cumprida numa única partida.</p><ul class="pc-tiles">${tiles}</ul>`;
+    },
+
+    codex() {
+      const seen = store.progress.seen;
+      const groups = CODEX.map(g => {
+        const tiles = g.entries.map(e => {
+          const open = seen.includes(e.id);
+          const art = open ? e.art.map(look => { const src = picture(look); return src ? `<img src="${src}" alt="">` : ''; }).join('') : '<b>?</b>';
+          return `<li data-nav tabindex="0" class="${open ? 'done' : ''}"><div class="pc-art">${art}</div>
+            <div><strong>${open ? e.name : 'Ainda não visto'}</strong><small>${e.hint}</small>${open ? `<p>${e.text}</p>` : ''}</div></li>`;
+        }).join('');
+        const n = g.entries.filter(e => seen.includes(e.id)).length;
+        return `<section class="pc-codex"><h2>${g.name} <small>${n} de ${g.entries.length}</small></h2><p class="pc-dim">${g.about}</p><ul>${tiles}</ul></section>`;
+      }).join('');
+      return `${heading('Enciclopédia', `<div class="pc-wallet">${seen.length} de ${ENTRY_IDS.length}</div>`)}${groups}`;
     },
 
     options() {
@@ -126,7 +160,20 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
         const on = store.prefs[id];
         return `<button data-nav data-do="toggle" data-id="${id}" class="pc-switch" role="switch" aria-checked="${on}"><span>${label}</span><span>${on ? 'Ligado' : 'Desligado'}</span></button>`;
       }).join('');
-      const page = `${heading('Opções')}<section class="pc-options">${sliders}${switches}</section>`;
+      const size = Math.round(store.prefs.panel * 100);
+      const panel = `<label><span>Tamanho do painel</span><input data-nav type="range" min="80" max="150" step="5" value="${size}" data-panel style="--v:${(size - 80) / 0.7}%"><output>${size}%</output></label>`;
+      const force = Math.round(store.prefs.shake * 100);
+      const shake = `<label><span>Tremor da câmera</span><input data-nav type="range" min="0" max="100" step="5" value="${force}" data-shake style="--v:${force}%"><output>${force}%</output></label>`;
+      const keys = Object.entries(CONTROLS).map(([id, c]) => {
+        const name = listening === id ? 'Aperte a nova tecla' : keyName(store.prefs.keys[id]);
+        return `<button data-nav data-do="listen" data-id="${id}" class="pc-switch" aria-checked="${listening === id}"><span>${c.name}</span><span>${name}</span></button>`;
+      }).join('');
+      const quality = `<div class="pc-choice" role="group" aria-label="Qualidade do desenho"><span>Qualidade do desenho</span>${Object.entries(QUALITIES).map(([id, label]) =>
+        `<button data-nav data-do="quality" data-id="${id}" aria-pressed="${store.prefs.quality === id}">${label}</button>`).join('')}</div>`;
+      const page = `${heading('Opções')}<div class="pc-two"><section class="pc-options">${sliders}${panel}${shake}${quality}${switches}</section>
+        <section class="pc-options"><h2>Controles</h2>${keys}
+        <p class="pc-dim">Escolha um comando e aperte a tecla ou o botão do mouse. Esc cancela. As setas também andam, e Esc é sempre a pausa.</p>
+        <button data-nav data-do="resetKeys">Voltar aos controles originais</button></section></div>`;
       // no meio da partida não se apaga o progresso
       return leave ? page : `${page}
         <section class="pc-options"><h2>Progresso</h2><p class="pc-dim">O progresso fica guardado só neste navegador.</p>
@@ -140,7 +187,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
       const news = unlocked.map(({ kind, id }) => {
         if (kind === 'threat') return `<li><strong>Ameaça ${id}: ${THREATS[id - 1].name}</strong><span>${THREATS[id - 1].rule}</span></li>`;
         if (kind === 'character') return `<li>${portrait(id)}<strong>${CHARACTERS[id].name}</strong><span>Personagem. ${CHARACTERS[id].trait}</span></li>`;
-        return `<li><strong>${itemLabel(id)}</strong><span>${slotName(id)}</span></li>`;
+        return `<li>${iconArt(id)}<strong>${ITEMS[id].name}</strong><span>${slotName(id)}</span></li>`;
       }).join('');
       const names = ACHIEVEMENTS.filter(a => achievements.includes(a.id)).map(a => a.name);
       return `<div class="pc-result ${r.won ? 'won' : ''}">
@@ -171,15 +218,16 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     view.innerHTML = SCREENS[next]();
     if (!same) {
       root.scrollTop = 0;
-      if (next === 'menu') horde.start(); else horde.stop();
+      // a entrada da tela só toca quando ela muda, não quando se redesenha
+      view.classList.remove('entra'); void view.offsetWidth; view.classList.add('entra');
     }
     const kept = act && [...view.querySelectorAll(`[data-do="${act}"]`)].find(el => el.dataset.id === id);
     (kept || view.querySelector('[data-first]') || view.querySelector('[data-nav]:not(.pc-back)'))?.focus({ preventScroll: true });
   }
 
   function hide() {
+    listening = null;
     leave = null;
-    horde.stop();
     if (dialog.open) dialog.close();
     root.hidden = true;
     view.innerHTML = '';
@@ -207,10 +255,19 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     choose: () => open('choose'),
     workshop: () => open('workshop'),
     achievements: () => open('achievements'),
+    codex: () => open('codex'),
     options: () => open('options'),
     character: id => { choice.character = id; draw('choose'); },
     threat: id => { choice.threat = Number(id); draw('choose'); },
-    toggle: id => { onPrefs(store.setPrefs({ [id]: !store.prefs[id] })); draw('options'); },
+    toggle: id => {
+      const on = !store.prefs[id];
+      // ligar as dicas é querer ver todas de novo; desligar é não querer nenhuma
+      onPrefs(store.setPrefs({ [id]: on, ...(id === 'tips' && { learned: on ? [] : TIP_IDS }) }));
+      draw('options');
+    },
+    quality: id => { onPrefs(store.setPrefs({ quality: id })); draw('options'); },
+    listen: id => { listening = id; draw('options'); },
+    resetKeys: () => { onPrefs(store.setPrefs({ keys: defaultKeys() })); draw('options'); },
     buy: id => { store.updateProgress(p => buyUpgrade(p, id)); draw('workshop'); },
     play() {
       const { character, threat } = screen === 'choose' ? choice : store.progress.last;
@@ -229,13 +286,32 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     if (el && el.getAttribute('aria-disabled') !== 'true') ACTIONS[el.dataset.do](el.dataset.id);
   });
   root.addEventListener('input', ev => {
-    const id = ev.target.dataset.volume;
+    const el = ev.target, id = 'panel' in el.dataset ? 'panel' : 'shake' in el.dataset ? 'shake' : el.dataset.volume;
     if (!id) return;
-    const v = Number(ev.target.value);
-    ev.target.style.setProperty('--v', `${v}%`);
-    ev.target.nextElementSibling.textContent = `${v}%`;
+    const v = Number(el.value);
+    el.style.setProperty('--v', `${(v - el.min) / (el.max - el.min) * 100}%`);
+    el.nextElementSibling.textContent = `${v}%`;
     onPrefs(store.setPrefs({ [id]: v / 100 }));
   });
+
+  // ---- trocar uma tecla: a próxima tecla ou botão é a resposta, e não vale para mais nada ----
+  function bind(code) {
+    const id = listening;
+    listening = null;
+    if (code !== 'Escape') onPrefs(store.setPrefs({ keys: rebind(store.prefs.keys, id, code) }));
+    draw('options');
+  }
+  const swallow = ev => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  addEventListener('keydown', ev => { if (listening) { swallow(ev); if (!ev.repeat) bind(ev.code); } }, true);
+  addEventListener('mousedown', ev => {
+    if (!listening) return;
+    swallow(ev);
+    bind(`Mouse${ev.button}`);
+    // o clique que completa este aperto não pode acionar o botão que está embaixo
+    addEventListener('click', swallow, true);
+    addEventListener('mouseup', () => setTimeout(() => removeEventListener('click', swallow, true)), { once: true, capture: true });
+  }, true);
+
   installNav({
     scope: () => (root.hidden ? null : dialog.open ? dialog : view),
     back: () => { if (dialog.open) dialog.close(); else if (screen !== 'menu') close(); },
@@ -245,6 +321,8 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {} }) {
     open,
     hide,
     get visible() { return !root.hidden; },
+    /// A tela aberta, ou null.
+    get screen() { return screen; },
     /// Chame uma vez por partida: cada chamada paga a sucata de novo.
     finish(runResult) {
       let done;

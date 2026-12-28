@@ -31,10 +31,10 @@ priv fn missile_gap(mut w: [f32]) -> u64 {
     steps
 }
 
-test "Lanca-misseis atira mais rapido a cada nivel, e o Pavio rapido encurta a recarga" {
+test "Lanca-misseis atira mais rapido no nivel 2, e o Pavio rapido encurta a recarga" {
     let base = empty_world()
     let better = empty_world()
-    set_item(mut better, ITEM_MISSILE, 5)
+    set_item(mut better, ITEM_MISSILE, 2)
     let fused = empty_world()
     set_item(mut fused, ITEM_FUSE, 5)
     let slow = missile_gap(mut base)
@@ -58,7 +58,7 @@ test "o galao cai exatamente no cursor e respeita a recarga" {
     assert std.f32.abs(w[PUD0] - 1800.0) < 0.5
     assert std.f32.abs(w[PUD0 + 1] - 1900.0) < 0.5
     assert w[PUD0 + 3] == item_stat(ITEM_CAN, 1, 0)
-    run(mut w, mut z, mut g, throw, 130)
+    run(mut w, mut z, mut g, throw, 105)
     assert w[H_NPUD] + w[H_NCAN] == 1.0
     run(mut w, mut z, mut g, throw, 15)
     assert w[H_NPUD] + w[H_NCAN] == 2.0
@@ -87,13 +87,14 @@ test "o preparador Barril planta no cursor um barril do nivel atual" {
     let z = zombies()
     let g = grid()
     set_item(mut w, ITEM_CAN, 0)
-    set_item(mut w, ITEM_BARREL, 3)
+    set_item(mut w, ITEM_BARREL, 2)
+    w[H_PREP_ITEM] = ITEM_BARREL.to_f32()
     run(mut w, mut z, mut g, Input { mx: 1700.0, my: 2100.0, prep: true, ..idle() }, 40)
     assert w[H_NPUD] == 0.0
     assert w[H_NR] == 1.0
     assert std.f32.abs(w[R0] - 1700.0) < 0.5
-    assert w[R0 + 4] == item_stat(ITEM_BARREL, 3, 0)
-    assert w[H_PREP_MAX] == item_stat(ITEM_BARREL, 3, 2)
+    assert w[R0 + 4] == item_stat(ITEM_BARREL, 2, 0)
+    assert w[H_PREP_MAX] == item_stat(ITEM_BARREL, 2, 2)
 }
 
 test "sem vaga, o barril novo toma o lugar do mais distante" {

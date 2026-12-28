@@ -1,0 +1,486 @@
+namespace zumbis
+
+// Chefes, vitória, modo sem fim e evoluções.
+
+priv fn boss_world() -> Vec<f32> {
+    let w = empty_world()
+    // vida de sobra: aqui se mede o chefe
+    w[H_HP] = 1.0e6
+    w[H_HP_MAX] = 1.0e6
+    w
+}
+
+/// Onde está o primeiro zumbi deste tipo, ou -1.
+priv fn find_kind(w: [f32], z: [f32], kind: f32) -> i32 {
+    for i in 0..w[H_NZ].to_u64() {
+        if z[i * ZS + Z_KIND] == kind { return i.to_i32() }
+    }
+    -1
+}
+
+test "cada chefe chega na sua hora, com aviso de cinco segundos" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    let kinds: [f32; 3] = [KIND_BUTCHER, KIND_HIVE, KIND_COLOSSUS]
+    for k in 0..3u64 {
+        let at = (k + 1).to_f32() * BOSS_EVERY
+        w[H_NZ] = 0.0
+        w[H_NEST_T] = 100.0
+        w[H_ELITE_T] = 100.0
+        w[H_SPAWN_ON] = 1.0
+        w[H_SPAWNED] = 1.0
+        w[H_TIME] = at - BOSS_NOTICE - 0.05
+        let warned = false
+        for _ in 0..(BOSS_NOTICE * 60.0).to_u64() - 6 {
+            run(mut w, mut z, mut g, idle(), 1)
+            if w[EVC0 + EV_BOSS_WARNING] > 0.0 { warned = true }
+        }
+        assert warned
+        assert find_kind(w, z, kinds[k]) < 0
+        run(mut w, mut z, mut g, idle(), 20)
+        assert find_kind(w, z, kinds[k]) >= 0
+        assert w[H_BOSS_N] == (k + 1).to_f32()
+    }
+}
+
+test "a ameaca multiplica a vida do chefe" {
+    let w = boss_world()
+    let z = zombies()
+    w[CFG0 + CFG_BOSS_HP] = 1.5
+    add_boss(mut w, mut z, FX, FY, KIND_BUTCHER, 1.0)
+    assert z[Z_HP] == enemy_stat(KIND_BUTCHER.to_u64(), 0) * 1.5
+}
+
+test "Acougueiro avisa, corre em linha reta e mata os zumbis do caminho" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_boss(mut w, mut z, px - 500.0, py, KIND_BUTCHER, 1.0)
+    w[H_CHARGE_T] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_CHARGE_WARNING] == 1.0
+    let x0 = z[0]
+    run(mut w, mut z, mut g, idle(), 30)
+    // mirando, não sai do lugar
+    assert z[0] == x0
+    for i in 0..10 { put(mut w, mut z, px - 400.0 + i.to_f32() * 20.0, py, KIND_WALKER) }
+    let side = put(mut w, mut z, px - 300.0, py + 120.0, KIND_WALKER)
+    let hp = w[H_HP]
+    // o jogador sai da frente
+    w[H_PY] = py - 200.0
+    run(mut w, mut z, mut g, idle(), 100)
+    assert z[0] > x0 + 500.0
+    assert std.f32.abs(z[1] - py) < 1.0
+    assert w[H_NZ] == 2.0
+    assert z[side] == px - 300.0 || z[ZS] == px - 300.0
+    assert w[H_BEST] == 10.0
+    assert w[H_HP] == hp
+}
+
+test "a investida fere o jogador uma vez so" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_boss(mut w, mut z, px - 300.0, py, KIND_BUTCHER, 1.0)
+    w[H_CHARGE_T] = 0.0
+    run(mut w, mut z, mut g, idle(), 58)
+    let hp = w[H_HP]
+    run(mut w, mut z, mut g, idle(), 60)
+    assert hp - w[H_HP] >= CHARGE_HURT
+    assert hp - w[H_HP] < CHARGE_HURT * 1.5
+}
+
+test "chefe nao e empurrado, nao segue a isca, e o estilhaco so tira um pedaco" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    let o = w[H_NZ].to_u64() * ZS
+    add_boss(mut w, mut z, FX, FY, KIND_HIVE, 1.0)
+    z[o + Z_SPEED] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    let full = z[o + Z_HP]
+    boom(mut w, mut z, mut g, FX + 30.0, FY, 60.0, 100.0)
+    assert z[o + Z_KX] == 0.0
+    // a explosão pega o corpo, não só o centro
+    boom(mut w, mut z, mut g, FX + 90.0, FY, 60.0, 100.0)
+    let hurt = full - z[o + Z_HP]
+    assert hurt > 100.0
+    z[o + Z_STATE] = STATE_ICE
+    z[o + Z_STATE_T] = 3.0
+    boom(mut w, mut z, mut g, FX, FY, 30.0, 1.0)
+    run(mut w, mut z, mut g, idle(), 20)
+    assert z[o + Z_HP] > full * 0.9
+    assert z[o + Z_HP] < full - hurt - full * SHATTER_BOSS * 0.9
+}
+
+test "Colmeia solta ninhos, divide-se em tres e so conta quando as tres morrem" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    add_boss(mut w, mut z, FX, FY, KIND_HIVE, 1.0)
+    run(mut w, mut z, mut g, idle(), (HIVE_NEST_EVERY * 60.0).to_u64() * 2)
+    assert w[H_NESTS] >= 2.0
+    w[H_NZ] = 1.0
+    z[Z_HP] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_SPLIT] == 1.0
+    assert w[H_NZ] == 3.0
+    assert w[H_BOSS_DEAD + BOSS_HIVE] == 0.0
+    for i in 0..3u64 {
+        assert w[H_BOSS_DEAD + BOSS_HIVE] == 0.0
+        assert z[Z_KIND] == KIND_HIVELING
+        z[Z_HP] = 0.0
+        run(mut w, mut z, mut g, idle(), 1)
+        assert w[H_NZ] == 2.0 - i.to_f32()
+    }
+    assert w[H_BOSS_DEAD + BOSS_HIVE] == 1.0
+    assert w[H_NPICK] == 1.0
+    assert w[PICK0 + 2] == PICK_CHEST
+}
+
+/// Cadeia de `n` mortos com a mesma origem em volta de um ponto.
+priv fn chain_at(mut w: [f32], mut z: [f32], mut g: [i32], x: f32, y: f32, n: u64) {
+    let origin = new_origin(mut w)
+    note_reaction(mut w, origin, 30.0)
+    for _ in 0..n {
+        let o = put(mut w, mut z, x, y, KIND_WALKER)
+        z[o + Z_HP] = 0.0
+        z[o + Z_ORIGIN] = origin
+    }
+    run(mut w, mut z, mut g, idle(), 1)
+}
+
+test "placa do Colosso so quebra com cadeia longa perto dele, uma por cadeia" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    add_boss(mut w, mut z, FX, FY, KIND_COLOSSUS, 1.0)
+    assert w[H_NZ].to_u64() == COLOSSUS_HORDE + 1
+    w[H_NZ] = 1.0
+    w[H_REINFORCE_T] = 1.0e6
+    z[Z_SPEED] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    let full = z[Z_HP]
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 5000.0)
+    assert z[Z_HP] == full
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 59)
+    assert w[H_PLATES] == 3.0
+    chain_at(mut w, mut z, mut g, FX + PLATE_REACH + 60.0, FY, 100)
+    assert w[H_PLATES] == 3.0
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 200)
+    assert w[H_PLATES] == 2.0
+    assert w[EVC0 + EV_PLATE] == 1.0
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 60)
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 60)
+    assert w[H_PLATES] == 0.0
+    boom(mut w, mut z, mut g, FX, FY, 60.0, 5000.0)
+    assert z[Z_HP] < full
+}
+
+test "cadeia sem reacao nenhuma nao quebra placa; barril plantado conta, barril do mapa nao" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    add_boss(mut w, mut z, FX, FY, KIND_COLOSSUS, 1.0)
+    w[H_NZ] = 1.0
+    w[H_REINFORCE_T] = 1.0e6
+    z[Z_SPEED] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+    let origin = new_origin(mut w)
+    for _ in 0..200 {
+        let o = put(mut w, mut z, FX + 100.0, FY, KIND_WALKER)
+        z[o + Z_HP] = 0.0
+        z[o + Z_ORIGIN] = origin
+    }
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[H_BEST] == 200.0
+    assert w[H_PLATES] == 3.0
+    run(mut w, mut z, mut g, idle(), 60)
+    for planted in 0..2u64 {
+        let lit = new_origin(mut w)
+        w[H_NR] = 0.0
+        for _ in 0..2 {
+            if planted == 1 { plant_barrel(mut w, FX + 600.0, FY, 60.0, 10.0, PLAIN_BARREL) } else { add_barrel(mut w, FX + 600.0, FY) }
+        }
+        for i in 0..2u64 { light_barrel(mut w, R0 + i * RS, 0.01, lit) }
+        run(mut w, mut z, mut g, idle(), 3)
+        let .Some(c) = chain_of(mut w, lit) else { return assert false }
+        assert w[c + 6] == (if planted == 1 { 2.0 * BARREL_REACTIONS } else { 0.0 })
+    }
+}
+
+test "na ameaca 10 a placa pede cadeia de 120" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    w[CFG0 + CFG_COLOSSUS] = 120.0
+    add_boss(mut w, mut z, FX, FY, KIND_COLOSSUS, 1.0)
+    w[H_NZ] = 1.0
+    w[H_REINFORCE_T] = 1.0e6
+    run(mut w, mut z, mut g, idle(), 1)
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 119)
+    assert w[H_PLATES] == 3.0
+    chain_at(mut w, mut z, mut g, FX + 100.0, FY, 120)
+    assert w[H_PLATES] == 2.0
+}
+
+test "o pisao do Colosso avisa e so fere quem ficou no raio" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    let px = w[H_PX]
+    let py = w[H_PY]
+    add_boss(mut w, mut z, px + 120.0, py, KIND_COLOSSUS, 1.0)
+    w[H_NZ] = 1.0
+    w[H_REINFORCE_T] = 1.0e6
+    z[Z_SPEED] = 0.0
+    w[H_STOMP_T] = STOMP_NOTICE
+    run(mut w, mut z, mut g, idle(), 1)
+    assert w[EVC0 + EV_STOMP_WARNING] == 1.0
+    let hp = w[H_HP]
+    run(mut w, mut z, mut g, idle(), 62)
+    assert hp - w[H_HP] == STOMP_HURT
+    w[H_PX] -= 200.0
+    w[H_STOMP_T] = 0.1
+    hp = w[H_HP]
+    run(mut w, mut z, mut g, idle(), 10)
+    assert w[H_HP] == hp
+}
+
+/// Mata um Colosso sem placas ao lado do jogador.
+priv fn win(mut w: [f32], mut z: [f32], mut g: [i32]) {
+    add_boss(mut w, mut z, FX, FY, KIND_COLOSSUS, 1.0)
+    w[H_NZ] = 1.0
+    w[H_PLATES] = 0.0
+    z[Z_HP] = 0.0
+    run(mut w, mut z, mut g, idle(), 1)
+}
+
+test "vencer o Colosso e vencer a partida; o relogio para e nada mais fere" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    win(mut w, mut z, mut g)
+    assert w[H_WON] == 1.0
+    assert w[H_OVER] == OVER_WON
+    assert w[H_BOSS_DEAD + BOSS_COLOSSUS] == 1.0
+    assert w[EVC0 + EV_VICTORY] == 1.0
+    let t = w[H_TIME]
+    let hp = w[H_HP]
+    let px = w[H_PX]
+    let py = w[H_PY]
+    put(mut w, mut z, px, py, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[H_TIME] == t
+    assert w[H_HP] == hp
+}
+
+test "modo sem fim: so depois de vencer, limpa em volta e a morte mantem a vitoria" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    endless(mut w, mut z)
+    assert w[H_ENDLESS] == 0.0
+    win(mut w, mut z, mut g)
+    let px = w[H_PX]
+    let py = w[H_PY]
+    put(mut w, mut z, px + 50.0, py, KIND_WALKER)
+    put(mut w, mut z, px + 700.0, py, KIND_WALKER)
+    w[H_HP] = 1.0
+    endless(mut w, mut z)
+    assert w[H_OVER] == 0.0
+    assert w[H_ENDLESS] == 1.0
+    assert w[H_NZ] == 1.0
+    assert w[H_HP] == w[H_HP_MAX]
+    let t = w[H_TIME]
+    run(mut w, mut z, mut g, idle(), 10)
+    assert w[H_TIME] > t
+    damage_player(mut w, 1.0e6)
+    assert w[H_OVER] == OVER_DEAD
+    assert w[H_WON] == 1.0
+    endless(mut w, mut z)
+    assert w[H_OVER] == OVER_DEAD
+}
+
+test "no modo sem fim os chefes voltam mais fortes" {
+    let w = boss_world()
+    let z = zombies()
+    let g = grid()
+    w[H_ENDLESS] = 1.0
+    w[H_WON] = 1.0
+    w[H_BOSS_N] = 3.0
+    w[H_SPAWN_ON] = 1.0
+    w[H_SPAWNED] = 1.0
+    w[H_TIME] = 1199.99
+    run(mut w, mut z, mut g, idle(), 3)
+    let i = find_kind(w, z, KIND_BUTCHER)
+    assert i >= 0
+    assert z[i.to_u64() * ZS + Z_AUX] > enemy_stat(KIND_BUTCHER.to_u64(), 0) * 1.2
+}
+
+/// Mundo com a arma no nível 5, a passiva dela e o baú já aberto.
+priv fn evolve_world(id: u64) -> Vec<f32> {
+    let w = empty_world()
+    wield(mut w, id, 5)
+    set_item(mut w, evolution_passive(id), 1)
+    open_chest(mut w, 0.0, 0.0)
+    w
+}
+
+test "o bau evolui a arma no nivel 5 com a passiva certa, e so assim" {
+    let weapons: [u64; 8] = [ITEM_MISSILE, ITEM_FLAME, ITEM_TESLA, ITEM_MORTAR, ITEM_CAN, ITEM_CRYO, ITEM_MINES, ITEM_DRONE]
+    for k in 0..8u64 {
+        let id = weapons[k]
+        let w = empty_world()
+        for i in 0..N_ITEMS { set_item(mut w, i, 0) }
+        set_item(mut w, id, 5)
+        assert ready_to_evolve(w) == N_ITEMS
+        set_item(mut w, evolution_passive(id), 1)
+        assert ready_to_evolve(w) == id
+        set_item(mut w, id, 4)
+        assert ready_to_evolve(w) == N_ITEMS
+        set_item(mut w, id, 5)
+        open_chest(mut w, 0.0, 0.0)
+        assert w[H_EVO + id] == 1.0
+        assert w[EVC0 + EV_EVOLVE] == 1.0
+        // o baú que evoluiu não sobe nível, e a arma não evolui de novo
+        assert w[EVC0 + EV_CHEST] == 0.0
+        assert ready_to_evolve(w) == N_ITEMS
+    }
+}
+
+test "Fragmentacao: cada missil do leque solta quatro explosoes menores na mesma cadeia" {
+    let w = evolve_world(ITEM_MISSILE)
+    let z = zombies()
+    let g = grid()
+    let o = tough_at(mut w, mut z, 200.0, 0.0)
+    z[o + Z_HP] = 1.0e6
+    let input = Input { fire: true, ..aim_at(w, 200.0, 0.0) }
+    run(mut w, mut z, mut g, input, 1)
+    assert w[H_NB] == 3.0
+    // só o do meio
+    for k in 0..BS {
+        let v = w[B0 + BS + k]
+        w[B0 + k] = v
+    }
+    w[H_NB] = 1.0
+    let first = w[B0 + 5]
+    let blasts: f32 = 0.0
+    for _ in 0..60 {
+        run(mut w, mut z, mut g, idle(), 1)
+        blasts += w[EVC0 + EV_MISSILE_BLAST]
+        for i in 0..w[H_NCAN].to_u64() { assert w[CAN0 + i * CANS + 6] == first }
+    }
+    assert blasts == 5.0
+}
+
+test "Napalm: o jato deixa fogo no chao" {
+    let w = evolve_world(ITEM_FLAME)
+    let z = zombies()
+    let g = grid()
+    let input = Input { fire: true, ..aim_at(w, 200.0, 0.0) }
+    run(mut w, mut z, mut g, input, 60)
+    assert w[H_NPUD] >= 3.0
+    assert w[PUD0 + 4] == PUDDLE_FIRE
+    // nunca sob os pés de quem atira
+    assert !in_puddle(w, w[H_PX], w[H_PY], PUDDLE_FIRE)
+}
+
+test "Tempestade: raios caem em volta do alvo, fora da linha do tiro" {
+    let w = evolve_world(ITEM_TESLA)
+    let z = zombies()
+    let g = grid()
+    for i in 0..8 {
+        for j in 0..8 {
+            let o = tough_at(mut w, mut z, 230.0 + i.to_f32() * 20.0, -70.0 + j.to_f32() * 20.0)
+            z[o + Z_HP] = 1.0e6
+        }
+    }
+    let input = Input { fire: true, ..aim_at(w, 300.0, 0.0) }
+    run(mut w, mut z, mut g, input, 1)
+    assert w[EVC0 + EV_BOLT] >= 3.0
+}
+
+test "Bombardeio: tres disparos de uma vez, uma cadeia so" {
+    let w = evolve_world(ITEM_MORTAR)
+    let z = zombies()
+    let g = grid()
+    let input = Input { fire: true, ..aim_at(w, 300.0, 0.0) }
+    run(mut w, mut z, mut g, input, 1)
+    assert w[H_NCAN] == SALVO.to_f32()
+    assert w[CAN0 + 6] == w[CAN0 + CANS + 6]
+    let blasts: f32 = 0.0
+    for _ in 0..70 {
+        run(mut w, mut z, mut g, idle(), 1)
+        blasts += w[EVC0 + EV_MORTAR_BLAST]
+        // os que quicam continuam na mesma cadeia
+        for i in 0..w[H_NCAN].to_u64() { assert w[CAN0 + i * CANS + 6] == w[H_SEQ] || w[H_SEQ] > 1.0 }
+    }
+    assert blasts >= 3.0
+}
+
+test "Oleoduto: a poca cresce sozinha ate o limite" {
+    let w = evolve_world(ITEM_CAN)
+    let z = zombies()
+    let g = grid()
+    let r = stat(w, ITEM_CAN, 0)
+    add_puddle(mut w, FX, FY, r, 20.0, PUDDLE_CAN)
+    run(mut w, mut z, mut g, idle(), 60)
+    assert w[PUD0 + 3] > r + PIPE_GROWTH * 0.9
+    run(mut w, mut z, mut g, idle(), 900)
+    assert std.f32.abs(w[PUD0 + 3] - r * PIPE_MAX) < 0.5
+}
+
+test "Nevasca: a area continua congelando quem entra depois" {
+    let w = evolve_world(ITEM_CRYO)
+    let z = zombies()
+    let g = grid()
+    let input = Input { prep: true, ..aim_at(w, 300.0, 0.0) }
+    run(mut w, mut z, mut g, input, 1)
+    run(mut w, mut z, mut g, idle(), 60)
+    // a que caiu e a do primeiro quique
+    assert w[H_NPUD] == 2.0
+    assert w[PUD0 + 4] == PUDDLE_ICE
+    let o = tough_at(mut w, mut z, 300.0, 0.0)
+    run(mut w, mut z, mut g, idle(), 2)
+    assert z[o + Z_STATE] == STATE_ICE
+}
+
+test "Campo minado: a mina armada puxa quem esta perto" {
+    let w = evolve_world(ITEM_MINES)
+    let z = zombies()
+    let g = grid()
+    // sem plantar outras: só esta conta
+    w[H_WT + ITEM_MINES] = 1.0e6
+    w[H_NMINE] = 1.0
+    w[MINE0] = FX
+    w[MINE0 + 1] = FY
+    w[MINE0 + 2] = 0.0
+    w[MINE0 + 3] = 30.0
+    let o = put(mut w, mut z, FX + 100.0, FY, KIND_WALKER)
+    let far = put(mut w, mut z, FX + 300.0, FY, KIND_WALKER)
+    run(mut w, mut z, mut g, idle(), 30)
+    assert z[o] < FX + 90.0
+    assert z[far] == FX + 300.0
+}
+
+test "Esquadrilha: mais duas bombas por vez" {
+    let w = evolve_world(ITEM_DRONE)
+    let z = zombies()
+    let g = grid()
+    for i in 0..30 {
+        let o = tough_at(mut w, mut z, 200.0 + i.to_f32() * 8.0, 0.0)
+        z[o + Z_HP] = 1.0e6
+    }
+    let most: f32 = 0.0
+    for _ in 0..400 {
+        run(mut w, mut z, mut g, idle(), 1)
+        most = std.f32.max(most, w[EVC0 + EV_DRONE_DROP])
+    }
+    assert most == 4.0
+}

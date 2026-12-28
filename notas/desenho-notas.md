@@ -1,5 +1,7 @@
 # Desenho em WebGL2: notas
 
+> **Histórico.** Descreve a primeira versão, de formas geométricas; a atual está em `visual-notas.md`. Continuam valendo a API, o `layout` e o `frame`. As decisões visuais, as medições e o lugar de `KINDS` (hoje `render/horde.mjs`) mudaram.
+
 Módulo em `web/render/`. Demonstração: `http://localhost:5173/render/demo.html`.
 
 | Arquivo | O que é |
@@ -142,6 +144,6 @@ Capturas na pasta de notas compartilhada das sessões: `desenho-geral.jpg`, `des
 - **Placa fraca não foi medida.** A RX 9070 XT é muito mais rápida que um vídeo integrado. Se pesar, o primeiro ajuste é passar menos pixels a `resize`.
 - **60 quadros por segundo na tela não foram observados:** o painel estava oculto e rodava a uns 10 por segundo. A folga vem dos tempos acima.
 - **Outros navegadores:** só o do aplicativo (Chromium) foi testado.
-- **Sem desenho ainda:** baú, tambor, nuvem de vapor, fogo no chão, gosma do gordo, bombas de combustível e carros da arena.
+- **Sem desenho ainda:** bombas de combustível e carros da arena. O resto chegou nos marcos 2 e 3.
 - **`elite` e `buried`** estão no shader, mas a demonstração não usa esses campos: não foram conferidos visualmente. O tipo `elite` foi.
 - **Choque pisca** em 10 mil zumbis ao mesmo tempo, com fases diferentes. A opção "reduzir piscadas" (`calm`) o deixa fixo.

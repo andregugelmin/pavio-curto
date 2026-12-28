@@ -1,6 +1,6 @@
 # Pavio Curto — documento de design
 
-Versão 0.5, 27/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
+Versão 0.8, 28/12/2026. Documento vivo: os números são pontos de partida para ajustar jogando. Nome provisório.
 
 ## 1. Visão
 
@@ -14,7 +14,7 @@ Um jogo de sobrevivência contra hordas, para navegador, em partidas de 15 minut
 
 ## 2. Pilares
 
-1. **Reação em cadeia.** Toda arma ou aplica um estado ou detona. Nenhuma existe só para dar dano.
+1. **Reação em cadeia.** Preparar e detonar é o que rende mais. Há armas neutras, que só ferem, e servem para sobreviver enquanto se prepara.
 2. **Ganância.** Quanto maior a cadeia, maior a recompensa, e maior o risco de esperar por ela.
 3. **Leitura de relance.** Com dez mil zumbis na tela, dá para ver na hora o que está preparado e o que não está.
 4. **Todo conjunto de armas tem resposta.** Nenhum inimigo trava uma partida por causa das armas que você pegou.
@@ -51,7 +51,7 @@ Um jogo de sobrevivência contra hordas, para navegador, em partidas de 15 minut
 
 Segurar o botão em vez de atirar sozinho é de propósito: não atirar é uma decisão quando a horda está encharcada.
 
-As demais armas são **automáticas** e não pedem atenção.
+As duas armas da mão são as do personagem, a partida inteira. Todas as outras vêm por carta, são **automáticas** e não pedem atenção.
 
 ## 5. Estados, reações e cadeias
 
@@ -61,12 +61,12 @@ Cada zumbi tem no máximo um estado por vez. Um estado novo reage com o anterior
 
 | Estado | Cor | Dura | Efeito sozinho |
 |---|---|---|---|
-| Óleo | preto brilhante | 12 s | nenhum |
-| Fogo | laranja | 4 s | 20 de dano por segundo; passa por contato com 30% de chance por segundo, com o tempo que resta |
+| Óleo | preto brilhante | 12 s | 10% mais lento |
+| Fogo | laranja | 4 s | 55 de dano por segundo; passa por contato com 80% de chance por segundo, com o tempo que resta |
 | Gelo | ciano | 3 s | parado |
-| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento; salta para 1 vizinho a até 60 |
+| Choque | amarelo piscando | 1,5 s | 10 de dano por segundo, 50% mais lento; salta para 1 vizinho a até 47 |
 
-O dano de fogo, choque, curto-circuito, estilhaço, jato, barril e carga cresce com 90% do aumento da vida da horda. O do óleo não precisa: cada encharcado leva o dano de vários vizinhos.
+O dano de fogo, choque, curto-circuito, estilhaço, plasma, jato, barril e carga cresce com 90% do aumento da vida da horda. O da deflagração cresce só 20%, porque cada encharcado leva o dano de vários vizinhos.
 
 ### Reações
 
@@ -76,9 +76,9 @@ O dano de fogo, choque, curto-circuito, estilhaço, jato, barril e carga cresce 
 | Óleo + choque | Curto-circuito | o choque percorre todos os encharcados encostados e os atordoa por 2 s, com 120 de dano |
 | Óleo + gelo | Piche | fica 50% mais lento por 8 s e continua valendo como encharcado |
 | Fogo + gelo | Vapor | anula os dois e cria uma nuvem; zumbis dentro dela perdem o alvo por 3 s |
-| Fogo + choque | Plasma | pulso (dano 60) que incendeia os vizinhos no raio 40; quem ele acendeu não faz outro plasma |
+| Fogo + choque | Plasma | pulso (dano 100) que incendeia os vizinhos no raio 75; quem ele acendeu não faz outro plasma |
 | Gelo + choque | Supercondutor | o choque causa dano triplo e estilhaça |
-| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 48 (dano 160); elite não quebra, perde 12% da vida cheia |
+| Gelo + explosão | Estilhaço | o zumbi quebra e fere em raio 64 (dano 160); elite não quebra, perde 12% da vida cheia |
 
 ### Regras da cadeia
 
@@ -103,71 +103,88 @@ O contador aparece grande na tela enquanto a cadeia corre, e o som sobe de tom a
 
 - Suas explosões não ferem você, para o jogo fluir.
 - **Fogo no chão e zumbi em chamas ferem** (o dobro do contato normal).
-- **Óleo no chão deixa você 30% mais lento.**
+- **O óleo que você joga com a mão deixa você 15% mais lento.** O das armas automáticas, não.
 - Explosão de Inflado e de barril fere.
 
 ## 6. Armas e passivas
 
-Você carrega **1 detonador, 1 preparador, 3 automáticas e 4 passivas**. Cada item tem 5 níveis.
+**O personagem começa com o par dele, que o jogador mira.** Tudo o mais é sorteado nas cartas, de qualquer família, e dispara sozinho. Cabem **6 armas** (com as duas da mão) e **6 passivas**, cada uma com 5 níveis. São 30 armas, 20 passivas e 15 evoluções, para que duas partidas não saiam iguais.
 
-### Detonadores (botão esquerdo)
+- **Os níveis 3 e 5 mudam o que a arma faz;** os níveis 2 e 4 só aumentam os números. A tabela por nível está no `AGENTS.md`, em "Arsenal".
+- **Arma de personagem que vem por carta** também é automática, com recarga 1,8 vez maior. A mira do jogador vale mais que a da máquina.
+- **O óleo e o fogo automáticos não atrapalham quem os soltou.**
 
-| Arma | Como funciona | Aplica |
+### O par de cada personagem
+
+| Botão | Arma | Como funciona | Aplica |
+|---|---|---|---|
+| esquerdo | Lança-mísseis | explode no contato | explosão |
+| esquerdo | Lança-chamas | cone contínuo que empurra a horda | fogo |
+| esquerdo | Rifle Tesla | raio em linha que atravessa vários zumbis | choque |
+| esquerdo | Morteiro | cai no cursor depois de 0,8 s | explosão |
+| direito | Galão de óleo | poça que encharca quem passa | óleo |
+| direito | Granada criogênica | congela uma área | gelo |
+| direito | Barril | explode com tiro, fogo ou barril vizinho; fere você | explosão |
+
+### Armas automáticas
+
+| Família | Armas | Papel |
 |---|---|---|
-| Lança-mísseis | explode no contato, raio 75 | explosão |
-| Lança-chamas | cone contínuo de alcance 168; também acende barris | fogo |
-| Rifle Tesla | raio em linha que atravessa 6 zumbis, alcance 520 | choque |
-| Morteiro | cai onde está o cursor depois de 0,8 s, raio 140 | explosão |
+| Óleo | Rastro de óleo, Aspersor, Bola de piche | preparam |
+| Fogo | Coquetéis, Brasas, Muralha de fogo | detonam o óleo e ferem sozinhas |
+| Gelo | Pulso criogênico, Lança de gelo, Aura gélida | seguram a horda e preparam o estilhaço |
+| Choque | Bobina, Nuvem de tempestade, Cerca elétrica | espalham e atordoam |
+| Explosão | Minas, Drone, Carga de demolição, Enxame, Bomba-relógio | detonam |
+| Neutra | Serra, Bumerangue, Torreta, Escopeta, Campo de espinhos, Feixe | ferem sem gastar o preparo |
 
-### Preparadores (botão direito)
-
-| Arma | Como funciona | Aplica |
-|---|---|---|
-| Galão de óleo | poça de raio 102 que encharca quem passa, dura 10 s | óleo |
-| Granada criogênica | congela no raio 110 por 3 s | gelo |
-| Barril | planta um barril explosivo no cursor | explosão sob demanda |
-| Carga de demolição | gruda no chão; explode grande (raio 200) ao receber fogo ou explosão | explosão |
-
-### Automáticas
-
-| Arma | Como funciona | Aplica |
-|---|---|---|
-| Minas | planta uma atrás de você a cada 2 s | explosão |
-| Drone | solta bomba no maior aglomerado a cada 4 s | explosão |
-| Bobina | dá choque no zumbi mais próximo, com saltos | choque |
-| Rastro de óleo | você deixa uma trilha de óleo ao andar | óleo |
-| Pulso criogênico | congela em volta de você a cada 6 s | gelo |
-| Coquetéis | arremessa fogo em aglomerados ao acaso | fogo |
+Cada uma ataca de um jeito que se reconhece de longe: projétil, área, órbita, feixe, armadilha, máquina deixada no chão, companheiro ou aura.
 
 ### Passivas
 
 | Passiva | Efeito por nível |
 |---|---|
-| Pólvora | +10% de raio das explosões |
-| Pavio rápido | −8% de recarga |
-| Sangue frio | +15% de duração dos estados |
-| Capacitor | +1 salto de choque |
-| Mistura instável | 4% de chance de um zumbi sem óleo também deflagrar |
-| Estilhaços | mortos por explosão lançam 2 fragmentos |
-| Ganância | as faixas do multiplicador ficam 10% menores |
-| Ímã | +20% de alcance de coleta |
-| Botas | +6% de velocidade |
-| Colete | +15 de vida |
+| Pólvora | explosões maiores |
+| Pavio rápido | recargas mais curtas |
+| Mistura instável | chance de um zumbi sem óleo também deflagrar |
+| Ímã | alcance de coleta e XP |
+| Botas | velocidade |
+| Colete | vida máxima |
+| Sangue frio | estados duram mais |
+| Capacitor | saltos de choque |
+| Estilhaços | mortos por explosão lançam fragmentos |
+| Ganância | faixas do multiplicador menores |
+| Carregador | projéteis a mais |
+| Luneta | alcance e tamanho das armas que não explodem |
+| Olho clínico | chance de um golpe direto ferir o triplo |
+| Soro | recupera vida devagar |
+| Couraça | menos dano sofrido |
+| Fita isolante | poças, fogo no chão e máquinas duram mais |
+| Combustível | reações ferem mais |
+| Quebra-gelo | mais dano em quem está preso por gelo, piche ou choque |
+| Trevo | mais itens no chão; baú pode render dois níveis |
+| Eco | chance de uma automática disparar de novo |
 
 ### Evoluções
 
-Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
+Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. O baú evolui antes de subir nível.
 
 | Arma | Passiva | Evolução |
 |---|---|---|
 | Lança-mísseis | Pólvora | Fragmentação: cada explosão solta 4 menores |
-| Lança-chamas | Sangue frio | Napalm: o fogo fica no chão |
-| Rifle Tesla | Capacitor | Tempestade: raios caem ao redor do alvo |
+| Lança-chamas | Sangue frio | Napalm: o jato deixa fogo no chão |
+| Rifle Tesla | Capacitor | Tempestade: raios caem em volta do alvo |
 | Morteiro | Estilhaços | Bombardeio: três disparos por vez |
 | Galão de óleo | Mistura instável | Oleoduto: a poça se espalha sozinha |
-| Granada criogênica | Sangue frio | Nevasca: área que congela continuamente |
-| Minas | Pavio rápido | Campo minado: minas atraem zumbis |
+| Granada criogênica | Sangue frio | Nevasca: a área continua congelando |
+| Minas | Pavio rápido | Campo minado: as minas atraem zumbis |
 | Drone | Pólvora | Esquadrilha: três drones |
+| Lança de gelo | Quebra-gelo | Zero absoluto: estilhaça quem já estava congelado |
+| Nuvem de tempestade | Luneta | Supercélula: chove óleo embaixo das nuvens |
+| Serra | Carregador | Moedor: as lâminas varrem de perto até longe |
+| Bumerangue | Botas | Vendaval: sai de novo ao voltar |
+| Torreta | Fita isolante | Sentinela: três de pé, balas que atravessam |
+| Enxame | Eco | Praga: cada explosão solta outro míssil |
+| Feixe | Olho clínico | Prisma: acende encharcados e estilhaça congelados |
 
 ### Subir de nível
 
@@ -184,7 +201,7 @@ Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
 | Kit médico | cura 25 |
 | Ímã | puxa todo o XP do mapa |
 | Tambor | encharca todos os zumbis na tela; só cai de zumbi que reagiu pelo próprio estado |
-| Baú | solto por elites e chefes: uma melhoria ou uma evolução. No marco 2, sobe um nível de um item seu ao acaso, ou cura se tudo estiver no máximo |
+| Baú | solto por elites e chefes: evolui uma arma pronta; sem nenhuma, sobe um nível de um item seu ao acaso, ou cura se tudo estiver no máximo |
 
 ## 8. Inimigos
 
@@ -194,12 +211,12 @@ Arma no nível 5 mais a passiva indicada (em qualquer nível), ao abrir um baú.
 | Corredor | 0:00 | rápido, em zigue-zague, pouca vida | não basta fugir |
 | Inflado | 2:00 | explode ao morrer (raio 52, que a Pólvora não aumenta) | ótimo dentro da horda, perigoso perto de você |
 | Cuspidor | 3:00 | para a 300 de distância e atira devagar | ir até ele |
-| Gordo | 4:00 | lento, muita vida, deixa gosma que atrasa você | cuidar da rota |
-| Uivador | 6:00 | acelera em 40% os zumbis à volta | alvo prioritário |
+| Gordo | 4:00 | lento, muita vida (3,4 andarilhos), deixa gosma que atrasa você em 40% por 8 s | cuidar da rota |
+| Uivador | 6:00 | acelera em 40% os zumbis no raio 150; no máximo 10 vivos | alvo prioritário |
 | Blindado | 7:00 | recebe só 20% do dano de explosão; estados funcionam normalmente | usar estados, ou insistir |
-| Faxineiro | 8:00 | remove qualquer estado dos zumbis em volta | proteger o preparo |
-| Escavador | 9:00 | some sob o chão e surge perto de você | não ficar parado |
-| Ninho | 10:00 | parado; gera andarilhos até ser destruído | atravessar a horda |
+| Faxineiro | 8:00 | a cada 1,5 s remove qualquer estado no raio 110, menos pavio já aceso; no máximo 8 vivos | proteger o preparo |
+| Escavador | 9:00 | vem sob o chão, onde nada o fere, para a 80 de você, avisa 0,7 s e surge | não ficar parado |
+| Ninho | 10:00 | parado; gera 1 andarilho a cada 0,8 s até ser destruído; um novo a cada 25 s, até 4 | atravessar a horda |
 
 Mudanças em relação ao primeiro rascunho, para respeitar o pilar 4: o Blindado resiste em vez de ser imune, e o Faxineiro remove qualquer estado em vez de só óleo e fogo.
 
@@ -213,9 +230,14 @@ Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo), E
 
 | Chefe | Quando | Mecânica |
 |---|---|---|
-| Açougueiro | 5:00 | investida em linha reta, avisada antes; atropela e mata os zumbis no caminho, então dá para usá-lo a seu favor |
-| Colmeia | 10:00 | lenta; solta ninhos; ao morrer se divide em 3 menores |
-| Colosso | 15:00 | três placas de armadura; cada uma só quebra com uma cadeia de 60 ou mais perto dele; ele traz a própria horda, que é a munição para isso |
+| Açougueiro | 5:00 | a cada 5 s mira por 1 s e investe 640 em linha reta; fere 40 e mata os zumbis no caminho, que contam como cadeia sua |
+| Colmeia | 10:00 | lenta; solta um ninho a cada 9 s; ao morrer se divide em 3 menores, e só conta quando as três morrem |
+| Colosso | 15:00 | três placas de armadura; cada uma só quebra com uma cadeia de 60 ou mais perto dele, em que pelo menos um quarto do tamanho pedido seja de reações; ele traz 70 andarilhos e chama mais 40 a cada 6 s, que são a munição para isso. Com placas não perde vida. Quem fica a menos de 170 leva um pisão, avisado 1 s antes |
+
+- **"Perto" é 380:** a cadeia já precisa ter o tamanho pedido quando mata alguém a essa distância. Cada cadeia quebra no máximo uma placa.
+- **Placa não cede a tiro puro:** conta como reação cada zumbi preparado que reagiu, e um barril ou carga que você plantou vale 8. Barril do mapa e Inflado não contam. Como todo personagem tem um preparador na mão, nenhuma construção fica travada.
+- **Chefe não é empurrado, não segue a isca e não para com gelo ou curto-circuito,** só anda à metade. Estilhaçá-lo tira 0,4% da vida.
+- **Vida:** Açougueiro 40 mil, Colmeia 90 mil (22 mil cada parte), Colosso 250 mil. Todos avisam 5 s antes e soltam um baú.
 
 ## 9. Estrutura da partida
 
@@ -228,9 +250,9 @@ Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo), E
 | 10:00 | Colmeia; ninhos passam a aparecer |
 | 10:00–15:00 | tudo junto, taxa máxima de nascimento |
 | 15:00 | Colosso; vencê-lo é vencer a partida |
-| depois | modo sem fim opcional, até morrer |
+| depois | modo sem fim opcional, até morrer: vida cheia, espaço aberto em volta, e os três chefes de novo, um a cada 5 minutos, cada um com 35% a mais de vida que o anterior |
 
-Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo, como já está no protótipo. Depois de uma cadeia que limpa a tela (60 abates ou mais, e mais do que sobrou à vista), a taxa dobra por 5 s para não haver tempo morto.
+Taxa de nascimento: começa em 8 por segundo e ganha 0,3 por segundo a cada segundo até os 5:00, e 0,15 dali em diante. Depois de uma cadeia que limpa a tela (60 abates ou mais, e mais do que sobrou à vista), a taxa dobra por 5 s para não haver tempo morto.
 
 Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado.
 
@@ -240,7 +262,7 @@ Tela de resultado: tempo, abates, maior cadeia, sucata ganha, o que foi liberado
 
 - **Liberar conteúdo** é o principal: armas, passivas, personagens, a segunda arena.
 - **Melhorias permanentes** são pequenas, no máximo +15% cada: vida, raio, recarga, alcance de coleta, rerrolagens.
-- **Nível de ameaça:** vencer no nível N libera o N+1, até 10. Cada um soma uma regra: zumbis mais rápidos, faxineiros mais cedo, menos kits médicos, dois elites por vez. É o que sustenta jogar depois da primeira vitória.
+- **Nível de ameaça:** vencer no nível N libera o N+1, até 10. Cada um soma uma regra: zumbis mais rápidos, faxineiros mais cedo, menos kits médicos, dois elites por vez, horda com mais vida. Onde nascem mais zumbis, cada nível pede mais XP na mesma medida, para a regra apertar em vez de ajudar. É o que sustenta jogar depois da primeira vitória.
 - **Conquistas** liberam itens específicos (por exemplo, uma cadeia de 400 libera a Carga de demolição).
 
 ### Personagens
@@ -260,7 +282,9 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 
 ## 11. Direção de arte e som
 
-**Proposta:** visual geométrico e limpo, todo desenhado por código, sem arquivos de imagem. Zumbis em verde apagado para que os estados e as explosões sejam as únicas cores fortes da tela. Cada estado tem cor própria e também uma marca (contorno, brilho, piscar), para não depender só de cor.
+**Visual:** personagens, inimigos e armas são modelos feitos por código e fotografados em folhas de sprites animadas. O cenário é um posto de beira de estrada, com motel e rodovia, à noite. A luz do jogo vem do que o jogador faz: explosões em camadas, fogo e raios iluminam o chão e a horda.
+
+**Leitura:** a noite e as roupas apagadas dos zumbis deixam os estados e as explosões como as cores fortes da tela. Cada estado tem cor própria e também uma marca de forma, para não depender só de cor. Cada arma automática precisa ser reconhecida pela silhueta do ataque.
 
 **Som:** sintetizado no navegador, sem arquivos. O mais importante é o som da cadeia, que sobe de tom a cada faixa do multiplicador. Entra no marco 2, não no fim.
 
@@ -277,12 +301,12 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 ## 13. Técnica
 
 - **Simulação em Blood**, compilada para WebAssembly, com três buffers alocados pela página: mundo, zumbis e grade. O formato completo está no `AGENTS.md`, seção "Buffers e funções exportadas".
-- **Zumbi tem 16 números:** posição, empurrão, vida, tipo, velocidade, estado, tempo do estado, idade (para a fúria), origem da cadeia, pavio, fase, recarga do cuspe (nos outros, tempo sem alvo), marca e modificador de elite.
+- **Zumbi tem 18 números;** a lista está no `AGENTS.md`.
 - **Grade espacial de 125 × 125 células de 32**, cobrindo o mapa de 4000 × 4000.
 - **Passo fixo de 60 por segundo**, com acumulador na página, e semente única por partida, para a mesma entrada dar sempre o mesmo resultado. Isso permite repetir partidas e testar equilíbrio com um robô. As escolhas de carta fazem parte da entrada.
 - **Explosões pela grade espacial**, não percorrendo todos os zumbis, e uma fila de reações com atraso que limita quantas rodam por quadro.
 - **Fragmentos de XP** com teto de 512 e fusão a partir de 256.
-- **Desenho em WebGL** com instâncias, no marco 1b. O marco 1a desenha em canvas 2D; painel, cartas e telas já são HTML por cima.
+- **Desenho em WebGL2** com instâncias; painel, cartas e telas são HTML por cima.
 - **Tabelas de armas e inimigos** como dados, em `data.blood`.
 - **Progresso salvo no navegador**, com número de versão.
 - **Testes:** um por reação, um por inimigo, um de propriedade para os tetos, e o robô sem navegador medindo quanto tempo cada combinação sobrevive.
@@ -311,7 +335,7 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
 ## 16. Decisões fechadas
 
 - **Nome e tema:** Pavio Curto, com zumbis.
-- **Arte:** geométrica, desenhada por código, sem arquivos de imagem.
+- **Arte:** modelos feitos por código e gravados em folhas de sprites; a primeira ideia, geométrica, foi abandonada.
 - **Som:** sintetizado no navegador, sem arquivos de áudio.
 - **Entrada:** só teclado e mouse na primeira versão. Controle e celular ficam fora.
 - **Placar entre jogadores:** fora. O recorde é local.
@@ -374,3 +398,19 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Contato aos 4:00:** de 24 para 30,5 por segundo por zumbi. Barril fere 15, e não 30. Galão: raio de 110 para 102.
   - **Depois dos 5:00 aperta mais devagar:** vida e contato crescem a 20% do ritmo anterior, e a taxa de nascimento, à metade. É o que leva o óleo aos 10:00.
   - **Ainda desigual depois dos 5:00:** choque quase sempre chega aos 10:00, óleo na maioria, gelo às vezes e fogo quase nunca. Rever com as evoluções, no marco 3.
+- 0.7 — marco 3 na simulação: dez inimigos, três chefes, evoluções, 15 minutos, vitória, modo sem fim e todas as regras de ameaça. As contas estão em `notas/marco3-notas.md`.
+  - **Depois dos 5:00 a horda endurece a 25% do ritmo anterior,** e não a 20%.
+  - **Curva de nível:** `20 + 7,3 × nível^2,5`.
+- 0.8 — arsenal variado, a pedido do dono do projeto. **Os números daqui substituem os da 0.7.** As contas estão em `notas/arsenal-notas.md`.
+  - **O personagem começa com um ataque que é dele, e o resto é sorteado.** São 30 armas, 20 passivas e 15 evoluções, com até 6 e 6 por partida. Acabaram as cartas de troca.
+  - **Os níveis 3 e 5 de toda arma mudam o comportamento.** Foi preciso baixar os números das armas antigas nesses níveis, porque dois mísseis de força cheia valem mais que um nível.
+  - **Família neutra:** abandona a regra de que nenhuma arma existe só para dar dano. A cadeia continua valendo mais: quem só atira morre, na média, antes dos 7 minutos.
+  - **O golpe direto cresce com 50% do aumento da vida da horda,** contra 90% das reações. É o que mantém as neutras úteis sem ultrapassar o preparo.
+  - **Placa do Colosso pede reação.** Sem isso, 13 de 200 robôs que só atiram venciam empilhando armas neutras. Preferimos essa regra a enfraquecer as armas.
+  - **O óleo automático e o fogo automático não atrapalham o jogador,** que não escolheu onde eles caem.
+  - **Ímã também dá XP, e o Quebra-gelo vale para piche e choque:** como passivas de um uso só, pioravam a partida de quem as pegava.
+  - **Óleo da mão:** atrasa 15%, e não 30%, e o galão recarrega mais depressa. Era o personagem que menos vencia.
+  - **Contato aos 4:00:** 30,5 por segundo por zumbi, como na 0.6; o arsenal novo pedia de volta.
+  - **Ameaças 5 e 8 propõem horda com mais vida** (20% e 50%). Contato, velocidade, fúria e vida dos chefes quase não mudavam a taxa de vitória.
+  - **Óleo atrasa 10% quem está encharcado,** para prestar também a quem ainda não tem como detonar.
+  - **Arte:** a direção geométrica deu lugar a modelos feitos por código em folhas de sprites (seção 11).

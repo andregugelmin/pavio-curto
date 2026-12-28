@@ -1,6 +1,8 @@
 // Salvamento no navegador: { version, progress, prefs } em JSON numa chave só.
 // Dado estragado nunca derruba o jogo: campo ruim volta ao padrão e texto ilegível é guardado à parte.
 import { ACHIEVEMENTS, CHARACTERS, UPGRADES } from './data.mjs';
+import { cleanKeys, defaultKeys } from './controls.mjs';
+import { ENTRY_IDS } from './codex.mjs';
 import { hasCharacter, MAX_THREAT, newProgress } from './rules.mjs';
 
 export const SAVE_KEY = 'pavio-curto';
@@ -12,12 +14,20 @@ export const SAVE_VERSION = 1;
 export const MIGRATIONS = {};
 
 /// Volumes de 0 a 1, com as chaves que `audio.setVolume` espera: geral, efeitos e som da horda ao fundo.
-/// `tips`: dicas da primeira partida; desligam sozinhas quando aprendidas.
+/// `panel`: tamanho do painel e das cartas, de 0,8 a 1,5.
+/// `shake`: força do tremor da câmera, de 0 a 1; o padrão é leve, e `calm` o desliga de todo.
+/// `fps`: o medidor no canto da tela.
+/// `tips`: partida guiada; desliga sozinha quando aprendida. `learned`: as outras dicas já vistas (tips.mjs).
 /// `muted`: sem som. `calm`: menos piscadas e sem tremor; começa ligado para quem pede menos movimento ao sistema.
+/// `quality`: quanto o desenho faz, 'alta', 'media' ou 'baixa'.
+/// `colorblind`: cores que não dependem de separar verde de vermelho. `autoPause`: pausa ao sair da janela.
 export const newPrefs = () => ({
-  master: 0.8, sfx: 1, bed: 1, muted: false, tips: true,
+  master: 0.8, sfx: 1, bed: 1, panel: 1, shake: 0.5, muted: false, tips: true,
   calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  colorblind: false, fps: true, quality: 'alta', autoPause: true, learned: [], keys: defaultKeys(),
 });
+const RANGES = { panel: [0.8, 1.5] };
+const CHOICES = { quality: ['alta', 'media', 'baixa'] };
 
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const whole = (v, min, max, fallback) => (Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : fallback);
@@ -32,6 +42,7 @@ export function cleanProgress(raw) {
   for (const id in p.upgrades) p.upgrades[id] = whole(part('upgrades')[id], 0, UPGRADES[id].costs.length, 0);
   const got = Array.isArray(from.achievements) ? from.achievements : [];
   p.achievements = ACHIEVEMENTS.map(a => a.id).filter(id => got.includes(id));
+  p.seen = ENTRY_IDS.filter(id => Array.isArray(from.seen) && from.seen.includes(id));
   p.threat = whole(from.threat, 1, MAX_THREAT, 1);
   p.runs = count(from.runs);
   p.wins = count(from.wins);
@@ -45,9 +56,12 @@ export function cleanProgress(raw) {
 export function cleanPrefs(raw) {
   const prefs = newPrefs();
   for (const k in prefs) {
-    const v = raw?.[k];
-    if (typeof prefs[k] === 'boolean') { if (typeof v === 'boolean') prefs[k] = v; }
-    else if (Number.isFinite(v)) prefs[k] = Math.min(1, Math.max(0, v));
+    const v = raw?.[k], [min, max] = RANGES[k] ?? [0, 1];
+    if (k === 'keys') prefs.keys = cleanKeys(v);
+    else if (k === 'learned') prefs.learned = Array.isArray(v) ? [...new Set(v.filter(id => typeof id === 'string'))].slice(0, 40) : [];
+    else if (CHOICES[k]) { if (CHOICES[k].includes(v)) prefs[k] = v; }
+    else if (typeof prefs[k] === 'boolean') { if (typeof v === 'boolean') prefs[k] = v; }
+    else if (Number.isFinite(v)) prefs[k] = Math.min(max, Math.max(min, v));
   }
   return prefs;
 }
@@ -105,7 +119,7 @@ export class SaveStore {
     return this.prefs;
   }
 
-  /// Apaga o progresso e mantém os volumes. A confirmação é da tela.
+  /// Apaga o progresso e mantém as opções. A confirmação é da tela.
   eraseProgress() {
     this.#reread();
     this.progress = newProgress();

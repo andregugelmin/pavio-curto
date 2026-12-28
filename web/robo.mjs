@@ -1,6 +1,6 @@
 // Os robôs que jogam sozinhos. `smoke.mjs` mede o equilíbrio com eles, e na página
 // `await jogo.robo(180)` no console joga 180 segundos com a estratégia de preparar e detonar.
-import { H, Z, KIND, ITEMS, STATE, PICK, PUDDLE } from './sim.mjs';
+import { H, Z, KIND, DIG, BOSS, CHARGE as RUSH, ITEMS, STATE, PICK, PUDDLE, EVOLUTIONS } from './sim.mjs';
 
 // ---- percepção: o robô enxerga só o que cabe na tela ----
 
@@ -16,9 +16,13 @@ export function look(sim) {
     const x = z[i * ZS], y = z[i * ZS + 1];
     const cx = Math.floor((x - x0) / B), cy = Math.floor((y - y0) / B);
     if (cx < 0 || cy < 0 || cx >= BW || cy >= BH) continue;
+    const kind = z[i * ZS + Z.kind];
+    // sob o chão ninguém o vê, mas quando a terra se mexe dá para sair de perto
+    if (kind === KIND.digger && z[i * ZS + Z.aux] !== DIG.out) { if (z[i * ZS + Z.aux] === DIG.rising) risk[cy * BW + cx] += 3; continue; }
+    // chefe e ninho valem o ataque por muitos
+    all[cy * BW + cx] += kind >= KIND.butcher ? 15 : kind === KIND.nest ? 8 : 1;
     // inflado perto pesa por vários: ele fere ao estourar
-    all[cy * BW + cx] += 1;
-    risk[cy * BW + cx] += z[i * ZS + Z.kind] === KIND.bloated ? 3 : 1;
+    risk[cy * BW + cx] += kind === KIND.bloated ? 3 : 1;
     const state = z[i * ZS + Z.state];
     if (state === STATE.oil || state === STATE.tar) oil[cy * BW + cx]++;
     // congelado não fere: por enquanto é parede, e não perigo
@@ -33,13 +37,15 @@ export function look(sim) {
   const blast = 1 + 0.1 * sim.level(POWDER);
   const list = (s, f) => Array.from({ length: w[s.count] }, (_, i) => f(s.base + i * s.stride))
     .filter(o => Math.abs(o.x - px) < 800 && Math.abs(o.y - py) < 450);
+  const bosses = list(sim.sections.bosses, o => ({ x: w[o + BOSS.x], y: w[o + BOSS.y], kind: w[o + BOSS.kind], phase: w[o + BOSS.phase],
+    angle: w[o + BOSS.angle], plates: w[o + BOSS.plates], r: sim.radius(w[o + BOSS.kind]) }));
   return {
-    px, py, x0, y0, all, risk, oil, ice, near, close, hp: w[H.hp] / w[H.hpMax], W: sim.info.worldW, HH: sim.info.worldH,
+    bosses, px, py, x0, y0, all, risk, oil, ice, near, close, hp: w[H.hp] / w[H.hpMax], W: sim.info.worldW, HH: sim.info.worldH,
     orbs: list(sim.sections.orbs, o => ({ x: w[o], y: w[o + 1], v: w[o + 2] })),
     picks: list(sim.sections.picks, o => ({ x: w[o], y: w[o + 1], kind: w[o + 2] })),
     barrels: list(sim.sections.barrels, o => ({ x: w[o], y: w[o + 1], fuse: w[o + 2], kind: w[o + 6], r: w[o + 4] * blast + 15 })),
     spits: list(sim.sections.spits, o => ({ x: w[o], y: w[o + 1] })),
-    puddles: list(sim.sections.puddles, o => ({ x: w[o], y: w[o + 1], r: w[o + 3], kind: w[o + 4] })),
+    puddles: list(sim.sections.puddles, o => ({ x: w[o], y: w[o + 1], r: w[o + 3], kind: w[o + 4], gentle: w[o + 6] === 1 })),
   };
 }
 
@@ -59,6 +65,26 @@ function densest(s, map, min, max) {
   }
   return best;
 }
+
+/// Quanto um ponto é perigoso por causa de um chefe: o corpo, a faixa da investida e o alcance do pisão.
+function bossDanger(b, x, y) {
+  const dx = x - b.x, dy = y - b.y, d = Math.hypot(dx, dy);
+  let c = d < b.r + 60 ? 900 : d < b.r + 140 ? 200 : 0;
+  if (b.kind === KIND.butcher && (b.phase === RUSH.aim || b.phase === RUSH.run)) {
+    const along = dx * Math.cos(b.angle) + dy * Math.sin(b.angle), side = Math.abs(dy * Math.cos(b.angle) - dx * Math.sin(b.angle));
+    if (along > 0 && along < 720 && side < b.r + 40) c += 900;
+  }
+  if (b.kind === KIND.colossus && d < 200) c += b.phase ? 900 : 250;
+  return c;
+}
+
+/// Sem nada melhor para fazer com o detonador, todos atiram no chefe que já dá para ferir.
+const hunter = reach => (s, act) => {
+  if (act.fire || act.prep || act.bait) return act;
+  const b = s.bosses.filter(b => !b.plates && Math.hypot(b.x - s.px, b.y - s.py) < reach + b.r)
+    .sort((p, q) => Math.hypot(p.x - s.px, p.y - s.py) - Math.hypot(q.x - s.px, q.y - s.py))[0];
+  return b ? { ...act, mx: b.x, my: b.y, fire: true } : act;
+};
 
 /// Movimento, igual para todos os robôs que andam: entre 16 direções, a que passa por menos zumbis,
 /// com um puxão para o melhor XP ou item à vista. Ferido, foge mais e coleta menos, menos o kit.
@@ -82,9 +108,10 @@ function walk(s) {
       const x = s.px + dx * r, y = s.py + dy * r;
       if (x < 40 || y < 40 || x > s.W - 40 || y > s.HH - 40) { c += 500 / r; continue; }
       // poça atrasa, fogo e cuspe ferem
-      for (const p of s.puddles) if (p.kind !== PUDDLE.trail && r < 140 && Math.hypot(p.x - x, p.y - y) < p.r) c += 250 / r;
+      for (const p of s.puddles) if (!p.gentle && p.kind !== PUDDLE.trail && p.kind !== PUDDLE.ice && r < 140 && Math.hypot(p.x - x, p.y - y) < p.r) c += 250 / r;
       for (const p of s.barrels) if (p.kind === 0 && r < 140 && Math.hypot(p.x - x, p.y - y) < p.r) c += (p.fuse > 0 ? 200 : 20) / r;
       for (const p of s.spits) if (r < 140 && Math.hypot(p.x - x, p.y - y) < 40) c += 150 / r;
+      for (const b of s.bosses) c += bossDanger(b, x, y) / r;
       const cx = (x - s.x0) / B | 0, cy = (y - s.y0) / B | 0;
       for (let yy = Math.max(0, cy - 1); yy <= Math.min(BH - 1, cy + 1); yy++)
         for (let xx = Math.max(0, cx - 1); xx <= Math.min(BW - 1, cx + 1); xx++)
@@ -98,13 +125,23 @@ function walk(s) {
 // ---- estratégias: recebem o que o robô vê e devolvem movimento, mira e botões ----
 
 const [MISSILE, CAN, BARREL, MINES, DRONE, TRAIL, POWDER, FUSE, MIX, MAGNET, BOOTS, VEST,
-  FLAME, TESLA, MORTAR, CRYO, CHARGE, COIL, PULSE, COCKTAIL, COLD, CAPACITOR, SHRAPNEL, GREED] = ITEMS.keys();
+  FLAME, TESLA, MORTAR, CRYO, CHARGE, COIL, PULSE, COCKTAIL, COLD, CAPACITOR, SHRAPNEL, GREED,
+  SPRINKLER, TARBALL, EMBERS, FIREWALL, LANCE, AURA, STORM, FENCE, SAW, BOOMERANG, TURRET, SHOTGUN, SWARM, TIMEBOMB, SPIKES, LASER,
+  LOADER, SCOPE, CRIT, REGEN, ARMOR, TAPE, FUEL, ICEBREAKER, LUCK, ECHO] = ITEMS.keys();
+/// O que quem só atira pega: a arma da mão e as que ferem sem aplicar estado.
+const NEUTRAL = [SAW, LASER, TURRET, BOOMERANG, SHOTGUN, SPIKES, SWARM, TIMEBOMB, LOADER, FUSE, POWDER, SCOPE, CRIT, VEST, ARMOR, REGEN, BOOTS, ECHO, MINES, DRONE, MAGNET, MIX, GREED, LUCK, TAPE];
 const still = { ax: 0, ay: 0 };
 const moving = s => { const [ax, ay] = walk(s); return { ax, ay }; };
 
+/// Alvo de quem só atira: o mais próximo, ou o chefe quando ninguém está em cima.
+const target = (s, reach) => {
+  const b = s.bosses.find(b => !b.plates && Math.hypot(b.x - s.px, b.y - s.py) < Math.min(reach, 600));
+  return b && !(s.near?.d < 90) ? { ...b, d: 0 } : s.near;
+};
+
 /// Só atirar, com o detonador do personagem. O Lança-chamas só abre com alguém ao alcance.
 const shooter = (reach = Infinity) => () => s => {
-  const t = s.near;
+  const t = target(s, reach);
   return { ...moving(s), mx: t?.x ?? s.px, my: t?.y ?? s.py, fire: !!t && t.d < reach };
 };
 
@@ -141,14 +178,14 @@ export const strategies = {
     make: () => s => ({ ...still, mx: s.px, my: s.py }),
   },
   b: {
-    name: 'b) só mísseis', role: 'shoot', prefer: [MISSILE, POWDER, FUSE, MINES, DRONE, BOOTS, VEST, MAGNET, MIX],
+    name: 'b) só mísseis', role: 'shoot', prefer: [MISSILE, ...NEUTRAL],
     make: () => s => {
-      const t = s.near;
+      const t = target(s, 600);
       return { ...moving(s), mx: t?.x ?? s.px, my: t?.y ?? s.py, fire: !!t };
     },
   },
   c: {
-    name: 'c) preparar e detonar: óleo e mísseis', role: 'prepare', prefer: [CAN, POWDER, FUSE, TRAIL, MISSILE, BOOTS, MAGNET, VEST, MIX, MINES, DRONE],
+    name: 'c) preparar e detonar: óleo e mísseis', role: 'prepare', prefer: [CAN, POWDER, FUSE, MISSILE, SPIKES, TARBALL, MIX, SAW, BOOMERANG, FUEL, ARMOR, VEST, REGEN, BOOTS],
     make: () => {
       let last = 0, thrown = -99, firing = 0;
       return (s, w) => {
@@ -178,7 +215,7 @@ export const strategies = {
   },
   // controle: como (b), mas com isca e mira no aglomerado, como (c). Separa o ganho do óleo do ganho de jogar melhor.
   d: {
-    name: 'd) controle: mísseis no aglomerado, com isca, sem óleo', prefer: [MISSILE, POWDER, FUSE, MINES, DRONE, BOOTS, VEST, MAGNET, MIX],
+    name: 'd) controle: mísseis no aglomerado, com isca, sem óleo', prefer: [MISSILE, ...NEUTRAL],
     make: () => (s, w) => {
       const crowd = densest(s, s.all, 150, 520);
       const bait = !!crowd && w[H.baitCd] <= 0 && s.close >= 6;
@@ -189,7 +226,7 @@ export const strategies = {
   // as outras famílias, cada uma com o personagem que começa com ela
   f: {
     name: 'f) fogo: barris e Lança-chamas', character: 'piromaniaca', role: 'prepare',
-    prefer: [TRAIL, FLAME, BARREL, VEST, FUSE, BOOTS, POWDER, COCKTAIL, MIX, MAGNET, COLD, MINES, DRONE],
+    prefer: [FLAME, EMBERS, TARBALL, FUEL, COLD, BARREL, SPRINKLER, FIREWALL, VEST, COIL, TRAIL, FUSE, POWDER, TAPE, ARMOR, BOOTS, COCKTAIL, REGEN, MAGNET],
     make: () => {
       let burn = 0, last = 0;
       return (s, w) => {
@@ -215,23 +252,23 @@ export const strategies = {
   },
   g: {
     name: 'g) gelo: granada e Morteiro', character: 'geada', role: 'prepare',
-    prefer: [CRYO, BOOTS, FUSE, COIL, PULSE, POWDER, VEST, MORTAR, COLD, SHRAPNEL, MAGNET, MINES, DRONE, MIX], make: freezer(0),
+    prefer: [CRYO, LANCE, MORTAR, ICEBREAKER, FUSE, AURA, POWDER, COLD, COIL, SWARM, PULSE, FUEL, VEST, BOOTS, SHRAPNEL, ARMOR, REGEN, MAGNET], make: freezer(0),
   },
   h: {
     name: 'h) choque: granada e Rifle Tesla', character: 'eletricista', role: 'prepare',
-    prefer: [CRYO, TESLA, FUSE, POWDER, CAPACITOR, COLD, COIL, PULSE, BOOTS, VEST, MAGNET, MINES, DRONE, MIX], make: freezer(0.6),
+    prefer: [TESLA, CRYO, FENCE, CAPACITOR, FUSE, LANCE, STORM, COLD, COIL, FUEL, SCOPE, AURA, VEST, BOOTS, ARMOR, REGEN, MAGNET], make: freezer(0.6),
   },
   i: {
     name: 'i) só Lança-chamas', character: 'piromaniaca', role: 'shoot',
-    prefer: [FLAME, FUSE, MINES, DRONE, BOOTS, VEST, POWDER, MAGNET, MIX], make: shooter(170),
+    prefer: [FLAME, ...NEUTRAL], make: shooter(170),
   },
   j: {
     name: 'j) só Morteiro', character: 'geada', role: 'shoot',
-    prefer: [MORTAR, POWDER, FUSE, MINES, DRONE, BOOTS, VEST, MAGNET, MIX], make: shooter(),
+    prefer: [MORTAR, ...NEUTRAL], make: shooter(),
   },
   k: {
     name: 'k) só Rifle Tesla', character: 'eletricista', role: 'shoot',
-    prefer: [TESLA, FUSE, MINES, DRONE, POWDER, BOOTS, VEST, MAGNET, MIX], make: shooter(520),
+    prefer: [TESLA, ...NEUTRAL], make: shooter(520),
   },
   // iniciante descuidado: decide devagar, atira no mais próximo, só recua do que já está perto, não desvia
   // de poça, cuspe nem inflado, nunca prepara, não usa a isca, não busca kit e pega a carta do meio
@@ -258,16 +295,55 @@ export const strategies = {
   },
 };
 
-// quem só atira foge das que preparam sozinhas; as de arremesso ele leva e nunca usa
-const PREPARES = [TRAIL, COIL, PULSE, COCKTAIL], THROWN = [CAN, BARREL, CRYO, CHARGE];
-export function pickCard(sim, prefer) {
-  if (!prefer) return 1;
+// quem prepara também caça o chefe, até onde a arma alcança
+for (const [key, reach] of Object.entries({ c: 600, f: 170, g: 480, h: 480 })) {
+  const { make } = strategies[key], hunt = hunter(reach);
+  strategies[key].make = () => { const think = make(); return (s, w) => hunt(s, think(s, w)); };
+}
+
+/// Quem não planeja tudo de antemão, e joga como a estratégia dela: `monta` completa o que já tem e aceita o que o
+/// sorteio traz; `acaso` pega qualquer carta. São elas que medem a variedade: cada semente dá outra construção.
+for (const key of ['c', 'f', 'g', 'h']) {
+  const base = strategies[key], family = base.name.slice(3).split(':')[0];
+  strategies[key + 'm'] = { ...base, name: `${key}m) ${family}, montando com o que vem`, pick: 'monta', prefer: null };
+  strategies[key + 'r'] = { ...base, name: `${key}r) ${family}, cartas ao acaso`, pick: 'acaso', prefer: null };
+}
+
+/// Gerador próprio do robô, para a escolha dele não mexer no sorteio da partida.
+export function chance(seed) {
+  let a = seed >>> 0;
+  return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+/// Quanto quem monta quer uma carta: primeiro as da mão, depois terminar o que começou, a passiva que evolui
+/// uma arma dele, arma nova enquanto tem poucas, e o resto conforme o sorteio.
+function appeal(sim, c, roll, first) {
+  if (c.item >= ITEMS.length) return sim.w[H.hp] < sim.w[H.hpMax] * 0.4 ? 50 : 0;
+  if (c.item === sim.fireItem || c.item === sim.prepItem || c.item === first) return 8 + roll * 2;
+  if (c.level > 1) return 5 + c.level + roll * 3;
+  if (Object.entries(EVOLUTIONS).some(([arm, e]) => e.passive === c.item && sim.level(+arm) > 0)) return 8 + roll * 2;
+  const arms = ITEMS.filter((it, i) => it.slot !== 'passiva' && sim.level(i) > 0).length;
+  return (c.slot !== 'passiva' && arms < 5 ? 5 : 3) + roll * 5;
+}
+
+// quem só atira foge das que preparam sozinhas
+const STATES = [CAN, CRYO, FLAME, TESLA, TRAIL, COIL, PULSE, COCKTAIL, SPRINKLER, TARBALL, EMBERS, FIREWALL, LANCE, AURA, STORM, FENCE], THROWN = [BARREL, CHARGE];
+/// Que carta o robô escolhe. `strategy` traz `pick` ou a lista `prefer`; `roll` sorteia.
+export function pickCard(sim, strategy, roll = Math.random) {
+  // a página passa só a lista
+  const { prefer, pick, first } = Array.isArray(strategy) || !strategy ? { prefer: strategy } : strategy;
+  if (pick === 'acaso') return Math.floor(roll() * 3);
   const cards = sim.cards();
+  if (pick === 'monta') {
+    const v = cards.map(c => appeal(sim, c, roll(), first));
+    return v.indexOf(Math.max(...v));
+  }
+  if (!prefer) return 1;
   let best = 0, rank = Infinity;
   cards.forEach((c, i) => {
     const r = prefer.indexOf(c.item);
     // carta fora da lista vale menos que a cura
-    const v = r < 0 ? (c.item >= ITEMS.length ? 50 : PREPARES.includes(c.item) ? 199 : THROWN.includes(c.item) ? 150 : 99) : r;
+    const v = r < 0 ? (c.item >= ITEMS.length ? 50 : STATES.includes(c.item) ? 199 : THROWN.includes(c.item) ? 150 : 99) : r;
     if (v < rank) { rank = v; best = i; }
   });
   return best;

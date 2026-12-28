@@ -16,12 +16,13 @@ const tidy = n => Math.round(n * 1e6) / 1e6;
 
 // ---- progresso ----
 
-/// `threat` é a maior ameaça liberada. O que está liberado de conteúdo sai das conquistas, não é guardado à parte.
+/// `threat` é a maior ameaça liberada; `seen`, os verbetes da enciclopédia já encontrados. O que está liberado de conteúdo sai das conquistas, não é guardado à parte.
 export function newProgress() {
   return {
     scrap: 0,
     upgrades: Object.fromEntries(Object.keys(UPGRADES).map(id => [id, 0])),
     achievements: [],
+    seen: [],
     threat: 1,
     runs: 0,
     wins: 0,
@@ -38,6 +39,12 @@ const isUnlocked = (progress, kind, table, id) =>
 
 export const hasCharacter = (progress, id) => isUnlocked(progress, 'character', CHARACTERS, id);
 export const hasItem = (progress, id) => isUnlocked(progress, 'item', ITEMS, id);
+
+/// Anota verbetes encontrados. Sem novidade, devolve o mesmo progresso.
+export function discover(progress, ids) {
+  const fresh = ids.filter(id => !progress.seen.includes(id));
+  return fresh.length ? { ...progress, seen: [...progress.seen, ...fresh] } : progress;
+}
 
 // ---- oficina ----
 
@@ -116,6 +123,8 @@ export function readResult(raw) {
     kills: whole('kills', 0),
     bestChain: whole('bestChain', 0),
     level: whole('level', 1),
+    // nível na hora da vitória: o modo sem fim continua a partida e não pode tirar o que ela já valeu
+    wonLevel: raw.wonLevel === undefined ? whole('level', 1) : whole('wonLevel', 1),
     bosses: [...new Set(raw.bosses)],
     // cartas de sucata, que só saem com tudo no máximo
     scrap: raw.scrap === undefined ? 0 : whole('scrap', 0),
@@ -136,7 +145,7 @@ const CHECKS = {
   kills: (r, v) => r.kills >= v,
   bestChain: (r, v) => r.bestChain >= v,
   level: (r, v) => r.level >= v,
-  levelMax: (r, v) => r.level <= v,
+  levelMax: (r, v) => (r.wonLevel ?? r.level) <= v,
   threat: (r, v) => r.threat >= v,
   boss: (r, v) => r.bosses.includes(v),
   won: (r, v) => r.won === v,

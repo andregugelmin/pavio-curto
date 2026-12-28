@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { UPGRADES } from '../data.mjs';
 import { applyResult, buyUpgrade, newProgress } from '../rules.mjs';
 import { BACKUP_KEY, SAVE_KEY, SAVE_VERSION, SaveStore, cleanProgress, newPrefs, parseSave } from '../save.mjs';
 import { fakeStorage, victory } from './helpers.mjs';
@@ -77,7 +78,7 @@ test('sem armazenamento o jogo segue em memória', () => {
     const s = new SaveStore(storage);
     s.updateProgress(p => ({ ...p, scrap: 100 }));
     s.updateProgress(p => buyUpgrade(p, 'hp'));
-    assert.deepEqual([s.progress.scrap, s.persistent], [40, false]);
+    assert.deepEqual([s.progress.scrap, s.persistent], [100 - UPGRADES.hp.costs[0], false]);
     s.eraseProgress();
     assert.equal(s.progress.scrap, 0);
   }
@@ -103,7 +104,7 @@ test('apagar zera o progresso e mantém os volumes', () => {
 
 test('volume fica entre 0 e 1', () => {
   const s = new SaveStore(fakeStorage());
-  assert.deepEqual(s.setPrefs({ master: 7, sfx: -1, bed: NaN }), { master: 1, sfx: 0, bed: 1, muted: false, tips: true, calm: false });
+  assert.deepEqual(s.setPrefs({ master: 7, sfx: -1, bed: NaN, panel: 9 }), { ...newPrefs(), master: 1, sfx: 0, bed: 1, panel: 1.5 });
 });
 
 test('sem som e menos piscadas são gravados, e valor inválido volta ao padrão', () => {

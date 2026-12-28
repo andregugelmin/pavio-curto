@@ -1,25 +1,31 @@
-// Shaders do módulo de desenho. Em todos eles o mundo tem y para baixo, como no canvas 2D.
-// A saída é sempre com alfa pré-multiplicado: alfa 0 soma luz, alfa 1 cobre.
-
-/// Meia largura do ladrilho das formas, em raios do zumbi.
-export const TILE = 1.75;
+// Shaders do desenho. Em todos eles o mundo tem y para baixo, como no canvas 2D, e a saída tem alfa
+// pré-multiplicado: alfa 0 soma luz, alfa 1 cobre. As cores passam de 1 onde há fogo: o brilho vem daí.
 
 const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
+precision highp sampler2D;
 `;
 
-// Uniforms de câmera e canto do quadrado, comuns a tudo o que vive no mundo.
+// Câmera e canto do quadrado, comuns a tudo o que vive no mundo.
 const CAMERA = `
 uniform vec2 uCam;     // centro da tela no mapa, já com o tremor
 uniform vec2 uScale;   // mapa -> clip
 uniform float uZoom;   // pixels por unidade do mapa
-uniform float uTime;
-uniform float uBack;    // segundos entre o instante desenhado e o último passo da simulação
-uniform float uCalm;    // 1: sem piscar
+uniform float uTime;   // relógio do jogo: anda devagar na câmera lenta e para na pausa
+uniform float uBack;   // segundos entre o instante desenhado e o último passo da simulação
+uniform float uCalm;   // 1: sem piscar
 vec2 corner() { return vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0; }
 vec4 project(vec2 p) { return vec4((p - uCam) * uScale, 0.0, 1.0); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);
+`;
+const LIT = `
+uniform sampler2D uLight;
+vec3 lightAt(vec4 clip) { return textureLod(uLight, clip.xy * 0.5 + 0.5, 0.0).rgb; }
+`;
+// R: nuvens suaves; G: grão fino; B: perto de 1 na borda entre células; A: outra nuvem
+const DETAIL = `
+uniform sampler2D uDetail;
 `;
 
 const SDF = `
@@ -44,145 +50,86 @@ export const FULL_VS = `${HEAD}
 out vec2 vUv;
 void main() { vUv = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); gl_Position = vec4(vUv * 2.0 - 1.0, 0.0, 1.0); }`;
 
-// ---- formas dos inimigos, assadas uma vez ----
-// R: distância até o contorno; G: detalhe escuro; B: detalhe claro. A frente do corpo aponta para +x.
-export const BODY_FS = `${HEAD}
-in vec2 vUv; out vec4 o; uniform int uShape; uniform float uTexel;
-${SDF}
-float ink(float d) { return clamp(0.5 - d / uTexel, 0.0, 1.0); }
-void main() {
-  vec2 p = (vUv * 2.0 - 1.0) * ${TILE.toFixed(2)}, m = vec2(p.x, abs(p.y));
-  float a = atan(p.y, p.x), len = length(p), d = len - 1.0, dark = 0.0, light = 0.0;
-  vec2 v[8];
-  if (uShape == 0) { // andarilho: redondo, braços esticados
-    d = min(circle(p, 0.86), seg(m, vec2(0.3, 0.62), vec2(1.12, 0.5), 0.19));
-    dark = ink(circle(m - vec2(0.36, 0.3), 0.16));
-  } else if (uShape == 1) { // corredor: seta
-    v[0] = vec2(1.35, 0.0); v[1] = vec2(-0.95, 0.88); v[2] = vec2(-0.5, 0.0); v[3] = vec2(-0.95, -0.88);
-    d = poly(p, v, 4) - 0.06;
-    dark = ink(seg(p, vec2(-0.2, 0.0), vec2(0.6, 0.0), 0.08));
-  } else if (uShape == 2) { // inflado: bolha com pústulas
-    d = len - (0.98 + 0.06 * cos(8.0 * a));
-    light = ink(min(min(circle(p - vec2(-0.35, -0.38), 0.27), circle(p - vec2(0.42, -0.1), 0.2)), circle(p - vec2(-0.12, 0.45), 0.22)));
-  } else if (uShape == 3) { // cuspidor: bloco com focinho
-    d = min(box(p + vec2(0.2, 0.0), vec2(0.7, 0.82), 0.2), box(p - vec2(0.7, 0.0), vec2(0.55, 0.32), 0.1));
-    light = ink(circle(p - vec2(0.98, 0.0), 0.2));
-    dark = ink(circle(m - vec2(0.1, 0.48), 0.13));
-  } else if (uShape == 4) { // gordo: largo, com dobras
-    d = box(p, vec2(0.82, 1.08), 0.7);
-    dark = max(ink(abs(circle(p - vec2(0.75, 0.0), 0.8)) - 0.05), ink(circle(m - vec2(0.52, 0.22), 0.09)));
-  } else if (uShape == 5) { // uivador: boca aberta e ondas de som
-    float mouth = dot(vec2(p.x + 0.25, m.y), vec2(-0.6, 0.8));
-    d = max(circle(p, 0.98), -mouth);
-    light = ink(max(min(abs(len - 0.62), abs(len - 1.0)) - 0.09, mouth + 0.12));
-    dark = ink(circle(m - vec2(0.05, 0.62), 0.13));
-  } else if (uShape == 6) { // blindado: octógono com placas
-    vec2 q = abs(p); d = max(max(q.x, q.y), (q.x + q.y) * 0.7071) - 0.96;
-    light = ink(min(box(p - vec2(0.56, 0.0), vec2(0.15, 0.62), 0.04), box(p + vec2(0.36, 0.0), vec2(0.28, 0.42), 0.04)));
-    dark = ink(box(p - vec2(0.2, 0.0), vec2(0.06, 0.8), 0.0));
-  } else if (uShape == 7) { // faxineiro: rodo na frente
-    d = min(circle(p + vec2(0.3, 0.0), 0.68), box(p - vec2(0.85, 0.0), vec2(0.24, 1.15), 0.06));
-    d = min(d, box(p - vec2(0.4, 0.0), vec2(0.3, 0.16), 0.0));
-    light = ink(max(box(p - vec2(0.93, 0.0), vec2(0.12, 1.05), 0.0), 0.09 - abs(mod(p.y, 0.36) - 0.18)));
-  } else if (uShape == 8) { // escavador: broca
-    v[0] = vec2(1.4, 0.0); v[1] = vec2(0.05, 0.92); v[2] = vec2(-0.85, 0.55); v[3] = vec2(-0.85, -0.55); v[4] = vec2(0.05, -0.92);
-    d = poly(p, v, 5) - 0.04;
-    dark = ink(max(abs(mod(p.x + p.y * 0.45, 0.42) - 0.21) - 0.06, -p.x));
-  } else if (uShape == 9) { // ninho: lóbulos com buracos
-    d = (len - (0.98 + 0.2 * cos(6.0 * a))) * 0.8;
-    float k = mod(a + 0.5236, 1.0472) - 0.5236;
-    dark = max(ink(circle(p, 0.36)), ink(circle(vec2(cos(k), sin(k)) * len - vec2(0.76, 0.0), 0.15)));
-    light = ink(circle(p, 0.17));
-  } else if (uShape == 10) { // elite: estrela
-    float k = abs(mod(a, 0.7854) - 0.3927) / 0.3927;
-    d = (len - mix(0.84, 1.22, k * k)) * 0.75;
-    dark = ink(seg(m, vec2(0.25, 0.42), vec2(0.5, 0.18), 0.09));
-  } else { // chefe: engrenagem com mandíbula
-    d = (len - (0.98 + 0.13 * smoothstep(-0.35, 0.35, cos(10.0 * a)))) * 0.9;
-    dark = max(ink(abs(len - 0.74) - 0.03), ink(seg(m, vec2(0.12, 0.42), vec2(0.42, 0.16), 0.09)));
-    light = ink(max(box(p - vec2(0.62, 0.0), vec2(0.13, 0.4), 0.02), 0.05 - abs(mod(p.y + 0.1, 0.2) - 0.1)));
-  }
-  o = vec4(0.5 - d / 1.2, dark, light, 1.0);
-}`;
-
-// ---- marcas de estado, assadas uma vez ----
-// R: traço claro; G: segunda cor; B: contorno escuro. Não giram com o corpo: sempre em pé.
-export const MARK_FS = `${HEAD}
-in vec2 vUv; out vec4 o; uniform int uShape; uniform float uTexel;
-${SDF}
-float ink(float d) { return clamp(0.5 - d / uTexel, 0.0, 1.0); }
-float flame(vec2 p, vec2 base, float h, float w) {
-  vec2 q = p - base; float t = clamp(-q.y / h, 0.0, 1.0);
-  return length(q + vec2(0.0, t * h)) - w * (1.0 - t);
+// ---- ruído que se repete sem emenda, feito uma vez ----
+export const DETAIL_FS = `${HEAD}
+in vec2 vUv; out vec4 o;
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p, float n) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  #define H(x, y) hash(mod(i + vec2(x, y), n) + n)
+  return mix(mix(H(0, 0), H(1, 0), f.x), mix(H(0, 1), H(1, 1), f.x), f.y);
 }
-float star(vec2 p, float n, float r0, float r1, float w) {
-  float s = 6.28318 / n, a = mod(atan(p.y, p.x) + s * 0.5, s) - s * 0.5, l = length(p);
-  vec2 q = vec2(cos(a), sin(a)) * l;
-  return seg(q, vec2(r0, 0.0), vec2(r1, 0.0), w * clamp(1.3 - (l - r0) / (r1 - r0), 0.15, 1.0));
-}
+float fbm(vec2 u, float n) { float v = 0.0, a = 0.5; for (int i = 0; i < 6; i++) { v += a * noise(u * n, n); n *= 2.0; a *= 0.5; } return v; }
 void main() {
-  vec2 p = (vUv * 2.0 - 1.0) * ${TILE.toFixed(2)}, m = vec2(abs(p.x), p.y);
-  float r = 0.0, g = 0.0, b = 0.0;
-  if (uShape == 1) { // óleo: reflexo de líquido
-    vec2 q = rot(0.75) * (p + vec2(0.3, 0.34));
-    r = max(ink((length(q / vec2(0.42, 0.2)) - 1.0) * 0.2), ink(circle(p - vec2(0.36, 0.34), 0.1)));
-  } else if (uShape == 2) { // fogo: três línguas para cima
-    g = ink(min(flame(p, vec2(0.0, -0.5), 1.2, 0.6), flame(m, vec2(0.68, -0.15), 1.1, 0.46)));
-    r = ink(flame(p, vec2(0.0, 0.32), 0.95, 0.34));
-  } else if (uShape == 3) { // gelo: bloco hexagonal com cristal dentro
-    float h = hexagon(p, 1.2);
-    g = 0.3 * ink(h);
-    r = max(ink(abs(h) - 0.09), ink(star(p.yx, 6.0, 0.0, 0.8, 0.09)));
-  } else if (uShape == 4) { // choque: raio no meio e farpas em volta
-    vec2 v[8];
-    v[0] = vec2(0.3, -1.15); v[1] = vec2(-0.55, 0.15); v[2] = vec2(-0.05, 0.15); v[3] = vec2(-0.3, 1.15); v[4] = vec2(0.55, -0.2); v[5] = vec2(0.05, -0.2);
-    float d = poly(p, v, 6);
-    r = ink(d); b = ink(d - 0.16);
-    g = ink(star(rot(0.39) * p, 8.0, 1.2, 1.6, 0.09));
-  } else if (uShape == 5) { // fúria: chifres e olhos cerrados
-    g = ink(flame(m, vec2(0.62, -0.62), 0.85, 0.26));
-    r = ink(seg(m, vec2(0.16, 0.12), vec2(0.52, -0.14), 0.12));
-  } else if (uShape == 6 || uShape > 8) { // pavio aceso: estrela de estouro; a cor diz a reação
-    g = ink(star(p, 8.0, 0.8, 1.68, 0.26));
-    r = ink(circle(p, 0.62));
-  } else if (uShape == 7) { // piche: óleo endurecido, com placas de gelo grudadas
-    g = ink(min(box(rot(0.5) * (p - vec2(-0.5, -0.62)), vec2(0.3, 0.15), 0.04), box(rot(-0.7) * (p - vec2(0.62, 0.3)), vec2(0.28, 0.14), 0.04)));
-    r = ink(min(seg(p, vec2(-0.25, 0.2), vec2(0.15, -0.15), 0.07), seg(p, vec2(-0.2, 0.55), vec2(0.05, 0.4), 0.07)));
+  float warp = fbm(vUv + 0.37, 8.0), near = 9.0, next = 9.0; const float C = 9.0;
+  vec2 g = (vUv + 0.05 * (vec2(warp, fbm(vUv + 0.71, 8.0)) - 0.5)) * C, id = floor(g);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 k = id + vec2(x, y), w = mod(k, C); float e = length(k + vec2(hash(w + 3.1), hash(w + 17.7)) - g);
+    if (e < near) { next = near; near = e; } else next = min(next, e);
   }
-  if (uShape == 8) { // atordoado: três estrelinhas girando em volta da cabeça
-    for (int i = 0; i < 3; i++) {
-      float a = float(i) * 2.0944 - 1.5708;
-      vec2 q = p - vec2(cos(a) * 0.95, sin(a) * 0.95);
-      r = max(r, ink(star(q, 4.0, 0.0, 0.42, 0.1))); b = max(b, ink(circle(q, 0.44)));
-    }
-  }
-  o = vec4(r, g, b, 1.0);
+  o = vec4(clamp((fbm(vUv, 4.0) - 0.5) * 1.5 + 0.5, 0.0, 1.0), noise(vUv * 256.0, 256.0) * 0.6 + noise(vUv * 128.0, 128.0) * 0.4, smoothstep(0.07, 0.0, next - near), clamp((warp - 0.5) * 1.6 + 0.5, 0.0, 1.0));
 }`;
 
 // ---- chão ----
 export const GROUND_VS = `${HEAD}${CAMERA}
-out vec2 vP;
-void main() { vec2 c = corner(); gl_Position = vec4(c, 0.0, 1.0); vP = uCam + c / uScale; }`;
+out vec2 vP, vUv;
+void main() { vec2 c = corner(); gl_Position = vec4(c, 0.0, 1.0); vP = uCam + c / uScale; vUv = c * 0.5 + 0.5; }`;
 
-export const GROUND_FS = `${HEAD}
-in vec2 vP; out vec4 o;
-uniform vec2 uWorld; uniform float uZoom; uniform float uGrid; uniform sampler2D uDecal;
-uniform vec3 uGround, uOutside, uBorder;
-float line(vec2 p, float step_, float px) {
-  vec2 d = abs(fract(p / step_ + 0.5) - 0.5) * step_ * uZoom;
-  return clamp(px * 0.5 + 0.5 - min(d.x, d.y), 0.0, 1.0);
-}
+export const GROUND_FS = `${HEAD}${DETAIL}
+in vec2 vP, vUv; out vec4 o;
+uniform vec2 uWorld; uniform float uZoom, uBump; uniform sampler2D uDecal, uLand, uPaint, uLight;
 void main() {
-  vec2 q = max(-vP, vP - uWorld);
-  float outside = max(q.x, q.y);
-  vec3 c = uGround;
-  c += 0.028 * line(vP, uGrid, 1.0) + 0.03 * line(vP, uGrid * 5.0, 2.0);
-  // R: sangue, G: queimado. As duas saturam, então 15 minutos de partida não pintam o mapa de vermelho vivo
-  vec2 mark = texture(uDecal, vP / uWorld).rg;
-  c = mix(c, vec3(0.045, 0.043, 0.04), smoothstep(0.0, 1.0, mark.g) * 0.6);
-  c = mix(c, vec3(0.2, 0.06, 0.05), smoothstep(0.08, 1.0, mark.r) * 0.5);
-  c = mix(c, uOutside, clamp(outside * uZoom + 0.5, 0.0, 1.0));
-  c = mix(c, uBorder, clamp((3.0 - abs(outside)) * uZoom + 0.5, 0.0, 1.0));
+  vec4 a = texture(uDetail, vP / 700.0), b = texture(uDetail, vP / 233.0 + 0.31), f = texture(uDetail, vP / 97.0);
+  float wide = texture(uDetail, vP / 2600.0).r;
+  vec2 uv = vP / uWorld;
+  // R grama, G terra, B concreto; o resto é asfalto. A borda se desfaz com o ruído
+  vec3 land = smoothstep(0.36, 0.64, texture(uLand, uv).rgb + (a.r - 0.5) * 0.55 + (f.r - 0.5) * 0.35);
+  float height = f.g * 0.5 + b.r * 0.5;
+  // asfalto: remendos, grão e rachaduras
+  vec3 c = vec3(0.225, 0.23, 0.25) * (0.72 + 0.5 * a.r + 0.25 * (wide - 0.5)) * (0.86 + 0.28 * f.g);
+  float crack = 0.8 * texture(uDetail, vP / 410.0 + 0.17).b * smoothstep(0.58, 0.8, a.a + 0.3 * (wide - 0.4)) + b.b * smoothstep(0.68, 0.9, a.r);
+  c *= 1.0 - 0.42 * clamp(crack, 0.0, 1.0);
+  c *= 1.0 + 0.16 * (step(0.6, texture(uDetail, vP / 1500.0 + 0.5).a) - 0.4); // remendos de outra cor
+  c += vec3(0.05, 0.075, 0.02) * smoothstep(0.35, 0.9, crack) * smoothstep(0.55, 0.7, f.r);
+  // concreto: placas com junta
+  vec2 slab = abs(fract(vP / 96.0) - 0.5) * 96.0; float joint = smoothstep(46.2, 47.6, max(slab.x, slab.y));
+  vec2 id = floor(vP / 96.0); float tone = fract(sin(dot(id, vec2(12.9, 78.2))) * 4375.5);
+  vec3 k = vec3(0.41, 0.4, 0.385) * (0.72 + 0.34 * a.r + 0.14 * tone) * (0.9 + 0.2 * f.g); k *= 1.0 - 0.45 * joint; k *= 1.0 - 0.4 * texture(uDetail, vP / 330.0).b * step(0.7, tone);
+  c = mix(c, k, land.b);
+  height = mix(height, height * 0.6 - joint, land.b);
+  // terra e grama
+  vec3 dirt = mix(vec3(0.215, 0.155, 0.1), vec3(0.34, 0.255, 0.165), b.r) * (0.75 + 0.5 * f.g); dirt *= 1.0 - 0.16 * smoothstep(0.5, 0.85, f.a);
+  c = mix(c, dirt, land.g);
+  float blade = texture(uDetail, vP * vec2(1.0 / 41.0, 1.0 / 97.0)).g;
+  vec3 grass = mix(vec3(0.12, 0.185, 0.075), vec3(0.29, 0.35, 0.14), clamp(b.r * 0.75 + (blade - 0.4) * 0.9, 0.0, 1.0)); grass = mix(grass, vec3(0.32, 0.29, 0.14), smoothstep(0.6, 0.85, a.a) * 0.55);
+  c = mix(c, grass, land.r); height = mix(height, blade * 1.4 + b.r, land.r);
+  // tinta: R branca, G amarela, B óleo velho e pneu
+  vec3 paint = texture(uPaint, uv).rgb; float wear = 0.3 + 0.55 * f.r + 0.3 * (b.g - 0.5) + 0.25 * crack;
+  c = mix(c, vec3(0.7, 0.7, 0.66) * (0.8 + 0.3 * f.g), 0.85 * smoothstep(wear, wear + 0.14, paint.r));
+  c = mix(c, vec3(0.74, 0.52, 0.12) * (0.8 + 0.3 * f.g), 0.85 * smoothstep(wear, wear + 0.14, paint.g));
+  c *= 1.0 - 0.55 * smoothstep(0.1, 0.9, paint.b * (0.6 + 0.8 * b.r));
+  // sangue (R) e queimado (G): a borda se parte no ruído, e as duas saturam
+  vec2 mark = texture(uDecal, uv).rg;
+  float blood = smoothstep(0.17, 0.4, mark.r + (f.r - 0.5) * 0.34 + (f.g - 0.5) * 0.12) * step(0.015, mark.r);
+  c = mix(c, mix(vec3(0.21, 0.02, 0.018), vec3(0.085, 0.012, 0.013), smoothstep(0.3, 0.9, mark.r)) * (0.7 + 0.5 * b.r), blood * (0.8 - 0.3 * smoothstep(0.5, 1.0, mark.r)));
+  float burn = smoothstep(0.12, 0.85, mark.g + (b.r - 0.5) * 0.5 * step(0.01, mark.g));
+  c = mix(c, vec3(0.032, 0.028, 0.027) * (0.6 + 0.9 * f.g), burn * 0.86); blood *= 1.0 - burn;
+  // luz; o relevo pega a direção de onde ela vem
+  vec3 light = texture(uLight, vUv).rgb;
+  if (uBump > 0.0) {
+    vec3 w = vec3(0.4, 0.45, 0.3); vec2 e = 2.0 / vec2(textureSize(uLight, 0));
+    vec2 way = vec2(dot(texture(uLight, vUv + vec2(e.x, 0.0)).rgb - texture(uLight, vUv - vec2(e.x, 0.0)).rgb, w), dot(texture(uLight, vUv - vec2(0.0, e.y)).rgb - texture(uLight, vUv + vec2(0.0, e.y)).rgb, w));
+    way = way / (length(way) + 0.05) + vec2(-0.25, -0.35);
+    vec2 slope = vec2(dFdx(height), -dFdy(height)) * uZoom;
+    light *= clamp(1.0 - dot(way, slope) * uBump, 0.55, 1.6);
+    // sangue fresco brilha molhado
+    light += light * blood * 0.5 * pow(clamp(0.5 + f.r - dot(way, slope), 0.0, 1.0), 6.0);
+  }
+  c *= light;
+  vec2 q = max(-vP, vP - uWorld); float outside = max(q.x, q.y);
+  c = mix(c, c * 0.16, clamp(outside * uZoom + 0.5, 0.0, 1.0));
+  float tape = step(0.5, fract((vP.x + vP.y) / 44.0));
+  c = mix(c, mix(vec3(0.06), vec3(0.85, 0.62, 0.1), tape) * light, clamp((4.0 - abs(outside)) * uZoom + 0.5, 0.0, 1.0));
   o = vec4(c, 1.0);
 }`;
 
@@ -197,8 +144,8 @@ void main() {
   vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0, p = vec2(aX, aY);
   bool on; float r;
   float h = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
-  if (uLayer == 0) { on = uKindMap[clamp(int(aC), 0, 31)] == 0 && aA < uWindow; r = 3.0 + 4.0 * h; vInk = vec2(0.3, 0.0); }
-  else { on = aA < uWindow; r = aB * 0.95; vInk = vec2(0.0, 0.16); }
+  if (uLayer == 0) { on = uKindMap[clamp(int(aC), 0, 31)] == 0 && aA < uWindow; r = 3.0 + 6.0 * h * h; vInk = vec2(0.2, 0.0); }
+  else { on = aA < uWindow; r = aB * 0.95; vInk = vec2(0.0, 0.3); }
   vUv = c; vSeed = h * 6.28;
   gl_Position = on ? vec4((p + c * r) / uWorld * 2.0 - 1.0, 0.0, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
 }`;
@@ -208,6 +155,10 @@ void main() {
   float a = atan(vUv.y, vUv.x), l = length(vUv) * (1.0 + 0.12 * sin(a * 5.0 + vSeed) + 0.07 * sin(a * 11.0 - vSeed));
   o = vec4(vInk * (vInk.x > 0.0 ? smoothstep(1.0, 0.6, l) : smoothstep(1.0, 0.15, l)), 0.0, 1.0);
 }`;
+
+export const DRY_FS = `${HEAD}
+out vec4 o;
+void main() { o = vec4(1.6 / 255.0, 1.0 / 255.0, 0.0, 0.0); }`;
 
 // ---- poças ----
 // Duas passadas: todas as bordas e depois todos os miolos. Poças encostadas viram uma mancha só, sem anéis.
@@ -222,61 +173,61 @@ void main() {
   vP = vC.xy + corner() * (vR * 1.06 + 2.0);
   gl_Position = vR > uGrow && kind >= uFrom && kind <= uTo ? project(vP) : NOWHERE;
 }`;
-export const PUDDLE_FS = `${HEAD}
+export const PUDDLE_FS = `${HEAD}${DETAIL}${LIT}
 in vec2 vP; flat in vec3 vC; flat in float vR; out vec4 o;
-uniform float uZoom, uTime, uGrow; uniform vec3 uFill, uLine;
+uniform float uZoom, uTime, uGrow; uniform vec2 uScale, uCam; uniform vec3 uLine;
 void main() {
   vec2 q = vP - vC.xy; float a = atan(q.y, q.x), s = vC.x + vC.y;
-  float d = length(q) - vR * (1.0 + 0.022 * sin(a * 5.0 + s) + 0.014 * sin(a * 9.0 - s));
+  float d = length(q) - vR * (1.0 + 0.03 * sin(a * 5.0 + s) + 0.02 * sin(a * 9.0 - s));
   float cov = clamp(0.5 - d * uZoom, 0.0, 1.0);
   vec3 c = uLine;
   if (uGrow == 0.0) {
-    // reflexo preso ao mapa, contínuo de uma poça para a outra
-    float w = sin(vP.x * 0.021 + 1.7 * sin(vP.y * 0.017 + uTime * 0.25)) * sin(vP.y * 0.027 - vP.x * 0.011);
-    c = uFill + uLine * (0.20 * smoothstep(0.55, 0.72, w) + 0.12 * smoothstep(0.86, 0.9, w));
+    // ondas lentas presas ao mapa, contínuas de uma poça para a outra: refletem a luz em volta com cor de óleo
+    vec2 w = vec2(texture(uDetail, vP / 260.0 + uTime * 0.012).r, texture(uDetail, vP / 310.0 - uTime * 0.01).a) - 0.5;
+    vec3 light = lightAt(vec4((vP + w * 150.0 - uCam) * uScale, 0.0, 1.0));
+    float sheen = texture(uDetail, vP / 420.0 + w * 0.35 + uTime * 0.006).r, band = sheen * 14.0;
+    vec3 rainbow = 0.5 + 0.5 * cos(band + vec3(0.0, 2.1, 4.2));
+    float film = smoothstep(0.47, 0.62, sheen) * smoothstep(0.78, 0.6, sheen);
+    c = vec3(0.012, 0.011, 0.022) + light * (vec3(0.05, 0.045, 0.085) + rainbow * vec3(0.17, 0.11, 0.24) * film);
+    vec2 g = vec2(texture(uDetail, vP / vec2(150.0, 75.0) + uTime * 0.012).r, texture(uDetail, vP / vec2(170.0, 80.0) - uTime * 0.01).a);
+    float glint = smoothstep(0.115, 0.0, abs(g.x - g.y)) * smoothstep(0.55, 0.75, g.x) * 2.0; c += light * vec3(0.7, 0.62, 0.95) * glint * 0.2;
+    c += uLine * 0.34 * smoothstep(-6.0, 0.0, d);
   }
   o = vec4(c, 1.0) * cov;
 }`;
 
 // Fogo, gelo e gosma no chão, por baixo da horda; vapor, por cima e transparente.
 // Mesmo vértice das poças. Tipos: 1 fogo, 2 gelo, 3 gosma, 4 vapor.
-export const AREA_FS = `${HEAD}
+export const AREA_FS = `${HEAD}${DETAIL}${LIT}
 in vec2 vP; flat in vec3 vC; flat in float vR; out vec4 o;
-uniform float uZoom, uTime, uCalm;
+uniform float uZoom, uTime, uCalm; uniform vec2 uScale, uCam;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
 void main() {
   vec2 q = vP - vC.xy; float a = atan(q.y, q.x), s = vC.x + vC.y, l = length(q); int kind = int(vC.z);
   float d = l - vR * (1.0 + 0.03 * sin(a * 5.0 + s) + 0.02 * sin(a * 11.0 - s));
-  float cov = clamp(0.5 - d * uZoom, 0.0, 1.0);
+  vec3 light = lightAt(vec4((vP - uCam) * uScale, 0.0, 1.0));
   if (kind == 1) {
-    // línguas que sobem; a base escura separa o chão em fogo do zumbi em fogo
+    // brasa no chão com línguas que sobem; as chamas altas são outra passada
     float t = uTime * mix(1.0, 0.35, uCalm);
-    float n = noise(vP * 0.06 + vec2(0.0, t * 3.0)) * 0.6 + noise(vP * 0.13 + vec2(3.0, t * 5.0)) * 0.4;
-    float heat = n + 0.25 * smoothstep(vR, 0.0, l);
-    vec3 c = mix(vec3(0.2, 0.035, 0.01), vec3(0.5, 0.13, 0.02), smoothstep(0.42, 0.66, heat));
-    c = mix(c, vec3(0.78, 0.36, 0.07), smoothstep(0.72, 0.86, heat));
-    c = mix(c, vec3(1.0, 0.45, 0.1), clamp((d + 2.5) * uZoom, 0.0, 1.0));
-    o = vec4(c, 1.0) * cov * (0.55 + 0.4 * smoothstep(0.4, 0.65, heat));
+    float n = texture(uDetail, vP / 190.0 + vec2(0.0, t * 0.55)).r * 0.6 + texture(uDetail, vP / 85.0 + vec2(0.3, t * 0.9)).a * 0.4;
+    float heat = n + 0.34 * smoothstep(vR, 0.0, l) - 0.2 + 0.06 * sin(t * 7.0 + s), edge = smoothstep(4.0, -22.0, d + (n - 0.5) * 34.0);
+    vec3 c = mix(vec3(0.1, 0.015, 0.0), vec3(1.0, 0.2, 0.02), smoothstep(0.34, 0.5, heat));
+    c = mix(c, vec3(1.9, 0.75, 0.12), smoothstep(0.48, 0.62, heat)); c = mix(c, vec3(2.6, 1.7, 0.6), smoothstep(0.62, 0.78, heat));
+    o = vec4(c, 0.75) * edge * (0.35 + 0.65 * smoothstep(0.3, 0.5, heat));
   } else if (kind == 2) {
-    vec2 g = vP * 0.03, id = floor(g); float near = 9.0, next = 9.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      vec2 k = id + vec2(x, y); float e = length(k + vec2(hash(k), hash(k + 7.0)) - g);
-      if (e < near) { next = near; near = e; } else next = min(next, e);
-    }
-    float crack = smoothstep(0.09, 0.02, next - near);
-    vec3 c = mix(vec3(0.16, 0.38, 0.47), vec3(0.72, 0.94, 1.0), max(crack * 0.7, clamp((d + 2.5) * uZoom, 0.0, 1.0)));
-    o = vec4(c, 1.0) * cov * mix(0.55, 0.9, crack);
+    float cov = clamp(0.5 - (d + (texture(uDetail, vP / 60.0).b) * 5.0) * uZoom * 0.5, 0.0, 1.0);
+    vec4 k = texture(uDetail, vP / 330.0 + 0.2); float crack = k.b + 0.5 * texture(uDetail, vP / 150.0).b;
+    float spark = pow(texture(uDetail, vP / 43.0).g, 9.0) * (0.6 + 0.4 * sin(uTime * 3.0 * (1.0 - uCalm) + vP.x * 0.2)) * 14.0;
+    vec3 c = mix(vec3(0.16, 0.42, 0.56), vec3(0.62, 0.9, 1.0), clamp(crack * 0.8 + k.r * 0.35 + smoothstep(-9.0, 0.0, d) * 0.8, 0.0, 1.0)) * (0.35 + 0.75 * light) + light * spark * vec3(0.7, 0.95, 1.0);
+    o = vec4(c, 1.0) * cov * mix(0.62, 0.92, clamp(crack, 0.0, 1.0));
   } else if (kind == 3) {
-    float b = noise(vP * 0.07 + uTime * 0.2);
-    vec3 c = mix(vec3(0.21, 0.27, 0.08), vec3(0.5, 0.6, 0.2), max(smoothstep(0.72, 0.78, b), clamp((d + 2.5) * uZoom, 0.0, 1.0)));
-    o = vec4(c, 1.0) * cov * 0.85;
+    float cov = clamp(0.5 - d * uZoom, 0.0, 1.0), b = texture(uDetail, vP / 120.0 + uTime * 0.015).r, pop = smoothstep(0.62, 0.66, b) - 0.6 * smoothstep(0.68, 0.72, b);
+    vec3 c = mix(vec3(0.17, 0.22, 0.05), vec3(0.42, 0.52, 0.13), max(pop, smoothstep(-5.0, 0.0, d))) * (0.3 + 0.8 * min(light, vec3(1.1))); c += min(light, vec3(1.2)) * 0.2 * smoothstep(0.7, 0.74, b);
+    o = vec4(c, 1.0) * cov * 0.78;
   } else {
-    float n = noise(vP * 0.022 + vec2(uTime * 0.35, 0.0)) * 0.6 + noise(vP * 0.05 - vec2(uTime * 0.5, uTime * 0.2)) * 0.4;
-    o = vec4(0.82, 0.88, 0.9, 1.0) * smoothstep(vR, vR * 0.55, l + 40.0 * (0.5 - n)) * (0.18 + 0.42 * n);
+    float n = texture(uDetail, vP / 520.0 + vec2(uTime * 0.03, 0.0)).r * 0.6 + texture(uDetail, vP / 260.0 - vec2(uTime * 0.035, uTime * 0.015)).a * 0.4;
+    float m = smoothstep(vR, vR * 0.45, l + 70.0 * (0.5 - n)) * (0.12 + 0.62 * smoothstep(0.3, 0.75, n));
+    o = vec4(vec3(0.66, 0.74, 0.8) * (0.35 + 0.7 * light), 1.0) * m;
   }
 }`;
 
@@ -310,269 +261,291 @@ void main() {
   o.rgb += vec3(1.0, 0.85, 0.2) * 0.25 * smoothstep(10.0 * vW, 0.0, d) * vL.y * in_;
 }`;
 
-// ---- zumbis ----
-export const ZOMBIE_VS = `${HEAD}${CAMERA}
-layout(location=0) in float aX; layout(location=1) in float aY;
-layout(location=2) in float aKind; layout(location=3) in float aState; layout(location=4) in float aStateT;
-layout(location=5) in float aAge; layout(location=6) in float aFuse; layout(location=7) in float aPhase;
-layout(location=8) in float aRadius; layout(location=9) in float aElite; layout(location=10) in float aBuried;
-// o mesmo zumbi no envio anterior, se ele ainda estiver na mesma posição do buffer
-layout(location=11) in float aWasX; layout(location=12) in float aWasY; layout(location=13) in float aWasPhase;
-uniform float uMix;        // 0: envio anterior, 1: último
-uniform vec2 uTarget; uniform float uFury, uEliteSize; uniform int uPass;
-uniform vec4 uKind[16];    // forma, raio, gira, elite
-uniform vec3 uKindFill[16], uKindLight[16];
-uniform int uLook[32];     // valor do estado -> aparência
-uniform vec4 uFill[12];     // a: quanto cobre a cor do tipo
-uniform vec4 uLine[12];     // a: largura do contorno, em raios
-uniform vec3 uDetail[12];
-uniform vec3 uFuryLine;
-out vec2 vBody, vMark;
-flat out vec4 vFill;       // a: tamanho de um pixel em raios
-flat out vec4 vLine;       // a: largura do contorno
-flat out vec3 vDetail, vLight;
-flat out vec4 vIds;        // forma, aparência, elite, opacidade
+// ---- sprites: zumbis, mortos, jogador, armas, projéteis e peças do posto ----
+const SPRITE = `
+layout(location=0) in vec4 aA; // x, y, altura, tamanho
+layout(location=1) in vec4 aB; // quadro (negativo: espelhado), giro, aparência, fase
+layout(location=2) in vec4 aC; // golpe, elite, opacidade, raio da sombra (negativo: acelerado)
+`;
+export const SPRITE_VS = `${HEAD}${CAMERA}${LIT}${SPRITE}
+uniform sampler2D uCells; uniform vec4 uSheets; uniform float uWorldFrom;
+out vec2 vUv, vUvN; flat out vec3 vLight; flat out vec4 vWay, vInfo; flat out vec3 vTint; flat out float vFoot; out float vUp;
 void main() {
-  int kind = clamp(int(aKind), 0, 15);
-  vec4 k = uKind[kind];
-  int state = uLook[clamp(int(aState), 0, 15)];
-  bool fury = aAge > uFury;
-  bool lit = aFuse > 0.0;
-  // com o pavio aceso, o estado diz a reação; sem estado, é a deflagração
-  int look = lit ? (state > 8 ? state : 6) : state > 0 ? state : fury ? 5 : 0;
-  bool elite = k.w > 0.0 || aElite > 0.0;
-  // quem tem estado, elite e chefe saem na segunda passada, por cima da horda comum
-  bool top = (look != 0 && look != 5) || elite;
-  vec2 pos = vec2(aX, aY), was = vec2(aWasX, aWasY);
-  // outro zumbi veio para este lugar, ou este reapareceu longe: não há de onde interpolar
-  if (aPhase >= 0.0 && aWasPhase == aPhase && distance(was, pos) < 80.0) pos = mix(was, pos, uMix);
-  float phase = aPhase >= 0.0 ? aPhase : fract(float(gl_InstanceID) * 0.61803);
-  float r = aRadius > 0.0 ? aRadius : k.y * (aElite > 0.0 ? uEliteSize : 1.0);
-  float ext = look > 1 || elite ? ${TILE.toFixed(2)} : 1.45;
-  vec2 lim = abs(pos - uCam) - r * ext * 1.3;
-  if (top != (uPass == 1) || any(greaterThan(lim * uScale * vec2(1.0, -1.0), vec2(1.0)))) { gl_Position = NOWHERE; return; }
-  if (lit) r *= 1.12 + 0.1 * (1.0 - uCalm) * sin(uTime * 45.0 + phase * 6.28);
-  vec2 c = corner() * ext;
-  vMark = c;
-  vec2 dir = uTarget - pos;
-  float a = k.z > 0.0 ? atan(dir.y, dir.x) : 0.0;
-  if (look != 3 && look != 8 && k.z > 0.0) a += 0.13 * sin(uTime * 9.0 + phase * 6.28); // cambaleia; congelado não
-  float cs = cos(a), sn = sin(a);
-  vBody = vec2(c.x * cs + c.y * sn, c.y * cs - c.x * sn);
-  float aa = 1.0 / (r * uZoom);
-  vec4 f = uFill[look], l = uLine[look];
-  vFill = vec4(mix(uKindFill[kind], f.rgb, f.a), aa);
-  if (look == 4) vFill.rgb = mix(vFill.rgb, vec3(1.0), 0.75 * (1.0 - uCalm) * step(0.35, sin(uTime * 28.0 + phase * 6.28)));
-  vLine = vec4(look == 0 ? uKindFill[kind] * 0.36 : fury && state > 0 && !lit ? uFuryLine : l.rgb, max(l.a, 1.2 * aa));
-  // o contorno pisca quando o estado está acabando
-  if (state > 0 && !lit && look != 4 && aStateT < 1.0) vLine.rgb *= 0.7 + 0.3 * (1.0 - uCalm) * sin(uTime * 14.0);
-  vDetail = look == 0 ? uKindFill[kind] * 0.3 : uDetail[look];
-  vLight = mix(uKindLight[kind], uDetail[look], f.a);
-  vIds = vec4(k.x, float(look), elite ? 1.0 + aElite : 0.0, aBuried > 0.0 ? 0.35 : 1.0);
-  gl_Position = project(pos + c * r);
+  int id = int(aB.x); bool flip = id < 0; if (flip) id = -1 - id;
+  ivec2 at = ivec2((id & 511) * 2, id >> 9);
+  vec4 r = texelFetch(uCells, at, 0), k = texelFetch(uCells, at + ivec2(1, 0), 0);
+  bool world = float(id) >= uWorldFrom;
+  vec2 u = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)), p = (u * r.zw - k.xy) / k.z;
+  // leva o golpe: achata e estica
+  p *= vec2(1.0 + 0.16 * aC.x, 1.0 - 0.13 * aC.x) * aA.w;
+  if (flip) p.x = -p.x;
+  float s = sin(aB.y), c = cos(aB.y);
+  vec2 foot = aA.xy, pos = foot + vec2(p.x * c - p.y * s, p.x * s + p.y * c) - vec2(0.0, aA.z);
+  gl_Position = project(pos);
+  vUv = (r.xy + u * r.zw) / (world ? uSheets.zw : uSheets.xy); vUvN = vUv;
+  // a luz e de onde ela vem, no meio do corpo
+  vec4 mid = project(foot - vec2(0.0, 12.0)); vec2 e = vec2(46.0) * abs(uScale);
+  vec3 w = vec3(0.4, 0.45, 0.3), L = lightAt(mid);
+  vec2 way = vec2(dot(lightAt(mid + vec4(e.x, 0.0, 0.0, 0.0)) - lightAt(mid - vec4(e.x, 0.0, 0.0, 0.0)), w), dot(lightAt(mid - vec4(0.0, e.y, 0.0, 0.0)) - lightAt(mid + vec4(0.0, e.y, 0.0, 0.0)), w));
+  float power = length(way);
+  vLight = L; vWay = vec4(way / (power + 0.12), min(power / (dot(L, w) + 0.1), 1.5), flip ? -1.0 : 1.0);
+  vInfo = vec4(aC.x, aB.z, aC.z, world ? 1.0 : 0.0);
+  float h = aB.w; vTint = aC.y > 6.5 ? vec3(1.0) : aC.y > 0.0 ? vec3(1.12, 0.95, 0.72) : 0.74 + 0.52 * vec3(fract(h * 17.3), fract(h * 41.7), fract(h * 73.1));
+  if (world) vTint = vec3(1.0);
+  if (aC.w < 0.0) vLight *= 1.35;
+  vFoot = aC.y; vUp = -p.y;
 }`;
-
-export const ZOMBIE_FS = `${HEAD}
-in vec2 vBody, vMark;
-flat in vec4 vFill, vLine, vIds; flat in vec3 vDetail, vLight;
-uniform highp sampler2DArray uBody, uMarks;
-uniform vec3 uMarkA[12], uMarkB[12];
-uniform vec3 uGold;
-uniform float uTime;
+export const SPRITE_FS = `${HEAD}
+in vec2 vUv, vUvN; flat in vec3 vLight; flat in vec4 vWay, vInfo; flat in vec3 vTint; flat in float vFoot; in float vUp;
+uniform sampler2D uHorde, uHordeN, uWorldTex, uWorldN, uDetail; uniform float uTime, uCalm;
+uniform vec4 uTintOf[15];  // cor do estado e quanto ela cobre
+uniform vec4 uLineOf[15];  // cor do contorno e largura
+uniform vec2 uGlowOf[15];  // quanto brilha sozinho; quanto o contorno brilha
 out vec4 o;
-vec4 over(vec4 c, vec3 k, float a) { return c * (1.0 - a) + vec4(k * a, a); }
 void main() {
-  const float S = ${(0.5 / TILE).toFixed(6)};
-  float aa = vFill.a;
-  int look = int(vIds.y);
-  vec3 b = texture(uBody, vec3(vBody * S + 0.5, vIds.x), -0.5).rgb;
-  vec3 m = texture(uMarks, vec3(vMark * S + 0.5, vIds.y), -0.5).rgb;
-  float d = (0.5 - b.r) * 1.2;
-  float cov = clamp(0.5 - d / aa, 0.0, 1.0), inner = clamp(0.5 - (d + vLine.a) / aa, 0.0, 1.0);
-  vec4 c = vec4(0.0);
-  if (vIds.z > 0.0) { // elite: anel dourado com dentes
-    // o modificador muda a cor e o desenho do anel: 1 veloz, 2 regenerador, 3 explosivo, 4 isolante, 5 escoltado
-    int mod_ = int(vIds.z) - 1;
-    float l = length(vMark), t = atan(vMark.y, vMark.x), a = t + uTime * (mod_ == 1 ? 5.0 : 0.7);
-    float ring = abs(l - 1.48) - 0.07;
-    vec3 k = uGold;
-    if (mod_ == 1) { ring = max(ring - 0.05, -cos(a * 3.0) * 0.4); k = vec3(1.0, 1.0, 0.95); }
-    else if (mod_ == 2) { vec2 q = vec2(cos(mod(a, 1.5708) - 0.7854), sin(mod(a, 1.5708) - 0.7854)) * l - vec2(1.48, 0.0); ring = min(ring + 0.03, min(max(abs(q.x) - 0.2, abs(q.y) - 0.07), max(abs(q.x) - 0.07, abs(q.y) - 0.2))); k = vec3(0.45, 1.0, 0.5); }
-    else if (mod_ == 3) { ring -= 0.16 * pow(max(0.0, cos(a * 6.0)), 4.0); k = vec3(1.0, 0.48, 0.12); }
-    else if (mod_ == 4) { ring = min(abs(l - 1.36), abs(l - 1.58)) - 0.05; k = vec3(0.72, 0.86, 1.0); }
-    else if (mod_ == 5) { ring = length(vec2(cos(mod(a, 0.5236) - 0.2618), sin(mod(a, 0.5236) - 0.2618)) * l - vec2(1.48, 0.0)) - 0.13; }
-    else ring -= 0.1 * step(0.8, cos(a * 8.0));
-    c = over(c, vec3(0.04), clamp(0.5 - (ring - 0.07) / aa, 0.0, 1.0));
-    c = over(c, k, clamp(0.5 - ring / aa, 0.0, 1.0));
+  vec2 dx = dFdx(vUv), dy = dFdy(vUv);
+  bool world = vInfo.w > 0.5;
+  vec4 c = world ? textureGrad(uWorldTex, vUv, dx, dy) : textureGrad(uHorde, vUv, dx, dy);
+  vec3 n = world ? textureGrad(uWorldN, vUv, dx, dy).rgb : textureGrad(uHordeN, vUv, dx, dy).rgb;
+  int look = int(vInfo.y); vec4 tint = uTintOf[look], line = uLineOf[look]; vec2 glow = uGlowOf[look];
+  vec2 nn = (n.xy * 2.0 - 1.0) * vec2(vWay.w, 1.0);
+  c.rgb *= mix(vec3(1.0), vTint, clamp((n.z - 0.72) / 0.28, 0.0, 1.0));
+  float lum = dot(c.rgb, vec3(0.35, 0.5, 0.15));
+  vec3 dyed = tint.rgb * (c.a * 0.24 + lum * 1.5);
+  c.rgb = mix(c.rgb, dyed, tint.a);
+  // de cima e da luz mais próxima
+  float face = dot(nn, vWay.xy);
+  vec3 lit = vLight * (0.8 + 0.2 * -nn.y + vWay.z * 0.95 * face);
+  // perto do fogo a cor do corpo não pode lavar: a luz satura
+  lit = 1.75 * (1.0 - exp(-max(lit, vec3(0.08)) / 1.45)); if (look == 13) lit = mix(lit, vec3(1.0), 0.45);
+  vec3 base = c.rgb;
+  c.rgb = base * lit + min(vLight, vec3(2.0)) * c.a * vWay.z * 0.2 * pow(max(face, 0.0), 3.0);
+  if (look == 1 || look == 7 || look == 14) { // molhado de óleo: reflexo que escorre
+    float wet = pow(clamp(dot(nn, normalize(vec2(-0.5, -0.75))), 0.0, 1.0), 5.0) + 0.7 * pow(clamp(face, 0.0, 1.0), 6.0);
+    c.rgb += c.a * wet * (vLight * 0.6 + 0.12) * (look != 7 ? vec3(0.72, 0.62, 1.0) : vec3(0.5, 0.85, 1.0));
+  } else if (look == 3) { // gelo: borda clara e brilho duro
+    float rim = smoothstep(0.55, 1.0, length(nn));
+    c.rgb += c.a * (vec3(0.35, 0.62, 0.75) * rim * (0.3 + 0.7 * vLight) + vLight * step(0.93, dot(nn, vec2(-0.5, -0.8)) + 0.25 * texture(uDetail, vUv * 60.0).r));
+  } else if (look == 2) { // em chamas: carvão com brasa
+    float e = texture(uDetail, vUv * vec2(70.0, 50.0) + vec2(0.0, uTime * 0.35)).r;
+    c.rgb = mix(c.rgb, c.a * vec3(2.2, 0.62, 0.08), smoothstep(0.5, 0.66, e) * 0.8);
+  } else if (look == 12) {
+    float e = texture(uDetail, vUv * vec2(90.0, 65.0)).r; e = pow(1.0 - min(1.0, abs(e - 0.5) * 7.0), 2.0); c.rgb += c.a * vec3(1.15, 0.3, 0.05) * e * vInfo.x * vInfo.x;
   }
-  // chamas, chifres e farpas ficam atrás do corpo, para o tipo continuar legível; o gelo, na frente
-  bool behind = look != 3;
-  if (behind) c = over(c, uMarkB[look], m.g);
-  c = over(c, mix(vLine.rgb, vFill.rgb, inner), cov);
-  c = over(c, vDetail, b.g * inner);
-  c = over(c, vLight, b.b);
-  if (!behind) c = over(c, uMarkB[look], m.g);
-  c = over(c, vDetail, m.b);
-  c = over(c, uMarkA[look], m.r);
-  o = c * vIds.w;
+  c.rgb += mix(base, dyed, step(0.01, tint.a)) * glow.x;
+  if (look != 12) c.rgb = mix(c.rgb, vec3(1.7, 1.5, 1.35) * c.a, vInfo.x * 0.75);
+  if (line.a > 0.0) {
+    float at = 0.5 * (1.0 - line.a / 5.0), w = max(fwidth(n.z), 0.02), edge = smoothstep(at - w, at + w, n.z) * (1.0 - c.a);
+    vec3 k = line.rgb * glow.y * (look == 4 ? 0.7 + 0.5 * (1.0 - uCalm) * step(0.3, sin(uTime * 28.0 + vInfo.x)) : 1.0);
+    c += vec4(k, 1.0) * edge;
+  }
+  o = c * vInfo.z;
 }`;
 
-// ---- itens, barris, projéteis, jogador ----
-// Uma camada por chamada (uLayer); as medidas são em unidades do mapa.
-export const LAYER = { orbs: 0, picks: 1, mines: 2, barrels: 3, throws: 4, bombs: 5, missiles: 6, spits: 7, player: 8, drone: 9, bait: 10, charges: 11, shards: 12, targets: 5 };
-export const THING_VS = `${HEAD}${CAMERA}
-layout(location=0) in float aX; layout(location=1) in float aY; layout(location=2) in float aVx; layout(location=3) in float aVy;
-layout(location=4) in float aA; layout(location=5) in float aB;
-uniform int uLayer; uniform vec2 uTarget;
-out vec2 vP; flat out vec2 vAB; flat out float vSeed;
+/// Sombra no chão e, nos elites, o anel que diz o modificador: 1 veloz, 2 regenerador, 3 explosivo, 4 isolante, 5 escoltado; 6 é chefe.
+export const SHADOW_VS = `${HEAD}${CAMERA}${LIT}${SPRITE}
+out vec2 vP; flat out vec4 vS; flat out float vSoft;
 void main() {
-  vec2 pos = vec2(aX, aY), c = corner(); float ext = 16.0, a = 0.0, extra = 0.0;
-  if (uLayer == 4 || uLayer == 6 || uLayer == 7) pos -= vec2(aVx, aVy) * uBack;
-  if (uLayer == 0) {
-    ext = 13.0;
-    if (aVx > 0.0) pos -= normalize(uTarget - pos + 0.001) * aVx * uBack; // puxado pelo jogador
-  }
-  else if (uLayer == 1) { pos.y += sin(uTime * 4.0 + aX) * 2.0; ext = 18.0; }
-  else if (uLayer == 4) { a = uTime * 12.0; ext = 15.0; }
-  else if (uLayer == 5) { extra = uBack; ext = max(26.0 + (aA + extra) * 170.0, aB + 4.0); }
-  else if (uLayer == 6) { a = atan(aVy, aVx); ext = 34.0; }
-  else if (uLayer == 7) { a = atan(aVy, aVx); ext = 20.0; }
-  else if (uLayer == 8) { a = atan(aVy, aVx); ext = 34.0; }
-  else if (uLayer == 12) { pos -= vec2(aVx, aVy) * uBack; a = uTime * 25.0 + aX; ext = 10.0; }
-  else if (uLayer == 10) ext = aA + 6.0;
-  vP = c * ext;
-  vec2 q = vec2(vP.x * cos(a) - vP.y * sin(a), vP.x * sin(a) + vP.y * cos(a));
-  vAB = vec2(aA + extra, aB); vSeed = aX * 0.37 + aY * 0.11;
-  gl_Position = project(pos + q);
+  float r = abs(aC.w) * aA.w * (1.0 + aA.z * 0.006), wide = aC.y > 0.0 ? 1.9 : 1.5;
+  vec2 c = corner();
+  vP = c * wide; vS = vec4(r, aC.y, aC.z, 1.0 / (r * uZoom)); vSoft = 1.0 / (1.0 + aA.z * 0.03);
+  gl_Position = r > 0.0 ? project(aA.xy + vec2(1.5, 0.0) + c * vec2(r, r * 0.62) * wide) : NOWHERE;
 }`;
-export const THING_FS = `${HEAD}
-in vec2 vP; flat in vec2 vAB; flat in float vSeed; out vec4 o;
-uniform int uLayer; uniform float uZoom, uTime, uCalm; uniform int uKindMap[32];
+export const SHADOW_FS = `${HEAD}
+in vec2 vP; flat in vec4 vS; flat in float vSoft; uniform float uTime; out vec4 o;
+void main() {
+  float l = length(vP), k = 1.0 - smoothstep(0.35, 1.35, l);
+  o = vec4(0.0, 0.0, 0.01, 1.0) * k * 0.6 * vS.z * vSoft;
+  if (vS.y > 0.0) {
+    int m = int(vS.y) - 1; float a = atan(vP.y, vP.x) + uTime * (m == 1 ? 4.0 : 0.6), ring = abs(l - 1.5) - 0.07; vec3 c = vec3(1.5, 1.05, 0.25);
+    if (m == 1) { ring = max(ring - 0.04, -cos(a * 3.0) * 0.4); c = vec3(1.4, 1.4, 1.3); }
+    else if (m == 2) { float t = mod(a, 1.5708) - 0.7854; vec2 q = vec2(cos(t), sin(t)) * l - vec2(1.5, 0.0); ring = min(ring + 0.03, min(max(abs(q.x) - 0.22, abs(q.y) - 0.08), max(abs(q.x) - 0.08, abs(q.y) - 0.22))); c = vec3(0.5, 1.6, 0.55); }
+    else if (m == 3) { ring -= 0.18 * pow(max(0.0, cos(a * 6.0)), 4.0); c = vec3(1.8, 0.7, 0.12); }
+    else if (m == 4) { ring = min(abs(l - 1.36), abs(l - 1.62)) - 0.05; c = vec3(0.9, 1.15, 1.5); }
+    else if (m == 5) { float t = mod(a, 0.5236) - 0.2618; ring = length(vec2(cos(t), sin(t)) * l - vec2(1.5, 0.0)) - 0.13; }
+    else if (m == 6) { ring = min(abs(l - 1.42) - 0.045, max(abs(l - 1.52) - 0.1, 0.8 - cos(a * 8.0))); c = vec3(1.9, 1.25, 0.2); }
+    float aa = vS.w * 1.5, on = clamp(0.5 - ring / aa, 0.0, 1.0), under = clamp(0.5 - (ring - 0.07) / aa, 0.0, 1.0);
+    o = o * (1.0 - under) + vec4(vec3(0.02), 1.0) * under * 0.7; o = o * (1.0 - on) + vec4(c, 1.0) * on;
+  }
+}`;
+
+// ---- o que cada estado põe em volta do corpo: a forma também diz o estado, não só a cor ----
+export const AURA_VS = `${HEAD}${CAMERA}
+layout(location=0) in vec4 aA; // x, y, tamanho, aparência
+layout(location=1) in float aB; // fase
+out vec2 vP; flat out vec3 vI;
+void main() {
+  vec2 c = corner(); int look = int(aA.w); float s = aA.z;
+  vec2 half_ = look == 2 ? vec2(19.0, 30.0) : look == 8 ? vec2(15.0, 8.0) : look == 3 ? vec2(17.0, 15.0) : look == 4 ? vec2(21.0, 26.0) : vec2(30.0);
+  vec2 mid = look == 2 ? vec2(0.0, -21.0) : look == 8 ? vec2(0.0, -39.0) : look == 3 ? vec2(0.0, -6.0) : vec2(0.0, -17.0);
+  vP = c * half_; vI = vec3(aA.w, aB, 1.0 / (s * uZoom));
+  gl_Position = project(aA.xy + (mid + vP) * s);
+}`;
+export const AURA_FS = `${HEAD}${DETAIL}
+in vec2 vP; flat in vec3 vI; out vec4 o; uniform float uTime, uCalm; uniform vec3 uFuse[4];
 ${SDF}
+float hash(float x) { return fract(sin(x * 91.7) * 43758.5453); }
+void main() {
+  int look = int(vI.x); float h = vI.y, aa = vI.z, t = uTime * mix(1.0, 0.3, uCalm);
+  if (look == 2) { // labaredas
+    vec2 u = vec2(vP.x / 19.0, (30.0 - vP.y) / 60.0); // y: 0 na base, 1 na ponta
+    float n = texture(uDetail, vec2(vP.x / 95.0 + h * 7.0, vP.y / 120.0 + t * 0.95 + h * 3.0)).r, m = texture(uDetail, vec2(vP.x / 46.0 + h * 5.0, vP.y / 62.0 + t * 1.5)).a;
+    float body = 1.0 - abs(u.x + (n - 0.5) * 0.9 * u.y) * (1.05 + u.y * 1.3) - u.y * 0.95 + (n * 0.75 + m * 0.5 - 0.62) * (0.5 + u.y);
+    body *= smoothstep(0.0, 0.1, u.y);
+    vec3 c = mix(vec3(0.9, 0.12, 0.01), vec3(2.0, 0.7, 0.08), smoothstep(0.16, 0.36, body)); c = mix(c, vec3(3.0, 2.0, 0.75), smoothstep(0.42, 0.68, body));
+    float a = smoothstep(0.1, 0.24, body);
+    o = vec4(c, 0.55) * a * 0.88;
+  } else if (look == 3) { // cristais presos ao chão
+    float d = 1e3, face = 0.0;
+    for (int i = 0; i < 5; i++) { float f = float(i), x = (f - 2.0) * 5.4 + hash(h + f) * 3.0, H = 8.0 + 11.0 * hash(h * 3.0 + f), y = 9.0 - abs(f - 2.0) * 1.6, lean = (f - 2.0) * 0.22;
+      vec2 q = vP - vec2(x, y); q.x -= lean * -q.y; float up = -q.y, w = 3.3 * (1.0 - smoothstep(H * 0.55, H, up)); float e = max(abs(q.x) - w, max(-up, up - H)); if (e < d) { d = e; face = q.x > 0.0 ? 0.0 : 1.0; } }
+    float in_ = clamp(0.5 - d / aa, 0.0, 1.0), rim = clamp(0.5 - (d - 1.1) / aa, 0.0, 1.0);
+    o = vec4(0.05, 0.22, 0.34, 1.0) * rim * 0.85; o = o * (1.0 - in_) + vec4(mix(vec3(0.3, 0.68, 0.9), vec3(0.85, 1.05, 1.15), face), 1.0) * in_ * 0.92;
+  } else if (look == 4) { // choque: raios que pulam em volta
+    float tick = uCalm > 0.0 ? 1.0 : floor(uTime * 16.0 + h * 9.0), d = 1e3;
+    for (int i = 0; i < 3; i++) { float k = float(i) + tick * 3.7 + h * 31.0; vec2 a = vec2(hash(k) * 34.0 - 17.0, hash(k + 0.3) * 40.0 - 20.0), b = a;
+      for (int j = 1; j < 4; j++) { vec2 e = a + vec2(hash(k + float(j)) - 0.5, hash(k + float(j) * 1.7) - 0.5) * 17.0; d = min(d, seg(vP, a, e, 0.0)); a = e; } }
+    o = vec4(vec3(2.6, 2.3, 0.7), 0.9) * clamp(0.5 - (d - 0.75) / aa, 0.0, 1.0) + vec4(1.0, 0.8, 0.15, 0.0) * 0.45 * smoothstep(5.0, 0.0, d);
+  } else if (look == 8) { // atordoado: estrelas girando em cima da cabeça
+    o = vec4(0.0);
+    for (int i = 0; i < 3; i++) { float a = float(i) * 2.0944 + uTime * 4.0 * (1.0 - uCalm); vec2 q = vP - vec2(cos(a) * 10.0, sin(a) * 3.6); float l = length(q), k = atan(q.y, q.x); float d = l - 4.4 * (0.55 + 0.45 * cos(k * 5.0 + 1.57));
+      o = max(o, vec4(0.2, 0.14, 0.0, 1.0) * clamp(0.5 - (d - 1.2) / aa, 0.0, 1.0) * 0.9); float on = clamp(0.5 - d / aa, 0.0, 1.0); o = o * (1.0 - on) + vec4(1.7, 1.45, 0.4, 1.0) * on; }
+  } else { // pavio aceso: estouro em volta; a cor diz a reação e as pontas também
+    int k = look == 6 ? 0 : look - 8; float l = length(vP), a = atan(vP.y, vP.x), beat = 0.8 + 0.2 * (1.0 - uCalm) * sin(uTime * 45.0 + h * 6.28);
+    float rays = k == 0 ? 4.0 : k == 1 ? 3.0 : k == 2 ? 0.0 : 2.0, ray = rays > 0.0 ? pow(abs(cos(a * rays + h * 3.0)), 10.0) : 0.0, ring = k == 2 ? smoothstep(3.0, 0.0, abs(l - 22.0)) : 0.0;
+    float g = pow(max(0.0, 1.0 - l / 29.0), 2.0) * 0.55 + ray * pow(max(0.0, 1.0 - l / 30.0), 1.3) * 0.8 + ring * 0.8;
+    o = vec4(uFuse[k] * g * 1.5 * beat, g * 0.12);
+  }
+}`;
+
+// ---- efeitos que nascem e se animam sozinhos ----
+// Tipos: 0 fumaça, 1 bola de fogo, 2 brasa, 3 estilhaço, 4 clarão, 5 onda de choque, 6 vapor, 7 lasca de gelo, 8 poeira, 9 plasma.
+export const FX_VS = `${HEAD}${CAMERA}${LIT}
+layout(location=0) in vec4 aA; // x, y, vx, vy
+layout(location=1) in vec4 aB; // nascimento, vida, tamanho ao nascer e no fim
+layout(location=2) in vec4 aC; // tipo, sorteio, subida, freio
+uniform float uDistort; // 1: só as ondas, para o mapa de distorção
+out vec2 vUv; flat out vec4 vI; flat out vec3 vL;
+void main() {
+  float t = uTime - aB.x, f = t / aB.y; int kind = int(aC.x);
+  if (t < 0.0 || f >= 1.0 || (uDistort > 0.0 && kind != 5)) { gl_Position = NOWHERE; return; }
+  float slip = aC.w > 0.0 ? (1.0 - exp(-aC.w * t)) / aC.w : t;
+  vec2 p = aA.xy + aA.zw * slip, c = corner(), dir = vec2(1.0, 0.0);
+  float size = mix(aB.z, aB.w, 1.0 - (1.0 - f) * (1.0 - f)), long_ = 1.0;
+  vUv = c;
+  if (kind == 0 || kind == 1 || kind == 6 || kind == 8 || kind == 9) { p.y -= aC.z * t; p.x += (kind == 0 ? 9.0 : 0.0) * t * t * 0.4; float a = aC.y * 6.283 + (aC.y - 0.5) * t * 1.4; dir = vec2(cos(a), sin(a)); }
+  else if (kind == 2) { p.y -= aC.z * t; vec2 v = aA.zw * exp(-aC.w * t) - vec2(0.0, aC.z); p.x += sin(t * 5.0 + aC.y * 40.0) * 5.0 * f; float s = length(v); dir = s > 1.0 ? v / s : dir; long_ = 1.0 + min(s * 0.016, 5.0); }
+  else if (kind == 3 || kind == 7) { // sobe, cai e quica uma vez
+    float T = max(aC.z / 260.0, 0.05), k = mod(t, 2.0 * T), n = floor(t / (2.0 * T)), h = n < 1.0 ? aC.z * k - 130.0 * k * k : n < 2.0 ? 0.3 * (aC.z * k - 130.0 * k * k) : 0.0;
+    p.y -= max(h, 0.0); float a = aC.y * 6.283 + (n < 2.0 ? t * (aC.y * 22.0 - 11.0) : aC.y * 9.0); dir = vec2(cos(a), sin(a)); long_ = 1.6; }
+  vec2 q = c * vec2(size * long_, size);
+  gl_Position = project(p + dir * q.x + vec2(-dir.y, dir.x) * q.y);
+  vI = vec4(aC.x, f, aC.y, aB.y); vL = lightAt(project(p));
+  // no quadrado sem giro a onda sabe para onde empurra
+}`;
+export const FX_FS = `${HEAD}${DETAIL}
+in vec2 vUv; flat in vec4 vI; flat in vec3 vL; out vec4 o; uniform float uTime, uCalm, uDistort, uHeat; // uHeat: menor quando muitas bolas de fogo se somam
+void main() {
+  int kind = int(vI.x); float f = vI.y, g = 1.0 - f, s = vI.z, l = length(vUv);
+  if (kind == 5) {
+    float r = 0.94, w = 0.05 + 0.13 * g, d = (l - r + w) / w, band = exp(-d * d * 3.0) * smoothstep(1.0, 0.94, l);
+    if (uDistort > 0.0) { o = vec4(vUv / max(l, 0.01) * band * g * vec2(1.0, -1.0), 0.0, 0.0); return; }
+    o = vec4(vec3(1.5, 1.05, 0.65) * band * g * g * 0.5, band * g * 0.05); return;
+  }
+  if (kind == 2) { float k = smoothstep(1.0, 0.1, l), blink = 0.65 + 0.35 * sin(uTime * 23.0 * (1.0 - uCalm) + s * 60.0); o = vec4(mix(vec3(2.6, 0.55, 0.06), vec3(3.4, 2.2, 0.9), g * g) * k * g * blink, 0.0); return; }
+  if (kind == 3 || kind == 7) {
+    float d = max(abs(vUv.x) * 0.9 + abs(vUv.y) * (0.75 + 0.5 * s), abs(vUv.y)) - 0.86; float a = smoothstep(0.08, -0.08, d) * smoothstep(1.0, 0.8, f);
+    vec3 c = kind == 7 ? mix(vec3(0.35, 0.75, 0.95), vec3(1.1, 1.3, 1.4), step(vUv.y, 0.0)) * (0.4 + vL) : mix(vec3(0.13, 0.11, 0.1), vec3(0.34, 0.3, 0.27), step(vUv.y, -0.1)) * vL + vec3(1.8, 0.5, 0.08) * pow(g, 7.0);
+    o = vec4(c, 1.0) * a; return;
+  }
+  if (kind == 4) { float star = pow(max(0.0, 1.0 - abs(vUv.x) * 1.0), 3.0) * exp(-abs(vUv.y) * 26.0) + pow(max(0.0, 1.0 - abs(vUv.y)), 3.0) * exp(-abs(vUv.x) * 26.0); float k = pow(max(0.0, 1.0 - l), 2.6); o = vec4(vec3(3.4, 2.5, 1.5) * (k + star * 0.7) * g * g * mix(1.0, 0.3, uCalm), 0.0); return; }
+  vec2 u = vUv * 0.21 + vec2(s * 7.0, s * 13.0); float n = texture(uDetail, u + vec2(0.0, f * 0.05)).r, m = texture(uDetail, u * 2.3 + f * 0.12).a, puff = n * 0.65 + m * 0.35;
+  if (kind == 1 || kind == 9) {
+    // o calor cai com o tempo e o ruído come a bola pelas bordas
+    float heat = (1.0 - l * l) * 1.25 + (puff - 0.5) * 1.9 - f * f * 0.9 - f * 0.95 - 0.1, a = smoothstep(-0.02, 0.2, heat);
+    heat += (m - 0.5) * 0.9 * smoothstep(0.0, 0.3, heat);
+    vec3 c = mix(vec3(0.045, 0.03, 0.03), vec3(0.75, 0.1, 0.012), smoothstep(0.1, 0.36, heat)); c = mix(c, vec3(1.9, 0.52, 0.05), smoothstep(0.3, 0.52, heat)); c = mix(c, vec3(2.8, 1.35, 0.24), smoothstep(0.5, 0.75, heat)); c = mix(c, vec3(3.8, 2.9, 1.5), smoothstep(0.75, 1.15, heat));
+    c = mix(c * vec3(0.95, 0.72, 0.55), c, uHeat) * (0.4 + 0.6 * uHeat);
+    if (kind == 9) c = c.grb * vec3(0.35, 0.3, 1.0) + c.brg * vec3(0.7, 0.2, 0.7) + c.r * vec3(0.55, 0.06, 0.5);
+    o = vec4(c, 1.0) * a * smoothstep(1.0, 0.82, l) * mix(0.96, 0.75, uCalm); return;
+  }
+  float dense = smoothstep(1.0, 0.1, l + (0.5 - puff) * 1.5) * smoothstep(0.0, 0.06, f);
+  // a luz de cima desenha o volume da nuvem
+  float up = texture(uDetail, u + vec2(0.0, 0.02)).r - n, shade = clamp(0.62 + up * 5.0 - vUv.y * 0.22, 0.15, 1.3);
+  if (kind == 0) { vec3 c = vec3(0.17, 0.155, 0.16) * shade * (vL * 1.15 + 0.05) + vec3(1.1, 0.27, 0.03) * pow(g, 9.0) * puff; o = vec4(c, 1.0) * dense * 0.72 * pow(g, 1.25); }
+  else if (kind == 8) o = vec4(vec3(0.42, 0.37, 0.3) * shade * vL, 1.0) * dense * 0.42 * g * g;
+  else o = vec4(vec3(0.7, 0.78, 0.84) * shade * (0.3 + 0.8 * vL), 1.0) * dense * 0.44 * g;
+}`;
+
+// ---- desenhos que não têm sprite: mira, alcance, cuspe, lascas, feixe dos itens ----
+// Tipos: 0 brilho, 1 alvo que fecha, 2 cuspe, 3 lasca, 4 alcance da isca, 5 feixe de item, 6 marca do jogador, 7 rastro do míssil.
+export const GLYPH_VS = `${HEAD}${CAMERA}
+layout(location=0) in vec4 aA; // x, y, raio, tipo
+layout(location=1) in vec4 aB; // cor e força
+layout(location=2) in vec2 aC; // ângulo, parte
+out vec2 vP; flat out vec4 vC; flat out vec3 vI;
+void main() {
+  int kind = int(aA.w); vec2 c = corner(), e = vec2(aA.z + 4.0), mid = vec2(0.0);
+  if (kind == 5) { e = vec2(aA.z, aA.z * 3.0); mid.y = -aA.z * 2.4; } else if (kind == 7) { e = vec2(aA.z, aA.z * 0.24); mid.x = -aA.z; }
+  if (kind == 6) e.y *= 0.62;
+  vP = c * e; float k = cos(aC.x), s = sin(aC.x); vec2 q = vP + mid; q = vec2(q.x * k - q.y * s, q.x * s + q.y * k);
+  if (kind == 6) vP.y /= 0.62;
+  vC = aB; vI = vec3(aA.w, aA.z, aC.y); gl_Position = project(aA.xy + q);
+}`;
+export const GLYPH_FS = `${HEAD}
+in vec2 vP; flat in vec4 vC; flat in vec3 vI; out vec4 o; uniform float uZoom, uTime, uCalm;
 vec4 c = vec4(0.0);
 void ink(float d, vec3 k, float a) { a *= clamp(0.5 - d * uZoom, 0.0, 1.0); c = c * (1.0 - a) + vec4(k * a, a); }
-void rim(float d, float w, vec3 k, vec3 line) { ink(d, line, 1.0); ink(d + w, k, 1.0); }
-void glow(vec3 k, float a) { c.rgb += k * max(a, 0.0); }
-const vec3 DARK = vec3(0.05, 0.055, 0.05), RED = vec3(0.84, 0.19, 0.2), PAPER = vec3(0.95, 0.95, 0.92);
-float poly3(vec2 p) { p.x = abs(p.x); return max(p.x * 0.86 + p.y * -0.5 - 1.8, p.y - 3.5); }
-void barrel(vec2 p, float r, bool hot) {
-  rim(circle(p, r), 2.2, hot ? vec3(1.0, 0.95, 0.66) : vec3(0.72, 0.2, 0.15), vec3(0.28, 0.06, 0.04));
-  ink(abs(circle(p, r * 0.55)) - 0.8, vec3(0.28, 0.06, 0.04), 0.8);
-  ink(box(p, vec2(r * 0.62, r * 0.2), 0.0), vec3(0.95, 0.77, 0.1), 1.0);
-}
 void main() {
-  vec2 p = vP; float len = length(p);
-  int kind = uKindMap[clamp(int(uLayer == 1 ? vAB.x : vAB.y), 0, 31)];
-  if (uLayer == 0) { // XP: losango, três tamanhos
-    float r = vAB.x < 3.0 ? 4.5 : vAB.x < 25.0 ? 7.0 : 10.5;
-    vec3 k = vAB.x < 3.0 ? vec3(0.27, 0.6, 0.88) : vAB.x < 25.0 ? vec3(0.45, 0.76, 1.0) : vec3(0.86, 0.95, 1.0);
-    float d = (abs(p.x) * 1.35 + abs(p.y) - r) * 0.6;
-    rim(d - 1.0, 1.2, k, DARK);
-    if (p.x + p.y * 0.2 < 0.0) ink(d + 1.0, vec3(1.0), 0.3);
-  } else if (uLayer == 1 && kind == 0) { // kit médico
-    rim(box(p, vec2(12.0, 10.0), 2.5), 1.6, PAPER, DARK);
-    ink(min(box(p, vec2(2.4, 6.4), 0.0), box(p, vec2(6.4, 2.4), 0.0)), RED, 1.0);
-  } else if (uLayer == 1 && kind == 2) { // tambor: o único item redondo e lilás, como o óleo
-    float beat = 0.5 + 0.5 * sin(uTime * 4.0) * (1.0 - uCalm);
-    ink(abs(circle(p, 15.5)) - 0.9, vec3(0.79, 0.72, 1.0), 0.35 + 0.5 * beat);
-    rim(circle(p, 11.5), 2.2, vec3(0.06, 0.06, 0.09), vec3(0.79, 0.72, 1.0));
-    ink(length(p - vec2(0.0, 1.5)) - 4.2, vec3(0.79, 0.72, 1.0), 1.0);
-    ink(poly3(p - vec2(0.0, -3.0)), vec3(0.79, 0.72, 1.0), 1.0);
-  } else if (uLayer == 1 && kind == 3) { // baú
-    vec3 wood = vec3(0.5, 0.3, 0.1), gold = vec3(0.98, 0.78, 0.26);
-    glow(gold, 0.35 * pow(clamp(1.0 - len / 22.0, 0.0, 1.0), 2.0));
-    rim(box(p, vec2(15.0, 11.0), 2.5), 1.6, wood, DARK);
-    ink(abs(box(p, vec2(13.0, 9.0), 1.5)) - 1.2, gold, 1.0);
-    ink(box(p + vec2(0.0, 1.0), vec2(13.0, 1.0), 0.0), gold, 1.0);
-    ink(box(p, vec2(3.2, 4.0), 0.8), gold, 1.0); ink(circle(p, 1.4), DARK, 1.0);
-  } else if (uLayer == 1) { // ímã
-    float u = p.y < 0.0 ? abs(len - 8.0) - 3.4 : box(vec2(abs(p.x) - 8.0, p.y - 4.0), vec2(3.4, 5.0), 0.0);
-    ink(u - 1.4, DARK, 1.0); ink(u, p.y > 4.0 ? PAPER : RED, 1.0);
-  } else if (uLayer == 2) { // mina: disco com pinos; a luz acende quando arma
-    float a = mod(atan(p.y, p.x), 1.0472) - 0.5236;
-    float d = min(circle(p, 7.0), seg(vec2(cos(a), sin(a)) * len, vec2(6.0, 0.0), vec2(9.0, 0.0), 1.2));
-    rim(d - 1.0, 1.6, vec3(0.23, 0.26, 0.28), vec3(0.62, 0.66, 0.7));
-    ink(circle(p, 2.8), vAB.x > 0.0 ? vec3(0.4) : uCalm > 0.0 || sin(uTime * 9.0 + vSeed) > 0.0 ? vec3(1.0, 0.3, 0.22) : vec3(0.42, 0.13, 0.1), 1.0);
-  } else if (uLayer == 3 && kind == 0) barrel(p, 12.0, vAB.x > 0.0 && (uCalm > 0.0 || sin(uTime * 90.0) > 0.0));
-  else if (uLayer == 4 && kind == 1) barrel(p, 11.0, false);
-  else if (uLayer == 4 && kind == 2) { // granada criogênica
-    rim(circle(p, 8.0), 2.0, vec3(0.25, 0.7, 0.86), vec3(0.95, 1.0, 1.0));
-    ink(min(min(seg(p, vec2(-5.0, 0.0), vec2(5.0, 0.0), 0.8), seg(p, vec2(-2.5, -4.3), vec2(2.5, 4.3), 0.8)), seg(p, vec2(2.5, -4.3), vec2(-2.5, 4.3), 0.8)), vec3(1.0), 1.0);
-  } else if (uLayer == 4 && kind == 3) { // coquetel
-    glow(vec3(1.0, 0.5, 0.1), 0.8 * smoothstep(9.0, 0.0, length(p + vec2(0.0, 9.0))));
-    rim(min(box(p - vec2(0.0, 2.0), vec2(4.6, 6.0), 1.5), box(p + vec2(0.0, 6.0), vec2(1.8, 3.5), 0.5)), 1.4, vec3(0.92, 0.42, 0.1), DARK);
-  } else if (uLayer == 4 && kind == 5) { // granada do morteiro
-    glow(vec3(1.0, 0.6, 0.2), 0.7 * smoothstep(15.0, 6.0, len));
-    rim(circle(p, 8.5), 2.0, vec3(0.2, 0.21, 0.2), vec3(1.0, 0.72, 0.3));
-    ink(box(p, vec2(1.6, 6.0), 0.5), vec3(1.0, 0.72, 0.3), 1.0);
-  } else if (uLayer == 12) { // estilhaço da passiva: lasca de metal
-    ink(max(abs(p.x) * 0.9 + abs(p.y) * 2.6 - 7.5, abs(p.x) - 7.5), DARK, 1.0);
-    ink(max(abs(p.x) * 0.9 + abs(p.y) * 2.6 - 5.5, abs(p.x) - 5.5), vec3(1.0, 0.93, 0.76), 1.0);
-  } else if (uLayer == 3 || uLayer == 11 || (uLayer == 4 && kind == 4)) { // carga de demolição: três bananas e um visor
-    rim(box(p, vec2(12.0, 9.0), 2.0), 1.6, vec3(0.75, 0.16, 0.12), DARK);
-    ink(abs(abs(p.y) - 3.0) - 0.7, vec3(0.35, 0.05, 0.04), step(abs(p.x), 10.5));
-    ink(box(p, vec2(4.0, 5.5), 1.0), DARK, 1.0);
-    ink(circle(p, 2.4), vAB.x > 0.0 && uLayer != 4 ? vec3(1.0, 0.95, 0.66) : vec3(1.0, 0.6, 0.15), 1.0);
-  } else if (uLayer == 4) { // galão de óleo no ar
-    rim(box(p, vec2(8.0, 10.5), 2.0), 2.0, vec3(0.06, 0.06, 0.09), vec3(0.79, 0.72, 1.0));
-    ink(box(p + vec2(0.0, 3.0), vec2(3.4, 1.4), 0.0), vec3(0.79, 0.72, 1.0), 1.0);
-  } else if (uLayer == 5) { // bomba do drone: o alvo fecha até ela cair
-    // o morteiro diz o raio: o alvo inteiro aparece e a mira fecha dentro dele
-    if (vAB.y > 0.0) { ink(len - vAB.y, vec3(1.0, 0.7, 0.28), 0.1); ink(abs(len - vAB.y) - 1.4, vec3(1.0, 0.7, 0.28), 0.8); }
-    ink(abs(len - 8.0 - vAB.x * 90.0) - 1.2, vec3(1.0, 0.7, 0.28), 0.9);
-    rim(circle(p + vec2(0.0, vAB.x * 160.0), 8.0), 1.6, vec3(0.17, 0.19, 0.21), vec3(1.0, 0.7, 0.28));
-  } else if (uLayer == 6) { // míssil: ogiva vermelha e rastro
-    float t = clamp((-p.x - 10.0) / 22.0, 0.0, 1.0);
-    if (p.x < -10.0) glow(vec3(1.0, 0.55, 0.15), (1.0 - t) * smoothstep(4.5 * (1.0 - t) + 0.5, 0.0, abs(p.y)));
-    rim(seg(p, vec2(-9.0, 0.0), vec2(5.0, 0.0), 4.2), 1.4, p.x > 2.0 ? RED : PAPER, DARK);
-  } else if (uLayer == 7) { // cuspe: gota verde-limão, a única coisa dessa cor
-    float t = clamp((-p.x) / 16.0, 0.0, 1.0);
-    rim(length(p + vec2(t * 16.0, 0.0)) - 7.5 * (1.0 - t * 0.85), 1.8, vec3(0.8, 1.0, 0.3), vec3(0.12, 0.2, 0.03));
-    ink(circle(p - vec2(1.5, -1.5), 2.0), vec3(1.0), 0.9);
-  } else if (uLayer == 8) { // jogador: único azul cheio, com halo para não sumir na horda
-    glow(vec3(0.22, 0.42, 0.75), 0.4 * pow(clamp(1.0 - len / 34.0, 0.0, 1.0), 2.0));
-    rim(box(p - vec2(13.0, 0.0), vec2(11.0, 4.2), 1.2), 1.5, vec3(0.85, 0.87, 0.9), DARK);
-    ink(circle(p, 13.0), DARK, 1.0);
-    rim(circle(p, 11.6), 2.4, mix(vec3(0.16, 0.48, 1.0), vec3(1.0, 0.45, 0.45), step(0.001, vAB.x)), vAB.y > 0.0 ? vec3(0.79, 0.72, 1.0) : vec3(1.0));
-    ink(seg(p, vec2(2.0, 0.0), vec2(5.0, 0.0), 1.6), vec3(1.0), 1.0);
-  } else if (uLayer == 9) { // drone: quatro hélices
-    vec2 q = abs(p);
-    ink(seg(q, vec2(0.0), vec2(8.0), 1.4), DARK, 1.0);
-    ink(abs(circle(q - vec2(8.0), 4.0)) - 0.8, vec3(0.85, 0.87, 0.9), 0.9);
-    rim(box(p, vec2(5.5), 1.5), 1.4, vec3(1.0, 0.7, 0.28), DARK);
-  } else { // isca: alcance tracejado, onda que fecha e tempo que resta
-    vec3 k = vec3(0.31, 0.76, 0.79); float a = atan(p.x, -p.y), R = vAB.x;
-    if (sin(a * R * 0.15 + uTime) > 0.0) ink(abs(len - R) - 1.0, k, 0.55);
-    float w = 1.0 - fract(uTime * 1.5);
-    ink(abs(len - R * w) - 1.0, k, 0.5 * w);
-    ink(circle(p, 9.0), k, 1.0);
-    if ((a + 3.14159) / 6.28318 < vAB.y) ink(abs(len - 16.0) - 2.0, k, 1.0);
-  }
+  int kind = int(vI.x); float l = length(vP), r = vI.y, part = vI.z; vec3 k = vC.rgb;
+  if (kind == 0) c = vec4(k, 0.0) * vC.a * pow(max(0.0, 1.0 - l / r), 2.0);
+  else if (kind == 1) { float a = atan(vP.y, vP.x); ink(l - r, k, 0.1); ink(abs(l - r) - 1.3, k, 0.85); ink(max(abs(l - r * (0.12 + 0.88 * part)) - 1.2, 0.35 - abs(sin(a * 2.0 + uTime * 2.0))), k, 0.95); ink(min(max(abs(vP.x), abs(vP.y) * 6.0), max(abs(vP.y), abs(vP.x) * 6.0)) - 7.0, k, 0.9); }
+  else if (kind == 2) { float t = clamp(-vP.x / (r * 0.9), 0.0, 1.0), d = length(vP + vec2(t * r * 0.9, 0.0)) - r * 0.42 * (1.0 - t * 0.85); c = vec4(k, 0.0) * 0.35 * pow(max(0.0, 1.0 - l / r), 2.0); ink(d, vec3(0.08, 0.14, 0.02), 1.0); ink(d + 1.6, k, 1.0); ink(length(vP - vec2(1.5, -1.8)) - 1.7, vec3(1.6), 0.9); }
+  else if (kind == 3) { float d = abs(vP.x) * 0.45 + abs(vP.y) * 2.4 - r * 0.45; ink(d - 1.0, vec3(0.05), 1.0); ink(d, k, 1.0); }
+  else if (kind == 4) { float a = atan(vP.x, -vP.y), w = 1.0 - fract(uTime * 1.2); if (sin(a * r * 0.15 + uTime) > 0.0) ink(abs(l - r) - 1.0, k, 0.6); ink(abs(l - r * w) - 1.0, k, 0.5 * w); if ((a + 3.14159) / 6.28318 < part) ink(abs(l - 22.0) - 2.0, k * 1.3, 1.0); }
+  else if (kind == 5) { float y = vP.y / (r * 3.0), w = r * 0.42; c = vec4(k, 0.0) * vC.a * exp(-vP.x * vP.x / (w * w)) * smoothstep(-1.0, 1.0, y) * smoothstep(1.0, 0.86, y) * (0.8 + 0.2 * sin(uTime * 3.0)); }
+  else if (kind == 6) { ink(abs(l - r) - 1.2, k, vC.a); ink(max(abs(l - r) - 3.4, abs(vP.y) * 1.2 - vP.x + r * 0.55), k, vC.a); }
+  else { float t = clamp((r - vP.x) / (2.0 * r), 0.0, 1.0); c = vec4(mix(vec3(3.0, 2.0, 1.0), k, t), 0.1) * pow(1.0 - t, 1.6) * smoothstep((0.24 * r) * (1.0 - 0.7 * t), 0.0, abs(vP.y)); }
   o = c;
 }`;
 
+// ---- luz ----
+export const LIGHT_VS = `${HEAD}${CAMERA}
+layout(location=0) in vec4 aA; // x, y, raio, meia abertura do facho (0: em volta toda)
+layout(location=1) in vec4 aB; // cor, ângulo
+out vec2 vP; flat out vec3 vC; flat out vec2 vA;
+void main() { vP = corner(); vC = aB.rgb; vA = vec2(aA.w, aB.a); gl_Position = project(aA.xy + vP * aA.z * vec2(1.0, 0.86)); }`;
+export const LIGHT_FS = `${HEAD}
+in vec2 vP; flat in vec3 vC; flat in vec2 vA; out vec4 o;
+void main() {
+  float l2 = dot(vP, vP), k = max(0.0, 1.0 - l2); k = k * k / (1.0 + 5.0 * l2);
+  if (vA.x > 0.0) { float off = abs(mod(atan(vP.y, vP.x) - vA.y + 3.14159, 6.28318) - 3.14159); k *= smoothstep(vA.x, vA.x * 0.25, off) * smoothstep(0.0, 0.03, l2) * 1.7; }
+  o = vec4(vC * k, 1.0);
+}`;
+
 // ---- partículas ----
-export const PARTICLE_VS = `${HEAD}${CAMERA}
+export const PARTICLE_VS = `${HEAD}${CAMERA}${LIT}
 layout(location=0) in float aX; layout(location=1) in float aY; layout(location=2) in float aVx; layout(location=3) in float aVy;
 layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC;
 uniform int uKindMap[32]; uniform float uDim;
 out vec2 vUv; flat out vec4 vColor; flat out float vSoft;
 void main() {
   int kind = uKindMap[clamp(int(aC), 0, 31)];
+  vec3 vLit = 0.25 + lightAt(project(vec2(aX, aY)));
   float f = clamp(aA / max(aB, 0.001), 0.0, 1.0); // 1 ao nascer, 0 no fim
   vec2 c = corner(), side = vec2(1.0, 0.0); vec2 r;
-  if (kind == 0) { r = vec2(2.2); vColor = vec4(0.62, 0.07, 0.07, 1.0); vSoft = 0.35; }
+  if (kind == 0) { r = vec2(2.2); vColor = vec4(vec3(0.5, 0.035, 0.03) * vLit, 1.0); vSoft = 0.35; }
   else if (kind == 1) {
     // alfa parcial: muitas chamas juntas chegam no laranja, não num borrão branco
     r = vec2(4.0 + 9.0 * f); vSoft = 1.0;
-    vec3 k = mix(vec3(0.75, 0.12, 0.02), vec3(1.0, 0.72, 0.22), f);
+    vec3 k = mix(vec3(1.2, 0.16, 0.02), vec3(2.2, 1.2, 0.35), f);
     vColor = vec4(k, 0.85) * 0.85 * f * uDim;
-  } else if (kind == 2) { r = vec2(7.0 + (1.0 - f) * 24.0); vSoft = 1.0; vColor = vec4(vec3(0.17), 1.0) * 0.42 * f; }
+  } else if (kind == 2) { r = vec2(7.0 + (1.0 - f) * 24.0); vSoft = 1.0; vColor = vec4(vec3(0.13) * vLit, 1.0) * 0.34 * f; }
   else if (kind == 4) { r = vec2(3.6, 1.8); side = normalize(vec2(aVx, aVy) + 0.01); vSoft = 0.3; vColor = vec4(0.7, 0.94, 1.0, 1.0) * f; }
   else if (kind == 5) { r = vec2(9.0 + (1.0 - f) * 18.0); vSoft = 1.0; vColor = vec4(0.8, 0.86, 0.88, 1.0) * 0.28 * f; }
   else {
     float v = length(vec2(aVx, aVy)); side = v > 1.0 ? vec2(aVx, aVy) / v : side;
-    r = vec2(2.0 + min(v * 0.02, 9.0), 1.4); vSoft = 0.6; vColor = vec4(1.0, 0.82, 0.4, 0.6) * (0.4 + 0.6 * f);
+    r = vec2(2.0 + min(v * 0.02, 9.0), 1.4); vSoft = 0.6; vColor = vec4(2.8, 1.7, 0.6, 0.3) * (0.3 + 0.7 * f);
   }
   r = max(r, vec2(0.8 / uZoom));
   vUv = c;
@@ -583,9 +556,10 @@ export const PARTICLE_FS = `${HEAD}
 in vec2 vUv; flat in vec4 vColor; flat in float vSoft; out vec4 o;
 void main() { o = vColor * smoothstep(1.0, 1.0 - vSoft, length(vUv)); }`;
 
-// ---- clarão e onda de choque ----
+// ---- anéis das reações ----
 // Tipos: 0 explosão, 1 plasma, 2 estilhaço, 3 vapor, 4 curto-circuito, 5 piche, 6 supercondutor,
-// 7 granada criogênica, 8 tambor, 9 jato do lança-chamas, 10 elite.
+// 7 granada criogênica, 8 tambor, 9 jato do lança-chamas, 10 elite, 11 uivo, 12 limpeza do Faxineiro,
+// 13 pancada no chão, 14 placa quebrada, 15 terra que se abre.
 export const FLASH_VS = `${HEAD}${CAMERA}
 layout(location=0) in float aX; layout(location=1) in float aY; layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC; layout(location=2) in float aVx;
 uniform float uLife;
@@ -620,13 +594,98 @@ void main() {
     else if (vKind == 6) { k = mix(vec3(0.6, 0.95, 1.0), vec3(1.0, 0.95, 0.3), step(0.5, fract(a * 1.2732))); float s = abs(mod(a, 0.7854) - 0.3927) * l; d = s - 4.0 * g * (1.0 - l / reach); soft = 0.4; } // lascas ciano e amarelas
     else if (vKind == 7) { k = vec3(0.6, 0.93, 1.0); d = min(abs(l - reach) - 2.5, max(abs(mod(a, 1.0472) - 0.5236) * l - 1.6, l - reach)); soft = 0.35; } // floco de seis pontas
     else if (vKind == 8) { k = vec3(0.6, 0.5, 0.95); d = abs(l - r * f) - 10.0; soft = 0.0; }              // onda de óleo
+    else if (vKind == 11) { k = vec3(0.87, 0.91, 0.84); d = min(min(abs(l - reach), abs(l - reach * 0.8)), abs(l - reach * 0.6)) - 1.0; soft = 0.0; }
+    else if (vKind == 12) { k = vec3(0.55, 0.85, 0.82); d = max(abs(l - reach) - 5.0, abs(fract(a * 3.8197) - 0.5) * 2.0 - 0.6); soft = 0.12; }
+    else if (vKind == 13) { k = vec3(0.86, 0.78, 0.64); d = abs(l - reach) - 9.0 * g; soft = 0.4; }
+    else if (vKind == 14) { k = vec3(0.85, 0.9, 0.86); float s = abs(mod(a + 0.3, 0.5236) - 0.2618) * l; d = max(s - 9.0 * g * (1.0 - l / (r * 1.1)), abs(l - reach) - r * 0.18); soft = 0.3; }
+    else if (vKind == 15) { k = vec3(0.72, 0.58, 0.38); d = max(abs(l - r * (1.0 - 0.6 * f)) - 2.0, abs(fract(a * 1.2732) - 0.5) * 2.0 - 0.6); soft = 0.0; }
     else { k = vec3(1.0, 0.42, 0.38); d = min(abs(l - reach), abs(l - reach * 0.75)) - 2.5; soft = 0.15; }
     float line = g * clamp(0.5 - d * uZoom, 0.0, 1.0);
-    o = vec4(k, 1.0) * line * mix(uDim, 1.0, 0.25) + vec4(k * 0.9, 0.7) * fill * soft * uDim;
+    k *= 1.7;
+    o = vec4(k, 0.6) * line * mix(uDim, 1.0, 0.25) + vec4(k * 0.9, 0.7) * fill * soft * uDim;
     return;
   }
   float w = 1.5 + 4.0 * g, ring = g * clamp((w - abs(l - r * (0.3 + 0.85 * sqrt(f)))) * uZoom + 0.5, 0.0, 1.0);
   // o alfa parcial põe um teto na soma: cor / alfa é aonde chegam muitos clarões juntos (laranja, não branco)
   o = vec4(1.0, 0.5, 0.13, 0.85) * fill * 0.8 * uDim + vec4(1.0, 0.92, 0.7, 0.8) * core * uDim * uDim
     + vec4(1.0, 0.8, 0.5, 0.75) * ring * 0.7 * mix(uDim, 1.0, 0.2);
+}`;
+
+// ---- avisos dos chefes ----
+// Tipos: 1 faixa da investida (`radius` é o comprimento, `width` a meia largura), 2 pisão,
+// 3 placas do Colosso (`width` diz quantas restam), 4 até onde a cadeia conta contra as placas.
+export const SIGN_VS = `${HEAD}${CAMERA}
+layout(location=0) in float aX; layout(location=1) in float aY; layout(location=2) in float aVx; layout(location=3) in float aVy;
+layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC;
+out vec2 vP; flat out vec4 vS;
+void main() {
+  vec2 c = corner(), q; int kind = int(aC);
+  vS = vec4(aC, aA, aB, aVy);
+  if (kind == 1) { vP = vec2((c.x * 0.5 + 0.5) * (aB + 16.0) - 8.0, c.y * (aVy + 8.0)); float s = sin(aVx), k = cos(aVx); q = vec2(vP.x * k - vP.y * s, vP.x * s + vP.y * k); }
+  else { vP = c * (aB + 14.0); q = vP; }
+  gl_Position = project(vec2(aX, aY) + q);
+}`;
+export const SIGN_FS = `${HEAD}
+in vec2 vP; flat in vec4 vS; out vec4 o;
+uniform float uZoom, uTime, uCalm;
+vec4 c = vec4(0.0);
+void ink(float d, vec3 k, float a) { a *= clamp(0.5 - d * uZoom, 0.0, 1.0); c = c * (1.0 - a) + vec4(k * a, a); }
+const vec3 RED = vec3(0.95, 0.16, 0.16), WHITE = vec3(1.0, 0.96, 0.92), DARK = vec3(0.05, 0.03, 0.03);
+void main() {
+  int kind = int(vS.x); float part = vS.y, r = vS.z, w = vS.w, len = length(vP), a = atan(vP.y, vP.x);
+  if (kind == 1) {
+    // a faixa enche até a ponta: cheia, ele corre
+    float d = max(abs(vP.x - r * 0.5) - r * 0.5, abs(vP.y) - w);
+    ink(d, RED, 0.2); ink(max(d, vP.x - r * part), RED, 0.28);
+    float arrow = mod(vP.x + abs(vP.y) - uTime * 220.0 * (1.0 - uCalm), 90.0) - 14.0;
+    ink(max(max(arrow, -arrow - 14.0), d + 8.0), WHITE, 0.5);
+    ink(abs(d + 2.0) - 4.0, DARK, 0.7); ink(abs(d + 2.0) - 2.2, WHITE, 1.0);
+  } else if (kind == 2) {
+    float d = len - r;
+    ink(d, RED, 0.16); ink(len - r * part, RED, 0.28);
+    ink(abs(d + 2.0) - 4.0, DARK, 0.7); ink(abs(d + 2.0) - 2.2, WHITE, 1.0);
+  } else if (kind == 3) {
+    // três arcos de pedra; a que quebrou vira só um risco
+    float t = mod(a + 1.5708 + 6.28318, 6.28318) / 2.0944, i = floor(t), gap = (0.5 - abs(fract(t) - 0.5)) * 2.0944 * len;
+    float d = max(abs(len - r) - 6.0, 5.0 - gap);
+    if (i < w) {
+      ink(d - 2.0, DARK, 1.0); ink(d, vec3(0.72, 0.77, 0.73), 1.0);
+      ink(max(abs(len - r - 3.0) - 1.2, 9.0 - gap), WHITE, 0.9);
+    } else ink(max(abs(len - r) - 1.0, 8.0 - gap), vec3(0.72, 0.77, 0.73), 0.35);
+  } else if (sin(a * 48.0) > 0.0) { ink(abs(len - r) - 2.6, DARK, 0.5); ink(abs(len - r) - 1.2, vec3(0.85, 0.9, 0.86), 0.75); }
+  o = c;
+}`;
+
+// ---- acabamento ----
+export const DOWN_FS = `${HEAD}
+in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uFirst;
+void main() {
+  vec2 e = 1.0 / vec2(textureSize(uTex, 0));
+  vec3 c = texture(uTex, vUv).rgb * 4.0 + texture(uTex, vUv + e * vec2(-1, -1)).rgb + texture(uTex, vUv + e * vec2(1, -1)).rgb + texture(uTex, vUv + e * vec2(-1, 1)).rgb + texture(uTex, vUv + e).rgb;
+  c *= 0.125;
+  // só o que passa do claro normal brilha
+  if (uFirst > 0.0) { float m = max(c.r, max(c.g, c.b)); c = min(c * max(0.0, m - uFirst) / max(m, 0.001), vec3(4.0)); }
+  o = vec4(c, 1.0);
+}`;
+export const UP_FS = `${HEAD}
+in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform float uGain;
+void main() {
+  vec2 e = 1.0 / vec2(textureSize(uTex, 0)); vec3 c = texture(uTex, vUv).rgb * 4.0;
+  c += 2.0 * (texture(uTex, vUv + e * vec2(1, 0)).rgb + texture(uTex, vUv - e * vec2(1, 0)).rgb + texture(uTex, vUv + e * vec2(0, 1)).rgb + texture(uTex, vUv - e * vec2(0, 1)).rgb);
+  c += texture(uTex, vUv + e).rgb + texture(uTex, vUv - e).rgb + texture(uTex, vUv + e * vec2(1, -1)).rgb + texture(uTex, vUv + e * vec2(-1, 1)).rgb;
+  o = vec4(c / 16.0 * uGain, 1.0);
+}`;
+export const FINISH_FS = `${HEAD}
+in vec2 vUv; out vec4 o; uniform sampler2D uScene, uBloom, uWaves; uniform vec3 uHow; // brilho, distorção, vinheta
+void main() {
+  vec2 uv = vUv;
+  if (uHow.y > 0.0) uv -= clamp(texture(uWaves, vUv).rg, -1.2, 1.2) * uHow.y * vec2(1.0, float(textureSize(uScene, 0).x) / float(textureSize(uScene, 0).y));
+  vec3 c = texture(uScene, uv).rgb;
+  if (uHow.x > 0.0) c += texture(uBloom, uv).rgb * uHow.x;
+  // sombras puxam para o azul e as luzes para o quente; acima de 0,75 comprime sem estourar
+  float m = max(c.r, max(c.g, c.b)), y = dot(c, vec3(0.3, 0.55, 0.15));
+  c = mix(c, c * vec3(0.9, 0.98, 1.16), smoothstep(0.35, 0.0, y) * 0.7);
+  if (m > 0.75) { float k = 0.75 + 0.25 * (1.0 - exp(-(m - 0.75) / 0.6)); c = mix(c * k / m, vec3(k), 0.22 * smoothstep(1.4, 5.0, m)); }
+  vec2 q = vUv - 0.5; c *= 1.0 - uHow.z * smoothstep(0.12, 0.62, dot(q, q) * 1.35);
+  o = vec4(c, 1.0);
 }`;

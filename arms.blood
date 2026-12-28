@@ -1,0 +1,1173 @@
+namespace zumbis
+
+// O arsenal: tudo que dispara sozinho. Aqui ficam o relógio e o alvo de cada arma automática e os engenhos,
+// que são os projéteis, lâminas, feixes e máquinas que as armas novas põem no mundo (seção ARM0).
+// O que muda nos níveis 3 e 5 de cada uma está junto do código dela.
+
+// quanto a arma de mão demora a mais quando está no automático
+const AUTO_SLOW: f32 = 1.8
+// o Rifle Tesla fere pouco sozinho, e por isso demora menos
+const TESLA_SLOW: f32 = 1.2
+// o óleo só ajuda quem está em volta dele, e a arma não escolhe tão bem onde jogar
+const CAN_SLOW: f32 = 1.2
+// quanto da vida a mais da horda o dano destas armas acompanha
+const ARMS_GROWTH: f32 = 0.5
+const CRIT_FACTOR: f32 = 3.0
+// o Eco dispara a arma de novo depois disto
+const ECHO_GAP: f32 = 0.2
+// os golpes contínuos (serra, feixe, brasas) abrem uma cadeia nova a cada tanto
+const STEADY_TIME: f32 = 1.0
+
+/// Multiplica o dano de golpe direto, para ele não sumir quando a horda engrossa.
+pub fn arms_power(t: f32) -> f32 { 1.0 + (horde_toughness(t) - 1.0) * ARMS_GROWTH }
+
+/// Quantas cópias a arma solta: uma, duas do nível 3 em diante, três no nível 5.
+priv fn tier(w: [f32], id: u64) -> u64 {
+    let level = level_of(w, id)
+    if level >= 5 { 3 } else if level >= 3 { 2 } else { 1 }
+}
+
+/// A arma está na mão do jogador, e por isso não dispara sozinha?
+pub fn in_hand(w: [f32], id: u64) -> bool { w[H_FIRE_ITEM].to_u64() == id || w[H_PREP_ITEM].to_u64() == id }
+
+// ---- golpe direto ----
+
+/// O que um golpe faz em quem toca. `state` STATE_NONE não aplica nada; `steady` é dano contínuo, que não
+/// publica evento a cada passo; `spark` acende encharcados e estilhaça congelados.
+@derive(Copy)
+priv struct Hit {
+    id: u64
+    damage: f32
+    state: f32
+    time: f32
+    push: f32
+    origin: f32
+    steady: bool
+    spark: bool
+}
+
+priv fn plain_hit(id: u64, damage: f32, origin: f32) -> Hit {
+    Hit { id, damage, state: STATE_NONE, time: 0.0, push: 0.0, origin, steady: false, spark: false }
+}
+
+priv fn steady_hit(id: u64, damage: f32, origin: f32) -> Hit { Hit { steady: true, ..plain_hit(id, damage, origin) } }
+
+/// Um golpe no zumbi que começa em `o`. (fx, fy) é de onde ele vem, para o empurrão.
+priv fn strike(mut w: [f32], mut z: [f32], o: u64, hit: Hit, fx: f32, fy: f32) {
+    let x = z[o]
+    let y = z[o + 1]
+    if hit.damage > 0.0 {
+        let hurt = hit.damage * arms_power(w[H_TIME])
+        if is_held(z[o + Z_STATE]) { hurt *= 1.0 + stat(w, ITEM_ICEBREAKER, 0) }
+        let chance = stat(w, ITEM_CRIT, 0)
+        if chance > 0.0 {
+            if rnd(mut w) < chance {
+                hurt *= CRIT_FACTOR
+                if !hit.steady { emit(mut w, EV_CRIT, x, y, hurt, 0.0) }
+            }
+        }
+        wound(w, mut z, o, hurt)
+        if z[o + Z_FUSE] == 0.0 { z[o + Z_ORIGIN] = hit.origin }
+        if !hit.steady { emit(mut w, EV_STRIKE, x, y, hit.id.to_f32(), hurt) }
+    }
+    if hit.push != 0.0 && !is_heavy(z[o + Z_KIND]) {
+        let dx = x - fx
+        let dy = y - fy
+        let d = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+        z[o + Z_KX] += dx / d * hit.push
+        z[o + Z_KY] += dy / d * hit.push
+    }
+    if hit.state == STATE_TAR {
+        cover_in_tar(mut w, mut z, o, hit.time)
+    } else if hit.state != STATE_NONE {
+        apply_state(mut w, mut z, o, hit.state, hit.time, hit.origin)
+    }
+    if hit.spark && z[o + Z_FUSE] == 0.0 {
+        z[o + Z_ORIGIN] = hit.origin
+        light(mut w, mut z, o, ELEM_BLAST, 0.0)
+    }
+}
+
+/// Piche direto, sem passar pelo gelo.
+priv fn cover_in_tar(mut w: [f32], mut z: [f32], o: u64, time: f32) {
+    apply_state(mut w, mut z, o, STATE_OIL, time, 0.0)
+    if z[o + Z_STATE] != STATE_OIL { return }
+    let x = z[o]
+    let y = z[o + 1]
+    set_state(mut z, o, STATE_TAR, time)
+    emit(mut w, EV_TAR, x, y, 0.0, 0.0)
+}
+
+/// Quanto as buscas pela grade alargam para achar o corpo de elites e chefes.
+priv fn body_reach(w: [f32]) -> f32 { std.f32.max(w[H_REACH], 33.0) }
+
+/// Golpeia todos os vivos num círculo; o empurrão é para longe do centro.
+priv fn hit_area(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, hit: Hit) {
+    hit_area_from(mut w, mut z, g, x, y, radius, hit, x, y)
+}
+
+/// O mesmo, com o empurrão para longe de (fx, fy).
+priv fn hit_area_from(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, hit: Hit, fx: f32, fy: f32) {
+    let c = cells_around(x, y, radius + body_reach(w))
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let o = ju * ZS
+                let dx = z[o] - x
+                let dy = z[o + 1] - y
+                let r = radius + body_of(z, o)
+                if dx * dx + dy * dy < r * r && z[o + Z_HP] > 0.0 { strike(mut w, mut z, o, hit, fx, fy) }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+/// Golpeia todos os vivos encostados num segmento de meia largura `half`.
+priv fn hit_line(mut w: [f32], mut z: [f32], g: [i32], x0: f32, y0: f32, x1: f32, y1: f32, half: f32, hit: Hit) {
+    let ex = x1 - x0
+    let ey = y1 - y0
+    let len2 = ex * ex + ey * ey + 0.001
+    let far = half + body_reach(w)
+    let cx0 = cell_axis(std.f32.min(x0, x1) - far, GW)
+    let cx1 = cell_axis(std.f32.max(x0, x1) + far, GW)
+    let cy0 = cell_axis(std.f32.min(y0, y1) - far, GH)
+    let cy1 = cell_axis(std.f32.max(y0, y1) + far, GH)
+    // células longe do segmento nem são abertas
+    let skip = far + CELL
+    for yy in cy0..=cy1 {
+        for xx in cx0..=cx1 {
+            let mx = (xx.to_f32() + 0.5) * CELL - x0
+            let my = (yy.to_f32() + 0.5) * CELL - y0
+            let mt = std.f32.clamp((mx * ex + my * ey) / len2, 0.0, 1.0)
+            let ox = mx - ex * mt
+            let oy = my - ey * mt
+            if ox * ox + oy * oy < skip * skip {
+                let j = g[yy * GW + xx]
+                while j >= 0 {
+                    let ju = j.to_u64()
+                    let o = ju * ZS
+                    let dx = z[o] - x0
+                    let dy = z[o + 1] - y0
+                    let t = std.f32.clamp((dx * ex + dy * ey) / len2, 0.0, 1.0)
+                    let sx = dx - ex * t
+                    let sy = dy - ey * t
+                    let r = half + body_of(z, o)
+                    if sx * sx + sy * sy < r * r && z[o + Z_HP] > 0.0 {
+                        strike(mut w, mut z, o, hit, x0 + ex * t, y0 + ey * t)
+                    }
+                    j = g[NCELL + ju]
+                }
+            }
+        }
+    }
+}
+
+/// O zumbi vivo mais próximo de um ponto; -1 se não há nenhum no alcance.
+priv fn closest(z: [f32], g: [i32], x: f32, y: f32, reach: f32) -> i32 {
+    let best = reach * reach
+    let at: i32 = -1
+    let c = cells_around(x, y, reach)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                let d2 = dx * dx + dy * dy
+                if d2 < best && z[q + Z_HP] > 0.0 {
+                    best = d2
+                    at = j
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    at
+}
+
+/// Direção do zumbi mais próximo do jogador; `.None` se não há nenhum no alcance.
+priv fn aim_closest(w: [f32], z: [f32], g: [i32], reach: f32) -> Option<f32> {
+    let near = closest(z, g, w[H_PX], w[H_PY], reach)
+    if near < 0 { return .None }
+    let q = near.to_u64() * ZS
+    .Some(std.f32.atan2(z[q + 1] - w[H_PY], z[q] - w[H_PX]))
+}
+
+// ---- o relógio das armas automáticas ----
+
+/// Toda arma que não está na mão conta o seu tempo e dispara quando acha alvo.
+priv fn step_arsenal(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    if w[H_TIME] >= w[H_STEADY_T] && strikes_steadily(w) {
+        w[H_STEADY_T] = w[H_TIME] + STEADY_TIME
+        let fresh = new_origin(mut w)
+        w[H_STEADY] = fresh
+    }
+    step_drone(mut w)
+    step_second_pulse(mut w, mut z, g, dt)
+    for id in 0..N_ITEMS {
+        if level_of(w, id) > 0 && !is_passive(id) && !in_hand(w, id) {
+            w[H_WT + id] -= dt
+            if w[H_WT + id] <= 0.0 && use_weapon(mut w, mut z, g, id) { rearm(mut w, id) }
+        }
+    }
+    keep_crew(mut w, ITEM_EMBERS)
+    keep_crew(mut w, ITEM_SAW)
+    keep_crew(mut w, ITEM_AURA)
+    keep_crew(mut w, ITEM_STORM)
+    keep_crew(mut w, ITEM_LASER)
+}
+
+/// O jogador tem alguma arma de golpe contínuo?
+priv fn strikes_steadily(w: [f32]) -> bool {
+    level_of(w, ITEM_SAW) + level_of(w, ITEM_LASER) + level_of(w, ITEM_EMBERS) + level_of(w, ITEM_FENCE)
+        + level_of(w, ITEM_TURRET) + level_of(w, ITEM_SPIKES) > 0
+}
+
+/// Recarrega a arma que acabou de disparar; com o Eco, às vezes quase na hora.
+priv fn rearm(mut w: [f32], id: u64) {
+    let echo = stat(w, ITEM_ECHO, 0)
+    if echo > 0.0 {
+        if rnd(mut w) < echo {
+            w[H_WT + id] = ECHO_GAP
+            return
+        }
+    }
+    w[H_WT + id] = auto_interval(w, id) * cooldown_scale(w)
+}
+
+/// Segundos entre dois disparos da arma no automático, sem o Pavio rápido.
+priv fn auto_interval(w: [f32], id: u64) -> f32 {
+    if id == ITEM_TURRET { return TURRET_EVERY }
+    if id == ITEM_AURA { return AURA_BURST }
+    if id == ITEM_TESLA { return stat(w, id, 2) * TESLA_SLOW }
+    if id == ITEM_CAN { return stat(w, id, 1) * CAN_SLOW }
+    if id == ITEM_CRYO { return stat(w, id, 1) * AUTO_SLOW }
+    if id == ITEM_PULSE { return stat(w, id, 1) }
+    if item_category(id) < 2 { return stat(w, id, 2) * AUTO_SLOW }
+    stat(w, id, 2)
+}
+
+/// Dispara a arma `id` do jogador para o alvo dela. Devolve falso se não há alvo.
+priv fn use_weapon(mut w: [f32], mut z: [f32], g: [i32], id: u64) -> bool {
+    if id == ITEM_MISSILE {
+        let .Some(aim) = aim_closest(w, z, g, 560.0) else { return false }
+        fire_missile(mut w, aim)
+        return true
+    }
+    if id == ITEM_FLAME {
+        let .Some(aim) = aim_closest(w, z, g, stat(w, ITEM_FLAME, 0) * reach_scale(w)) else { return false }
+        flame_jet(mut w, mut z, g, aim)
+        return true
+    }
+    if id == ITEM_TESLA {
+        let .Some(aim) = aim_closest(w, z, g, TESLA_RANGE * 0.8) else { return false }
+        tesla_ray(mut w, mut z, g, aim)
+        return true
+    }
+    if id == ITEM_CAN || id == ITEM_BARREL || id == ITEM_CRYO || id == ITEM_CHARGE || id == ITEM_MORTAR {
+        // o barril é arremessado longe, para não ferir quem não escolheu onde ele cai
+        let min: f32 = if id == ITEM_BARREL { 230.0 } else { 60.0 }
+        let picked = random_near(mut w, z, min, DRONE_REACH)
+        // o óleo procura a multidão: poça em zumbi solto não vira cadeia
+        if id == ITEM_CAN { picked = densest(w, z, g) }
+        let .Some(p) = picked else { return false }
+        if id == ITEM_MORTAR { fire_mortar(mut w, p.x, p.y) } else { throw_preparer(mut w, id, p.x, p.y) }
+        return true
+    }
+    if id == ITEM_MINES { return lay_mines(mut w) }
+    if id == ITEM_DRONE { return drone_bombs(mut w, z, g) }
+    if id == ITEM_COIL { return coil(mut w, mut z, g) }
+    if id == ITEM_PULSE { return pulse(mut w, mut z, g) }
+    if id == ITEM_COCKTAIL { return cocktails(mut w, z) }
+    if id == ITEM_SPRINKLER { return place_sprinkler(mut w, z, g) }
+    if id == ITEM_TARBALL { return roll_tarball(mut w, z, g) }
+    if id == ITEM_FIREWALL { return raise_firewall(mut w, z, g) }
+    if id == ITEM_LANCE { return throw_lances(mut w, z, g) }
+    if id == ITEM_AURA { return aura_burst(mut w, mut z, g) }
+    if id == ITEM_STORM { return storm_strike(mut w, mut z, g) }
+    if id == ITEM_FENCE { return raise_fence(mut w, z, g) }
+    if id == ITEM_BOOMERANG { return throw_boomerangs(mut w, z, g) }
+    if id == ITEM_TURRET { return place_turret(mut w, z, g) }
+    if id == ITEM_SHOTGUN { return blast_shotgun(mut w, z, g) }
+    if id == ITEM_SWARM { return release_swarm(mut w, z, g) }
+    if id == ITEM_TIMEBOMB { return drop_timebomb(mut w, z, g) }
+    if id == ITEM_SPIKES { return plant_spikes(mut w, z, g) }
+    // Rastro, Brasas, Serra e Feixe não disparam: agem o tempo todo
+    false
+}
+
+priv fn announce(mut w: [f32], id: u64, aim: f32) {
+    let x = w[H_PX]
+    let y = w[H_PY]
+    emit(mut w, EV_WEAPON, x, y, id.to_f32(), aim)
+}
+
+// ---- engenhos ----
+
+/// Põe um engenho no mundo e devolve onde ele começa.
+priv fn add_arm(mut w: [f32], id: u64, x: f32, y: f32, vx: f32, vy: f32, life: f32, radius: f32, origin: f32) -> Option<u64> {
+    let .Some(o) = alloc_slot(mut w, H_NARM, ARM0, ARMS, MAX_ARM) else { return .None }
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = vx
+    w[o + 3] = vy
+    w[o + A_LIFE] = life
+    w[o + A_ITEM] = id.to_f32()
+    w[o + A_ANGLE] = std.f32.atan2(vy, vx)
+    w[o + A_R] = radius
+    w[o + A_ORIGIN] = origin
+    w[o + A_AUX] = 0.0
+    w[o + A_PART] = ARM_BODY
+    .Some(o)
+}
+
+/// Um projétil que sai do jogador na direção `aim`.
+priv fn shoot(mut w: [f32], id: u64, aim: f32, speed: f32, life: f32, radius: f32, origin: f32) {
+    let c = std.f32.cos(aim)
+    let s = std.f32.sin(aim)
+    let x = w[H_PX] + c * 14.0
+    let y = w[H_PY] + s * 14.0
+    let made = add_arm(mut w, id, x, y, c * speed, s * speed, life, radius, origin)
+    if made is .Some(o) { w[o + A_PART] = ARM_SHOT }
+}
+
+/// Uma máquina parada, que dura `life` segundos já com a Fita isolante.
+priv fn build(mut w: [f32], id: u64, x: f32, y: f32, vx: f32, vy: f32, life: f32, radius: f32) {
+    let origin = new_origin(mut w)
+    let lasts = life * tape_scale(w)
+    if add_arm(mut w, id, x, y, vx, vy, lasts, radius, origin) is .Some(_) { emit(mut w, EV_SUMMON, x, y, id.to_f32(), lasts) }
+}
+
+priv fn count_arms(w: [f32], id: u64) -> u64 {
+    let n: u64 = 0
+    for i in 0..w[H_NARM].to_u64() {
+        if w[ARM0 + i * ARMS + A_ITEM].to_u64() == id && w[ARM0 + i * ARMS + A_PART] == ARM_BODY { n += 1 }
+    }
+    n
+}
+
+/// Tira o engenho parado mais antigo de um tipo, se passar de `cap`.
+priv fn retire(mut w: [f32], id: u64, cap: u64) {
+    if count_arms(w, id) < cap { return }
+    let least: f32 = 1.0e9
+    let at: u64 = MAX_ARM
+    for i in 0..w[H_NARM].to_u64() {
+        let o = ARM0 + i * ARMS
+        if w[o + A_ITEM].to_u64() == id && w[o + A_PART] == ARM_BODY && w[o + A_LIFE] < least {
+            least = w[o + A_LIFE]
+            at = i
+        }
+    }
+    if at < MAX_ARM { swap_remove(mut w, H_NARM, ARM0, ARMS, at) }
+}
+
+/// Quantas peças permanentes a arma tem agora.
+priv fn crew_size(w: [f32], id: u64) -> u64 {
+    let level = level_of(w, id)
+    if level == 0 { return 0 }
+    let more = stat(w, ITEM_LOADER, 0).to_u64()
+    if id == ITEM_EMBERS { return (if level >= 5 { 6 } else if level >= 3 { 4 } else { 3 }) + more }
+    if id == ITEM_SAW { return (if level >= 5 { 4 } else if level >= 3 { 3 } else { 2 }) + more }
+    if id == ITEM_LASER { return tier(w, id) }
+    if id == ITEM_STORM { return if level >= 5 { 2 } else { 1 } }
+    1
+}
+
+/// As peças permanentes acompanham o nível: mudou a conta, todas são refeitas.
+priv fn keep_crew(mut w: [f32], id: u64) {
+    let want = crew_size(w, id)
+    if count_arms(w, id) == want { return }
+    let i: u64 = 0
+    while i < w[H_NARM].to_u64() {
+        if w[ARM0 + i * ARMS + A_ITEM].to_u64() == id { swap_remove(mut w, H_NARM, ARM0, ARMS, i) } else { i += 1 }
+    }
+    let x = w[H_PX]
+    let y = w[H_PY]
+    for k in 0..want {
+        let made = add_arm(mut w, id, x, y, 0.0, 0.0, 1.0, 0.0, 0.0)
+        if made is .Some(o) { w[o + A_AUX] = k.to_f32() }
+    }
+}
+
+/// Anda com todos os engenhos.
+priv fn step_arms(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
+    let i: u64 = 0
+    while i < w[H_NARM].to_u64() {
+        let o = ARM0 + i * ARMS
+        let id = w[o + A_ITEM].to_u64()
+        let gone = false
+        if id == ITEM_EMBERS || id == ITEM_SAW {
+            step_orbit(mut w, mut z, g, o, id, dt)
+        } else if id == ITEM_AURA {
+            step_aura(mut w, mut z, g, o, dt)
+        } else if id == ITEM_STORM {
+            step_cloud_arm(mut w, mut z, g, o, dt)
+        } else if id == ITEM_LASER {
+            step_laser(mut w, mut z, g, o, dt)
+        } else {
+            w[o + A_LIFE] -= dt
+            gone = step_timed(mut w, mut z, g, o, id, dt)
+        }
+        if gone { swap_remove(mut w, H_NARM, ARM0, ARMS, i) } else { i += 1 }
+    }
+}
+
+/// Os engenhos com prazo. Devolve verdadeiro quando acabou.
+priv fn step_timed(mut w: [f32], mut z: [f32], g: [i32], o: u64, id: u64, dt: f32) -> bool {
+    if id == ITEM_SPRINKLER { return step_sprinkler(mut w, mut z, g, o, dt) }
+    if id == ITEM_TARBALL { return step_tarball(mut w, mut z, g, o, dt) }
+    if id == ITEM_LANCE { return step_lance(mut w, mut z, g, o, dt) }
+    if id == ITEM_FENCE { return step_fence(mut w, mut z, g, o, dt) }
+    if id == ITEM_BOOMERANG { return step_boomerang(mut w, mut z, g, o, dt) }
+    if id == ITEM_TURRET {
+        if w[o + A_PART] == ARM_SHOT { return step_bullet(mut w, mut z, g, o, dt) }
+        return step_turret(mut w, z, g, o, dt)
+    }
+    if id == ITEM_SHOTGUN { return step_pellet(mut w, mut z, g, o, dt) }
+    if id == ITEM_SWARM { return step_swarm(mut w, mut z, g, o, dt) }
+    if id == ITEM_TIMEBOMB { return step_timebomb(mut w, mut z, g, o, dt) }
+    if id == ITEM_SPIKES { return step_spikes(mut w, mut z, g, o, dt) }
+    true
+}
+
+priv fn fly(mut w: [f32], o: u64, dt: f32) {
+    w[o] += w[o + 2] * dt
+    w[o + 1] += w[o + 3] * dt
+}
+
+/// Dano por passo de um projétil que atravessa, para a passagem inteira somar `damage`.
+priv fn passing(damage: f32, speed: f32, radius: f32, dt: f32) -> f32 { damage * dt * speed / (2.0 * (radius + 8.0)) }
+
+// ---- óleo ----
+
+const SPRINKLER_SPIN: f32 = 1.7
+const SPRINKLER_WIDTH: f32 = 13.0
+
+/// Aspersor: uma máquina no chão que gira um jato de óleo. Nível 3: dois jatos. Nível 5: três, e ela deixa uma poça.
+priv fn place_sprinkler(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    if closest(z, g, w[H_PX], w[H_PY], 420.0) < 0 { return false }
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let life = stat(w, ITEM_SPRINKLER, 1)
+    let reach = stat(w, ITEM_SPRINKLER, 0) * reach_scale(w)
+    build(mut w, ITEM_SPRINKLER, x, y, reach, 0.0, life, reach)
+    true
+}
+
+priv fn step_sprinkler(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let x = w[o]
+    let y = w[o + 1]
+    let reach = w[o + A_R]
+    let jets = tier(w, ITEM_SPRINKLER)
+    let a = w[o + A_ANGLE] + SPRINKLER_SPIN * dt
+    w[o + A_ANGLE] = a
+    w[o + 2] = std.f32.cos(a) * reach
+    w[o + 3] = std.f32.sin(a) * reach
+    w[o + A_AUX] = jets.to_f32()
+    let hit = Hit { state: STATE_OIL, time: lasting(w, OIL_TIME), ..steady_hit(ITEM_SPRINKLER, 0.0, 0.0) }
+    for k in 0..jets {
+        let b = a + std.f32.TAU * k.to_f32() / jets.to_f32()
+        hit_line(mut w, mut z, g, x, y, x + std.f32.cos(b) * reach, y + std.f32.sin(b) * reach, SPRINKLER_WIDTH, hit)
+    }
+    if w[o + A_LIFE] > 0.0 { return false }
+    emit(mut w, EV_EXPIRE, x, y, ITEM_SPRINKLER.to_f32(), reach)
+    if level_of(w, ITEM_SPRINKLER) >= 5 { spill(mut w, x, y, reach * 0.6, 6.0) }
+    true
+}
+
+/// Poça de óleo que não atrasa o jogador.
+priv fn spill(mut w: [f32], x: f32, y: f32, radius: f32, time: f32) {
+    let n = w[H_NPUD].to_u64()
+    let lasts = time * tape_scale(w)
+    add_puddle(mut w, x, y, radius, lasts, PUDDLE_CAN)
+    if w[H_NPUD].to_u64() == n { return }
+    w[PUD0 + n * PUDS + 6] = 1.0
+    emit(mut w, EV_POOL, x, y, radius, lasts)
+}
+
+const BALL_SPEED: f32 = 210.0
+const BALL_TIME: f32 = 2.4
+
+/// Bola de piche: rola pelo maior aglomerado, esmaga e cobre de piche quem estava limpo.
+/// Nível 3: deixa um rastro de óleo. Nível 5: arrebenta em uma poça no fim.
+priv fn roll_tarball(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(p) = densest(w, z, g) else { return false }
+    let aim = std.f32.atan2(p.y - w[H_PY], p.x - w[H_PX])
+    let radius = stat(w, ITEM_TARBALL, 0) * reach_scale(w)
+    let n = volley(mut w, 1)
+    for k in 0..n {
+        let origin = new_origin(mut w)
+        shoot(mut w, ITEM_TARBALL, aim + fan(k, n, 0.5), BALL_SPEED, BALL_TIME, radius, origin)
+    }
+    announce(mut w, ITEM_TARBALL, aim)
+    true
+}
+
+/// Desvio do projétil `k` de `n` num leque com `gap` radianos entre dois vizinhos.
+priv fn fan(k: u64, n: u64, gap: f32) -> f32 { (k.to_f32() - (n.to_f32() - 1.0) * 0.5) * gap }
+
+priv fn step_tarball(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    fly(mut w, o, dt)
+    let x = w[o]
+    let y = w[o + 1]
+    // engorda enquanto rola
+    let radius = w[o + A_R] * (1.4 - 0.4 * w[o + A_LIFE] / BALL_TIME)
+    let origin = w[o + A_ORIGIN]
+    let damage = passing(stat(w, ITEM_TARBALL, 1), BALL_SPEED, radius, dt)
+    let time = lasting(w, TAR_TIME)
+    let hit = Hit { state: STATE_TAR, time, ..steady_hit(ITEM_TARBALL, damage, origin) }
+    hit_area(mut w, mut z, g, x, y, radius, hit)
+    let level = level_of(w, ITEM_TARBALL)
+    w[o + A_AUX] -= dt
+    if level >= 3 && w[o + A_AUX] <= 0.0 {
+        w[o + A_AUX] = 0.2
+        let lasts = 5.0 * tape_scale(w)
+        add_puddle(mut w, x, y, radius, lasts, PUDDLE_TRAIL)
+    }
+    if w[o + A_LIFE] > 0.0 { return false }
+    emit(mut w, EV_EXPIRE, x, y, ITEM_TARBALL.to_f32(), radius)
+    if level >= 5 { spill(mut w, x, y, radius * 2.2, 7.0) }
+    true
+}
+
+// ---- fogo e serra, em órbita ----
+
+const EMBER_SPIN: f32 = 1.5
+const SAW_SPIN: f32 = 3.4
+// para longe do jogador, por segundo de contato
+const SAW_PUSH: f32 = 720.0
+
+/// Brasas: põem fogo em quem tocam. Serra: corta e segura. Nível 3 e nível 5 trazem mais peças; as do nível 5 das
+/// Brasas abrem e fecham a roda. Moedor: a Serra varre de perto até longe.
+priv fn step_orbit(mut w: [f32], mut z: [f32], g: [i32], o: u64, id: u64, dt: f32) {
+    let ember = id == ITEM_EMBERS
+    let time = w[H_TIME]
+    let n = std.num.max(crew_size(w, id), 1).to_f32()
+    let spin = if ember { EMBER_SPIN } else { SAW_SPIN }
+    let a = time * spin + std.f32.TAU * w[o + A_AUX] / n
+    let far = stat(w, id, 0) * reach_scale(w)
+    if ember && level_of(w, id) >= 5 { far *= 1.0 + 0.35 * std.f32.sin(time * 1.3) }
+    if evolved(w, ITEM_SAW) && !ember { far *= 1.7 + 0.9 * std.f32.sin(time * 1.9 + w[o + A_AUX]) }
+    let radius = stat(w, id, 2) * reach_scale(w)
+    let x = w[H_PX] + std.f32.cos(a) * far
+    let y = w[H_PY] + std.f32.sin(a) * far
+    w[o] = x
+    w[o + 1] = y
+    w[o + A_ANGLE] = a
+    w[o + A_R] = radius
+    let hit = steady_hit(id, stat(w, id, 1) * dt, w[H_STEADY])
+    if ember {
+        hit_area(mut w, mut z, g, x, y, radius, Hit { state: STATE_FIRE, time: fire_time(w), ..hit })
+        burn_barrels(mut w, x, y, radius, hit.origin)
+    } else {
+        let px = w[H_PX]
+        let py = w[H_PY]
+        hit_area_from(mut w, mut z, g, x, y, radius, Hit { push: SAW_PUSH * dt, ..hit }, px, py)
+    }
+}
+
+const WALL_DISTANCE: f32 = 130.0
+const WALL_FIRE: f32 = 30.0
+
+/// Muralha de fogo: uma linha de fogo entre o jogador e a horda. Nível 3: outra às costas.
+/// Nível 5: a volta inteira. O fogo dela não fere quem a ergueu.
+priv fn raise_firewall(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 420.0) else { return false }
+    let half = stat(w, ITEM_FIREWALL, 0) * reach_scale(w)
+    let time = stat(w, ITEM_FIREWALL, 1)
+    let origin = new_origin(mut w)
+    if level_of(w, ITEM_FIREWALL) >= 5 {
+        for k in 0..18u64 {
+            let a = std.f32.TAU * k.to_f32() / 18.0
+            gentle_fire(mut w, std.f32.cos(a) * half, std.f32.sin(a) * half, WALL_FIRE, time, origin)
+        }
+    } else {
+        fire_line(mut w, aim, half, time, origin)
+        if level_of(w, ITEM_FIREWALL) >= 3 { fire_line(mut w, aim + std.f32.PI, half, time, origin) }
+    }
+    announce(mut w, ITEM_FIREWALL, aim)
+    true
+}
+
+priv fn fire_line(mut w: [f32], aim: f32, half: f32, time: f32, origin: f32) {
+    let c = std.f32.cos(aim)
+    let s = std.f32.sin(aim)
+    let n = std.num.max((half / WALL_FIRE).to_u64(), 1)
+    for k in 0..=(n * 2) {
+        let side = (k.to_f32() / n.to_f32() - 1.0) * half
+        gentle_fire(mut w, c * WALL_DISTANCE - s * side, s * WALL_DISTANCE + c * side, WALL_FIRE, time, origin)
+    }
+}
+
+/// Fogo no chão a (dx, dy) do jogador, que não o fere.
+priv fn gentle_fire(mut w: [f32], dx: f32, dy: f32, radius: f32, time: f32, origin: f32) {
+    let n = w[H_NPUD].to_u64()
+    let x = w[H_PX] + dx
+    let y = w[H_PY] + dy
+    add_fire(mut w, x, y, radius, time, origin)
+    if w[H_NPUD].to_u64() > n { w[PUD0 + n * PUDS + 6] = 1.0 }
+}
+
+// ---- gelo ----
+
+const LANCE_SPEED: f32 = 560.0
+
+/// Lança de gelo: atravessa a fila e congela todos. Nível 3: duas. Nível 5: três.
+/// Zero absoluto: quem já estava congelado estilhaça.
+priv fn throw_lances(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 460.0) else { return false }
+    let n = volley(mut w, tier(w, ITEM_LANCE))
+    let origin = new_origin(mut w)
+    let radius = 13.0 * reach_scale(w)
+    for k in 0..n { shoot(mut w, ITEM_LANCE, aim + fan(k, n, 0.22), LANCE_SPEED, 0.95, radius, origin) }
+    announce(mut w, ITEM_LANCE, aim)
+    true
+}
+
+priv fn step_lance(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    fly(mut w, o, dt)
+    let x = w[o]
+    let y = w[o + 1]
+    let radius = w[o + A_R]
+    let origin = w[o + A_ORIGIN]
+    if evolved(w, ITEM_LANCE) { crack_frozen(mut w, mut z, g, x, y, radius, origin) }
+    let time = lasting(w, stat(w, ITEM_LANCE, 0))
+    let damage = passing(stat(w, ITEM_LANCE, 1), LANCE_SPEED, radius, dt)
+    hit_area(mut w, mut z, g, x, y, radius, Hit { state: STATE_ICE, time, ..steady_hit(ITEM_LANCE, damage, origin) })
+    w[o + A_LIFE] <= 0.0
+}
+
+/// Estilhaça os congelados num raio, menos os que acabaram de congelar.
+priv fn crack_frozen(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, origin: f32) {
+    let fresh = lasting(w, stat(w, ITEM_LANCE, 0)) - 0.25
+    let c = cells_around(x, y, radius + 33.0)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                let r = radius + body_of(z, q)
+                if dx * dx + dy * dy < r * r && z[q + Z_STATE] == STATE_ICE && z[q + Z_FUSE] == 0.0 && z[q + Z_STATE_T] < fresh {
+                    z[q + Z_ORIGIN] = origin
+                    ignite_fuse(mut w, mut z, q, STATE_SHATTERING)
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+// de quanto em quanto a Aura do nível 5 estala
+const AURA_BURST: f32 = 4.0
+const AURA_TOUCH: f32 = 34.0
+
+/// Aura gélida: quem fica perto congela aos poucos. Nível 3: quem encosta congela na hora.
+priv fn step_aura(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) {
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let radius = stat(w, ITEM_AURA, 0) * reach_scale(w)
+    w[o] = x
+    w[o + 1] = y
+    w[o + A_R] = radius
+    let chance = stat(w, ITEM_AURA, 1) * dt
+    let time = lasting(w, stat(w, ITEM_AURA, 2))
+    let touch = level_of(w, ITEM_AURA) >= 3
+    let c = cells_around(x, y, radius)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                let d2 = dx * dx + dy * dy
+                if d2 < radius * radius && z[q + Z_STATE] == STATE_NONE {
+                    let close = touch && d2 < AURA_TOUCH * AURA_TOUCH
+                    if close || rnd(mut w) < chance { apply_state(mut w, mut z, q, STATE_ICE, time, 0.0) }
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+/// Nível 5: de tempos em tempos a aura estala e estilhaça quem ela congelou.
+priv fn aura_burst(mut w: [f32], mut z: [f32], g: [i32]) -> bool {
+    if level_of(w, ITEM_AURA) < 5 { return false }
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let radius = stat(w, ITEM_AURA, 0) * reach_scale(w)
+    let origin = new_origin(mut w)
+    let c = cells_around(x, y, radius)
+    let n: u64 = 0
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                if dx * dx + dy * dy < radius * radius && z[q + Z_STATE] == STATE_ICE && z[q + Z_FUSE] == 0.0 {
+                    z[q + Z_ORIGIN] = origin
+                    ignite_fuse(mut w, mut z, q, STATE_SHATTERING)
+                    n += 1
+                }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+    if n == 0 { return false }
+    emit(mut w, EV_DISCHARGE, x, y, radius, ITEM_AURA.to_f32())
+    true
+}
+
+// ---- choque ----
+
+const CLOUD_SPEED: f32 = 120.0
+// o raio fere todos aqui, e então salta
+const BOLT_RADIUS: f32 = 36.0
+
+/// Nuvem de tempestade: vaga sobre a horda. Nível 3: dois raios por vez. Nível 5: duas nuvens.
+/// Supercélula: chove óleo embaixo dela.
+priv fn step_cloud_arm(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) {
+    let radius = stat(w, ITEM_STORM, 0) * reach_scale(w)
+    w[o + A_R] = radius
+    w[o + A_LIFE] -= dt
+    if w[o + A_LIFE] <= 0.0 {
+        // escolhe para onde ir: a primeira vai ao maior aglomerado, a outra a um zumbi ao acaso
+        w[o + A_LIFE] = 1.2
+        let goal = if w[o + A_AUX] == 0.0 { densest(w, z, g) } else { random_near(mut w, z, 0.0, DRONE_REACH) }
+        let gx = w[H_PX]
+        let gy = w[H_PY]
+        if goal is .Some(p) {
+            gx = p.x
+            gy = p.y
+        }
+        let dx = gx - w[o]
+        let dy = gy - w[o + 1]
+        let d = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+        let speed = std.f32.min(CLOUD_SPEED, d / 1.2)
+        // longe demais, alcança o jogador depressa
+        if d > 600.0 { speed = d }
+        w[o + 2] = dx / d * speed
+        w[o + 3] = dy / d * speed
+    }
+    fly(mut w, o, dt)
+    if evolved(w, ITEM_STORM) {
+        let x = w[o]
+        let y = w[o + 1]
+        let time = lasting(w, OIL_TIME)
+        apply_dry(mut w, mut z, g, x, y, radius, time)
+    }
+}
+
+/// Encharca só quem não tem estado nenhum: a chuva não estraga o choque dos raios.
+priv fn apply_dry(mut w: [f32], mut z: [f32], g: [i32], x: f32, y: f32, radius: f32, time: f32) {
+    let c = cells_around(x, y, radius)
+    for yy in c.y0..=c.y1 {
+        for xx in c.x0..=c.x1 {
+            let j = g[yy * GW + xx]
+            while j >= 0 {
+                let ju = j.to_u64()
+                let q = ju * ZS
+                let dx = z[q] - x
+                let dy = z[q + 1] - y
+                if dx * dx + dy * dy < radius * radius && z[q + Z_STATE] == STATE_NONE { apply_state(mut w, mut z, q, STATE_OIL, time, 0.0) }
+                j = g[NCELL + ju]
+            }
+        }
+    }
+}
+
+priv fn storm_strike(mut w: [f32], mut z: [f32], g: [i32]) -> bool {
+    let damage = stat(w, ITEM_STORM, 1)
+    let jumps = shock_jumps(w)
+    let bolts: u64 = if level_of(w, ITEM_STORM) >= 3 { 2 } else { 1 }
+    let struck = false
+    for i in 0..w[H_NARM].to_u64() {
+        let o = ARM0 + i * ARMS
+        if w[o + A_ITEM].to_u64() == ITEM_STORM {
+            for _ in 0..bolts {
+                let a = rnd(mut w) * std.f32.TAU
+                let d = std.f32.sqrt(rnd(mut w)) * w[o + A_R]
+                let near = nearest_open(z, g, w[o] + std.f32.cos(a) * d, w[o + 1] + std.f32.sin(a) * d, 60.0, NCELL * NCELL, STATE_SHOCK)
+                if near >= 0 {
+                    let n = near.to_u64()
+                    let bx = z[n * ZS]
+                    let by = z[n * ZS + 1]
+                    let origin = new_origin(mut w)
+                    emit(mut w, EV_BOLT, bx, by, 0.0, 0.0)
+                    hit_area(mut w, mut z, g, bx, by, BOLT_RADIUS, steady_hit(ITEM_STORM, damage, origin))
+                    shock(mut w, mut z, g, n, jumps, damage, origin)
+                    struck = true
+                }
+            }
+        }
+    }
+    struck
+}
+
+const FENCE_LIFE: f32 = 6.0
+const FENCE_WIDTH: f32 = 7.0
+
+/// Cerca elétrica: dois postes e o choque entre eles, atravessados no caminho da horda.
+/// Nível 3: descarrega em volta ao acabar. Nível 5: duas cercas em cruz.
+priv fn raise_fence(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 380.0) else { return false }
+    let half = stat(w, ITEM_FENCE, 0) * reach_scale(w) * 0.5
+    let x = w[H_PX] + std.f32.cos(aim) * 90.0
+    let y = w[H_PY] + std.f32.sin(aim) * 90.0
+    string_fence(mut w, x, y, aim + std.f32.PI * 0.5, half)
+    if level_of(w, ITEM_FENCE) >= 5 { string_fence(mut w, x, y, aim, half) }
+    true
+}
+
+/// O engenho é um poste; (vx, vy) leva ao outro.
+priv fn string_fence(mut w: [f32], x: f32, y: f32, angle: f32, half: f32) {
+    let cx = std.f32.cos(angle) * half
+    let cy = std.f32.sin(angle) * half
+    build(mut w, ITEM_FENCE, x - cx, y - cy, cx * 2.0, cy * 2.0, FENCE_LIFE, half)
+}
+
+priv fn step_fence(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let x = w[o]
+    let y = w[o + 1]
+    let vx = w[o + 2]
+    let vy = w[o + 3]
+    let half = w[o + A_R]
+    let time = lasting(w, SHOCK_TIME)
+    let hit = steady_hit(ITEM_FENCE, stat(w, ITEM_FENCE, 1) * dt, w[H_STEADY])
+    hit_line(mut w, mut z, g, x, y, x + vx, y + vy, FENCE_WIDTH, Hit { state: STATE_SHOCK, time, ..hit })
+    if w[o + A_LIFE] > 0.0 { return false }
+    let mx = x + vx * 0.5
+    let my = y + vy * 0.5
+    emit(mut w, EV_EXPIRE, mx, my, ITEM_FENCE.to_f32(), half)
+    if level_of(w, ITEM_FENCE) >= 3 {
+        let origin = new_origin(mut w)
+        let damage = stat(w, ITEM_FENCE, 1)
+        let radius = half + 30.0
+        emit(mut w, EV_DISCHARGE, mx, my, radius, ITEM_FENCE.to_f32())
+        hit_area(mut w, mut z, g, mx, my, radius, Hit { state: STATE_SHOCK, time, ..plain_hit(ITEM_FENCE, damage, origin) })
+    }
+    true
+}
+
+// ---- neutras ----
+
+const BOOMERANG_SPEED: f32 = 430.0
+const BOOMERANG_OUT: f32 = 0.6
+
+/// Bumerangue: vai, atravessa todos e volta. Nível 3: dois. Nível 5: quatro, em cruz.
+/// Vendaval: de volta à mão, sai de novo, três vezes.
+priv fn throw_boomerangs(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 400.0) else { return false }
+    let level = level_of(w, ITEM_BOOMERANG)
+    let base: u64 = if level >= 5 { 4 } else if level >= 3 { 2 } else { 1 }
+    let n = volley(mut w, base)
+    let origin = new_origin(mut w)
+    let radius = stat(w, ITEM_BOOMERANG, 0) * reach_scale(w)
+    for k in 0..n {
+        shoot(mut w, ITEM_BOOMERANG, aim + std.f32.TAU * k.to_f32() / n.to_f32(), BOOMERANG_SPEED, BOOMERANG_OUT, radius, origin)
+    }
+    announce(mut w, ITEM_BOOMERANG, aim)
+    true
+}
+
+/// A_AUX: voltas completas, mais meia quando está voltando.
+priv fn step_boomerang(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let lap = std.f32.floor(w[o + A_AUX])
+    let back = w[o + A_AUX] > lap
+    if back {
+        let dx = w[H_PX] - w[o]
+        let dy = w[H_PY] - w[o + 1]
+        let d = std.f32.sqrt(dx * dx + dy * dy) + 0.001
+        if d < 18.0 || w[o + A_LIFE] < -4.0 {
+            if !evolved(w, ITEM_BOOMERANG) || lap >= 2.0 { return true }
+            // sai de novo para o mais próximo
+            let aim = aim_closest(w, z, g, 400.0) ?? w[o + A_ANGLE]
+            let origin = new_origin(mut w)
+            w[o + 2] = std.f32.cos(aim) * BOOMERANG_SPEED
+            w[o + 3] = std.f32.sin(aim) * BOOMERANG_SPEED
+            w[o + A_LIFE] = BOOMERANG_OUT
+            w[o + A_AUX] = lap + 1.0
+            w[o + A_ORIGIN] = origin
+        } else {
+            w[o + 2] = dx / d * BOOMERANG_SPEED
+            w[o + 3] = dy / d * BOOMERANG_SPEED
+        }
+    } else if w[o + A_LIFE] <= 0.0 {
+        w[o + A_AUX] = lap + 0.5
+    }
+    fly(mut w, o, dt)
+    w[o + A_ANGLE] += 16.0 * dt
+    let x = w[o]
+    let y = w[o + 1]
+    let radius = w[o + A_R]
+    let damage = passing(stat(w, ITEM_BOOMERANG, 1), BOOMERANG_SPEED, radius, dt)
+    hit_area(mut w, mut z, g, x, y, radius, steady_hit(ITEM_BOOMERANG, damage, w[o + A_ORIGIN]))
+    false
+}
+
+const TURRET_EVERY: f32 = 8.0
+const TURRET_LIFE: f32 = 7.0
+const BULLET_SPEED: f32 = 720.0
+
+/// Torreta: fica onde o jogador estava e atira no mais próximo dela. Nível 3: cano duplo. Nível 5: até duas de pé.
+/// Sentinela: três, que só saem quando outra chega, e as balas atravessam.
+priv fn place_turret(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    if closest(z, g, w[H_PX], w[H_PY], 460.0) < 0 { return false }
+    let guard = evolved(w, ITEM_TURRET)
+    let cap: u64 = if guard { 3 } else if level_of(w, ITEM_TURRET) >= 5 { 2 } else { 1 }
+    retire(mut w, ITEM_TURRET, cap)
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let life = if guard { 90.0 } else if cap == 2 { TURRET_LIFE * 2.0 } else { TURRET_LIFE }
+    let reach = stat(w, ITEM_TURRET, 0) * reach_scale(w)
+    build(mut w, ITEM_TURRET, x, y, 0.0, 0.0, life, reach)
+    true
+}
+
+priv fn step_turret(mut w: [f32], z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let x = w[o]
+    let y = w[o + 1]
+    let reach = w[o + A_R]
+    if w[o + A_LIFE] <= 0.0 {
+        emit(mut w, EV_EXPIRE, x, y, ITEM_TURRET.to_f32(), reach)
+        return true
+    }
+    w[o + A_AUX] -= dt
+    if w[o + A_AUX] > 0.0 { return false }
+    let near = closest(z, g, x, y, reach)
+    if near < 0 { return false }
+    w[o + A_AUX] = stat(w, ITEM_TURRET, 2) * cooldown_scale(w)
+    let q = near.to_u64() * ZS
+    let aim = std.f32.atan2(z[q + 1] - y, z[q] - x)
+    w[o + A_ANGLE] = aim
+    let origin = w[H_STEADY]
+    let c = std.f32.cos(aim)
+    let s = std.f32.sin(aim)
+    let barrels: u64 = if level_of(w, ITEM_TURRET) >= 3 { 2 } else { 1 }
+    for k in 0..barrels {
+        let side = fan(k, barrels, 14.0)
+        let made = add_arm(mut w, ITEM_TURRET, x + c * 16.0 - s * side, y + s * 16.0 + c * side, c * BULLET_SPEED, s * BULLET_SPEED, reach / BULLET_SPEED, 4.0, origin)
+        if made is .Some(b) { w[b + A_PART] = ARM_SHOT }
+    }
+    emit(mut w, EV_WEAPON, x, y, ITEM_TURRET.to_f32(), aim)
+    false
+}
+
+/// Bala: fere o primeiro que toca; as da Sentinela seguem em frente.
+priv fn step_bullet(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let through = evolved(w, ITEM_TURRET)
+    single_hit(mut w, mut z, g, o, stat(w, ITEM_TURRET, 1), BULLET_SPEED, 0.0, through, dt)
+}
+
+/// Voo de bala e chumbo. `through` atravessa; senão, o primeiro golpe acaba com ela.
+priv fn single_hit(mut w: [f32], mut z: [f32], g: [i32], o: u64, damage: f32, speed: f32, push: f32, through: bool, dt: f32) -> bool {
+    fly(mut w, o, dt)
+    let x = w[o]
+    let y = w[o + 1]
+    let radius = w[o + A_R]
+    let id = w[o + A_ITEM].to_u64()
+    let origin = w[o + A_ORIGIN]
+    if through {
+        let part = passing(damage, speed, radius, dt)
+        hit_area(mut w, mut z, g, x, y, radius, Hit { push: push * 0.25, ..steady_hit(id, part, origin) })
+    } else {
+        let at = zombie_at(w, z, g, x, y, radius)
+        if at >= 0 {
+            // o empurrão é para a frente, e não para longe do ponto do impacto
+            let back = w[o + 2] / speed * 30.0
+            let side = w[o + 3] / speed * 30.0
+            strike(mut w, mut z, at.to_u64() * ZS, Hit { push, ..plain_hit(id, damage, origin) }, x - back, y - side)
+            return true
+        }
+    }
+    w[o + A_LIFE] <= 0.0
+}
+
+const PELLET_SPEED: f32 = 660.0
+
+/// Escopeta: um leque curto que joga a horda para trás. Nível 3: outro tiro para as costas. Nível 5: o chumbo atravessa.
+priv fn blast_shotgun(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 210.0 * reach_scale(w)) else { return false }
+    let n = volley(mut w, stat(w, ITEM_SHOTGUN, 0).to_u64())
+    let origin = new_origin(mut w)
+    let life = 0.36 * reach_scale(w)
+    let sides: u64 = if level_of(w, ITEM_SHOTGUN) >= 3 { 2 } else { 1 }
+    for side in 0..sides {
+        let base = aim + std.f32.PI * side.to_f32()
+        for k in 0..n {
+            let speed = PELLET_SPEED * (0.85 + rnd(mut w) * 0.3)
+            shoot(mut w, ITEM_SHOTGUN, base + fan(k, n, 0.11), speed, life, 4.0, origin)
+        }
+    }
+    announce(mut w, ITEM_SHOTGUN, aim)
+    true
+}
+
+priv fn step_pellet(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let through = level_of(w, ITEM_SHOTGUN) >= 5
+    single_hit(mut w, mut z, g, o, stat(w, ITEM_SHOTGUN, 1), PELLET_SPEED, 190.0, through, dt)
+}
+
+const SWARM_SPEED: f32 = 330.0
+const SWARM_TURN: f32 = 7.0
+
+/// Enxame: mísseis pequenos que perseguem. Nível 3: cinco. Nível 5: oito.
+/// Praga: cada explosão solta mais um, até duas gerações.
+priv fn release_swarm(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    let .Some(aim) = aim_closest(w, z, g, 460.0) else { return false }
+    let level = level_of(w, ITEM_SWARM)
+    let n = volley(mut w, if level >= 5 { 8 } else if level >= 3 { 5 } else { 3 })
+    let origin = new_origin(mut w)
+    for k in 0..n { shoot(mut w, ITEM_SWARM, aim + fan(k, n, 0.45), SWARM_SPEED, 2.6, 5.0, origin) }
+    announce(mut w, ITEM_SWARM, aim)
+    true
+}
+
+/// A_AUX: geração do míssil.
+priv fn step_swarm(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let near = closest(z, g, w[o], w[o + 1], 170.0)
+    if near >= 0 {
+        let q = near.to_u64() * ZS
+        let want = std.f32.atan2(z[q + 1] - w[o + 1], z[q] - w[o])
+        let a = turn_to(w[o + A_ANGLE], want, SWARM_TURN * dt)
+        w[o + A_ANGLE] = a
+        w[o + 2] = std.f32.cos(a) * SWARM_SPEED
+        w[o + 3] = std.f32.sin(a) * SWARM_SPEED
+    }
+    fly(mut w, o, dt)
+    let x = w[o]
+    let y = w[o + 1]
+    if w[o + A_LIFE] > 0.0 && !touches_zombie(w, z, g, x, y, 3.0) { return false }
+    let origin = w[o + A_ORIGIN]
+    let age = w[o + A_AUX]
+    let radius = stat(w, ITEM_SWARM, 0) * blast_scale(w)
+    let damage = stat(w, ITEM_SWARM, 1) * arms_power(w[H_TIME])
+    explode(mut w, mut z, g, own_blast(x, y, radius, damage, origin, EV_SWARM_BLAST))
+    if evolved(w, ITEM_SWARM) && age < 2.0 {
+        let a = rnd(mut w) * std.f32.TAU
+        let made = add_arm(mut w, ITEM_SWARM, x, y, std.f32.cos(a) * SWARM_SPEED, std.f32.sin(a) * SWARM_SPEED, 1.4, 5.0, origin)
+        if made is .Some(c) {
+            w[c + A_PART] = ARM_SHOT
+            w[c + A_AUX] = age + 1.0
+        }
+    }
+    true
+}
+
+/// O ângulo `a` virado na direção de `want`, no máximo `most` radianos.
+priv fn turn_to(a: f32, want: f32, most: f32) -> f32 {
+    let d = want - a
+    while d > std.f32.PI { d -= std.f32.TAU }
+    while d < -std.f32.PI { d += std.f32.TAU }
+    a + std.f32.clamp(d, -most, most)
+}
+
+const TIMEBOMB_FUSE: f32 = 2.0
+
+/// Bomba-relógio: fica onde o jogador estava e conta. Nível 3: no último segundo puxa a horda para si.
+/// Nível 5: estoura duas vezes.
+priv fn drop_timebomb(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    if closest(z, g, w[H_PX], w[H_PY], 420.0) < 0 { return false }
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let origin = new_origin(mut w)
+    let radius = stat(w, ITEM_TIMEBOMB, 0) * blast_scale(w)
+    // o prazo é parte da arma: a Fita isolante não o estica
+    if add_arm(mut w, ITEM_TIMEBOMB, x, y, 0.0, 0.0, TIMEBOMB_FUSE, radius, origin) is .Some(_) {
+        emit(mut w, EV_SUMMON, x, y, ITEM_TIMEBOMB.to_f32(), TIMEBOMB_FUSE)
+    }
+    true
+}
+
+/// A_AUX: explosões já feitas.
+priv fn step_timebomb(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let x = w[o]
+    let y = w[o + 1]
+    let level = level_of(w, ITEM_TIMEBOMB)
+    if level >= 3 && w[o + A_LIFE] < 1.0 && w[o + A_AUX] == 0.0 {
+        let pull = w[o + A_R] * 1.5
+        hit_area(mut w, mut z, g, x, y, pull, Hit { push: -700.0 * dt, ..steady_hit(ITEM_TIMEBOMB, 0.0, 0.0) })
+    }
+    if w[o + A_LIFE] > 0.0 { return false }
+    let damage = stat(w, ITEM_TIMEBOMB, 1) * arms_power(w[H_TIME])
+    let radius = w[o + A_R]
+    explode(mut w, mut z, g, own_blast(x, y, radius, damage, w[o + A_ORIGIN], EV_TIMEBOMB_BLAST))
+    w[o + A_AUX] += 1.0
+    if level < 5 || w[o + A_AUX] >= 2.0 { return true }
+    w[o + A_LIFE] = 0.6
+    false
+}
+
+const SPIKES_LIFE: f32 = 4.5
+
+/// Campo de espinhos: o chão onde o jogador estava fere e segura quem pisa. Nível 3: salta ao acabar.
+/// Nível 5: a cada campo, outro no maior aglomerado.
+priv fn plant_spikes(mut w: [f32], z: [f32], g: [i32]) -> bool {
+    if closest(z, g, w[H_PX], w[H_PY], 420.0) < 0 { return false }
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let radius = stat(w, ITEM_SPIKES, 0) * reach_scale(w)
+    build(mut w, ITEM_SPIKES, x, y, 0.0, 0.0, SPIKES_LIFE, radius)
+    if level_of(w, ITEM_SPIKES) >= 5 {
+        let crowd = densest(w, z, g)
+        if crowd is .Some(p) { build(mut w, ITEM_SPIKES, p.x, p.y, 0.0, 0.0, SPIKES_LIFE, radius) }
+    }
+    true
+}
+
+priv fn step_spikes(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) -> bool {
+    let x = w[o]
+    let y = w[o + 1]
+    let radius = w[o + A_R]
+    let damage = stat(w, ITEM_SPIKES, 1)
+    // o empurrão para fora, fraco, faz quem atravessa andar devagar
+    hit_area(mut w, mut z, g, x, y, radius, Hit { push: 190.0 * dt, ..steady_hit(ITEM_SPIKES, damage * dt, w[H_STEADY]) })
+    if w[o + A_LIFE] > 0.0 { return false }
+    emit(mut w, EV_EXPIRE, x, y, ITEM_SPIKES.to_f32(), radius)
+    if level_of(w, ITEM_SPIKES) >= 3 {
+        let origin = new_origin(mut w)
+        emit(mut w, EV_SPRING, x, y, radius, 0.0)
+        hit_area(mut w, mut z, g, x, y, radius, Hit { push: 260.0, ..plain_hit(ITEM_SPIKES, damage * 2.0, origin) })
+    }
+    true
+}
+
+const LASER_TURN: f32 = 1.5
+
+/// Feixe: sempre ligado, vira devagar para o mais próximo. Nível 3: outro para trás. Nível 5: três, em estrela.
+/// Prisma: acende encharcados e estilhaça congelados.
+priv fn step_laser(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) {
+    let x = w[H_PX]
+    let y = w[H_PY]
+    let reach = stat(w, ITEM_LASER, 0) * reach_scale(w)
+    let half = stat(w, ITEM_LASER, 2) * reach_scale(w)
+    let lead = w[o + A_AUX] == 0.0
+    if lead {
+        let want = aim_closest(w, z, g, reach * 1.2) ?? w[o + A_ANGLE] + 1.0
+        w[H_LASER_A] = turn_to(w[H_LASER_A], want, LASER_TURN * dt)
+    }
+    let a = w[H_LASER_A] + std.f32.TAU * w[o + A_AUX] / tier(w, ITEM_LASER).to_f32()
+    w[o] = x
+    w[o + 1] = y
+    w[o + 2] = std.f32.cos(a) * reach
+    w[o + 3] = std.f32.sin(a) * reach
+    w[o + A_ANGLE] = a
+    w[o + A_R] = half
+    let hit = Hit { spark: evolved(w, ITEM_LASER), ..steady_hit(ITEM_LASER, stat(w, ITEM_LASER, 1) * dt, w[H_STEADY]) }
+    let ex = x + w[o + 2]
+    let ey = y + w[o + 3]
+    hit_line(mut w, mut z, g, x, y, ex, ey, half, hit)
+}

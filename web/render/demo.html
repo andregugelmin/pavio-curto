@@ -57,17 +57,18 @@
 // Exercita o módulo de desenho com dados sintéticos. A horda daqui só imita o movimento; as regras
 // do jogo ficam na simulação em Blood. ?formato=embaralhado troca a ordem dos campos e tira os
 // opcionais, para provar que o módulo não depende do formato. ?semwebgl2 simula navegador antigo.
-import { createRenderer } from './renderer.mjs';
+import { createRenderer, KINDS } from './renderer.mjs';
+import { loadArt } from './art.mjs';
 
 const $ = id => document.getElementById(id);
 const query = new URLSearchParams(location.search);
 const tela = $('tela');
 if (query.has('semwebgl2')) tela.getContext = () => null;
 
-const KIND = ['walker', 'runner', 'bloated', 'spitter', 'fat', 'howler', 'armored', 'cleaner', 'digger', 'nest', 'elite', 'boss'];
-const NAMES = ['andarilho', 'corredor', 'inflado', 'cuspidor', 'gordo', 'uivador', 'blindado', 'faxineiro', 'escavador', 'ninho', 'elite', 'chefe'];
+const KIND = ['walker', 'runner', 'bloated', 'spitter', 'fat', 'howler', 'armored', 'cleaner', 'digger', 'nest', 'butcher', 'hive', 'colossus', 'hiveling'];
+const NAMES = ['andarilho', 'corredor', 'inflado', 'cuspidor', 'gordo', 'uivador', 'blindado', 'faxineiro', 'escavador', 'ninho', 'Açougueiro', 'Colmeia', 'Colosso', 'parte'];
 const SPEED = [50, 130, 40, 50, 28, 45, 40, 48, 60, 0, 60, 30];
-const RADIUS = [8, 7, 12, 9, 17, 11, 12, 11, 11, 26, 20, 46];
+const RADIUS = [8, 7, 12, 9, 17, 11, 12, 11, 11, 26, 30, 40, 46, 24];
 const OIL = 1, FIRE = 2, ICE = 3, SHOCK = 4, TAR = 5;
 
 const shuffled = query.get('formato') === 'embaralhado';
@@ -206,16 +207,16 @@ const props = {
   spits: { ...F(2080, 2075, -90, -80, 1880, 2110, 80, -90, 2060, 1900, -60, 90), count: 3 },
 };
 
-// ---- vitrine: 12 tipos por 8 estados, em tamanho aumentado ----
+// ---- vitrine: 14 tipos por 8 estados, em tamanho aumentado ----
 
 const LOOK_ROWS = [['normal', {}], ['óleo', { state: OIL }], ['fogo', { state: FIRE }], ['gelo', { state: ICE }], ['choque', { state: SHOCK }], ['enfurecido', { age: 99 }], ['óleo e fúria', { state: OIL, age: 99 }], ['pavio aceso', { state: OIL, fuse: 0.1 }], ['piche', { state: TAR }], ['elite: veloz a escoltado', { elite: 1 }]];
-const CELL_W = 118, CELL_H = 76;
+const CELL_W = 118, CELL_H = 86;
 function setShowcase() {
   n = 0; np = nx = 0;
   LOOK_ROWS.forEach(([, s], row) => KIND.forEach((_, k) => {
     const o = n++ * ZS;
     z.fill(0, o, o + ZS);
-    z[o + Z.x] = home.x + (k - 4.9) * CELL_W; z[o + Z.y] = home.y + (row - 4.3) * CELL_H;
+    z[o + Z.x] = home.x + (k - 5.9) * CELL_W; z[o + Z.y] = home.y + (row - 4.1) * CELL_H;
     z[o + Z.kind] = k; z[o + Z.state] = s.state ?? 0; z[o + Z.stateTime] = 9; z[o + Z.age] = s.age ?? 0; z[o + Z.fuse] = s.fuse ?? 0;
     if (s.elite && Z.elite !== undefined) z[o + Z.elite] = 1 + k % 5;
     if (Z.radius !== undefined) { z[o + Z.radius] = 14 + RADIUS[k] * 0.32; z[o + Z.phase] = 0.5; }
@@ -231,8 +232,8 @@ function labels(cam) {
     return s;
   };
   box.replaceChildren(
-    ...NAMES.map((t, k) => put(t, home.x + (k - 4.9) * CELL_W, home.y - 5 * CELL_H)),
-    ...LOOK_ROWS.map(([t], r) => put(t, home.x - 5.85 * CELL_W, home.y + (r - 4.3) * CELL_H)));
+    ...NAMES.map((t, k) => put(t, home.x + (k - 5.9) * CELL_W, home.y - 5 * CELL_H)),
+    ...LOOK_ROWS.map(([t], r) => put(t, home.x - 6.85 * CELL_W, home.y + (r - 4.3) * CELL_H)));
 }
 
 // ---- quadro ----
@@ -242,17 +243,17 @@ const frame = {};
 const slice = (data, count) => ({ data, offset: 0, count });
 function camera() {
   const side = 290 * dpr; // o painel cobre a esquerda; a vitrine cabe no que sobra
-  const show = scene === 'vitrine', fit = show ? Math.min((tela.width - side) / 1620, tela.height / 830) : Math.max(tela.width / 1600, tela.height / 900) * +$('zoom').value;
+  const show = scene === 'vitrine', fit = show ? Math.min((tela.width - side) / 1840, tela.height / 940) : Math.max(tela.width / 1600, tela.height / 900) * +$('zoom').value;
   return { x: home.x + (show ? 10 - side / 2 / fit : 0), y: home.y, zoom: fit, shake: scene === 'horda' && wave && !$('pausa').checked ? 5 : 0 };
 }
 function draw(dt) {
   const show = scene === 'horda';
   Object.assign(frame, show ? props : Object.fromEntries(Object.keys(props).map(k => [k, null])), {
     time: clock, dt, camera: camera(),
-    zombies: slice(z, n), particles: slice(p, np), flashes: slice(flashes, nx),
+    zombies: slice(z, n), particles: slice(p, np), flashes: slice(flashes, nx), furyAge: 40,
     puddles: show ? puddlesView() : null, effects: show ? effectsView() : null, bolts: show ? boltsView() : null,
     player: { x: home.x, y: home.y, angle: show ? clock * 0.7 : 0, visible: show },
-    target: show ? home : { x: 1e6, y: home.y },
+    target: show ? home : { x: home.x + (query.get('olhar') === 'baixo' ? 0 : 9e5), y: home.y + 6e5 },
     drone: show ? { x: home.x + 45, y: home.y - 40 } : null,
     bait: show ? { x: home.x + 250, y: home.y + 40, radius: 90, left: 0.7 } : null,
   });
@@ -395,7 +396,10 @@ function loop(now) {
 }
 
 try {
-  renderer = createRenderer(tela, { layout, kinds: KIND });
+  const art = await loadArt();
+  // na vitrine os chefes cabem na casa dos outros
+  const show = query.has('vitrine'), SMALL = { nest: 0.6, butcher: 0.42, hive: 0.42, colossus: 0.36, hiveling: 0.6, fat: 0.85 };
+  renderer = createRenderer(tela, { art, layout, kinds: show ? KIND.map(k => ({ ...KINDS[k], size: SMALL[k] ? (KINDS[k].size ?? 1) * SMALL[k] : 1 })) : KIND, eliteSize: show ? 1.15 : 2.2, quality: query.get('qualidade') ?? 'alta', ...(show && { ambient: [0.95, 0.95, 1], scenery: false }) });
   timer = gpuTimer(renderer.gl);
   // as consultas morrem com o contexto; o módulo se refaz sozinho, o cronômetro é daqui
   tela.addEventListener('webglcontextlost', () => { timer = null; });
@@ -406,6 +410,18 @@ try {
   $('medir').onclick = async () => { $('medir').disabled = true; $('medir').textContent = 'Medindo…'; await sleep(50); showTable(await measure()); $('medir').disabled = false; $('medir').textContent = 'Medir 10, 50 e 100 mil'; };
   addEventListener('resize', () => { if (!measuring) resize(); });
   if (query.has('calmo')) frame.calm = true;
+  // ?daltonico liga as cores do modo; ?visao=protan, deutan, tritan ou cinza mostra como a pessoa vê
+  renderer.setColorblind(query.has('daltonico'));
+  const VISION = {
+    protan: '0.152 1.053 -0.205 0 0 0.115 0.786 0.099 0 0 -0.004 -0.048 1.052 0 0 0 0 0 1 0',
+    deutan: '0.367 0.861 -0.228 0 0 0.280 0.673 0.047 0 0 -0.012 0.043 0.969 0 0 0 0 0 1 0',
+    tritan: '1.256 -0.077 -0.179 0 0 -0.078 0.931 0.148 0 0 0.005 0.691 0.304 0 0 0 0 0 1 0',
+    cinza: '0.213 0.715 0.072 0 0 0.213 0.715 0.072 0 0 0.213 0.715 0.072 0 0 0 0 0 1 0',
+  }[query.get('visao')];
+  if (VISION) {
+    document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute"><filter id="visao"><feColorMatrix values="${VISION}"/></filter></svg>`);
+    tela.style.filter = 'url(#visao)';
+  }
   if (query.has('vitrine')) $('cena').value = 'vitrine';
   apply(); resize();
   // para conferir pelo console, mesmo com o painel do navegador oculto
