@@ -65,6 +65,8 @@ export const QUALITY = {
   alta:  { scale: 1, light: 4, hdr: true, bloom: 6, waves: true, bump: 0.5, density: 1, smoke: 480, blaze: 9000, corpses: 1500, half: false },
   media: { scale: 1, light: 5, hdr: true, bloom: 4, waves: false, bump: 0, density: 0.55, smoke: 260, blaze: 5000, corpses: 700, half: false },
   baixa: { scale: 0.75, light: 8, hdr: false, bloom: 0, waves: false, bump: 0, density: 0.25, smoke: 90, blaze: 2200, corpses: 220, half: true },
+  // só a escolha automática usa (quality.mjs): a baixa com as folhas de arte inteiras, para trocar sem engasgo
+  leve:  { scale: 0.75, light: 8, hdr: true, bloom: 0, waves: false, bump: 0, density: 0.3, smoke: 120, blaze: 3000, corpses: 300, half: false },
 };
 
 /// Campos que cada seção pode ter e o atributo do shader que os recebe: [posição, valor se faltar].
@@ -202,6 +204,7 @@ class Renderer {
     this.#sparks();
     this.#frameTargets(true);
   }
+  get quality() { return this.#o.quality; }
   setColorblind(on) {
     if (this.#colorblind === !!on) return;
     this.#colorblind = !!on;
@@ -224,13 +227,15 @@ class Renderer {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
+  // do quadro anterior: quantos em chamas, e de 0 a 1 o quanto cada pavio aceso pode brilhar
+  #flames = 0; #crowd = 1;
   /// Uma vez por passo da simulação: marca o chão e solta o fogo do que explodiu nele, sem desenhar.
   stamp(frame) {
     if (this.#lost) return;
     this.#clock += this.#o.step;
     this.#upload('particles', frame.particles); this.#upload('flashes', frame.flashes);
     this.#mark(frame, this.#o.step);
-    this.#blasts(frame.flashes);
+    this.#blasts(frame.flashes, this.#o.step, frame.soft);
   }
 
   /// Solta um efeito de BURSTS (fx.mjs) no mapa. Nome desconhecido não faz nada.
@@ -292,7 +297,7 @@ class Renderer {
     gl.uniform1f(use(r.p.ground).uBump, q.bump);
     gl.bindVertexArray(r.empty); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND); over();
-    const sprites = (batch, from, to) => { use(r.p.sprite); batch.draw(from, to); }, shadows = (batch, from, to) => { use(r.p.shadow); batch.draw(from, to); };
+    const sprites = (batch, from, to) => { const u = use(r.p.sprite); gl.uniform1f(u.uCrowd, this.#crowd); gl.uniform1f(u.uBlaze, Math.min(1, 14 / (this.#flames + 1))); batch.draw(from, to); }, shadows = (batch, from, to) => { use(r.p.shadow); batch.draw(from, to); };
     const { range } = r;
     shadows(r.sprites, 0, range.props); sprites(r.sprites, 0, range.props);
 
@@ -320,10 +325,10 @@ class Renderer {
     if (frame.bolts?.count) { use(r.p.bolt); this.#run('bolts', frame.bolts); }
     if (r.over.count) { use(r.p.field); r.over.draw(); }
     if (r.glyphs.count) { use(r.p.glyph); r.glyphs.draw(); }
-    // o jogador por cima do fogo: é por ele que se joga
-    sprites(r.sprites, range.low, range.hero);
     // itens do chão, projéteis e postes por cima de tudo: quem precisa deles tem de achar
     shadows(r.sprites, range.hero, range.high); sprites(r.sprites, range.hero, range.high);
+    // o jogador por cima do fogo e dos próprios tiros: é por ele que se joga
+    sprites(r.sprites, range.low, range.hero);
 
     // brilho: encolhe em cadeia e volta somando
     gl.bindVertexArray(r.empty); gl.activeTexture(gl.TEXTURE0);
@@ -357,12 +362,12 @@ class Renderer {
 
   // ---- o que entra no quadro ----
 
-  /// Explosões que nasceram neste passo: clarão com idade menor que um passo e meio.
-  #blasts(section, dt = this.#o.step) {
+  /// Explosões que nasceram neste passo: clarão com idade menor que um passo e meio. `soft`: [x, y] das de armas automáticas.
+  #blasts(section, dt = this.#o.step, soft) {
     if (!section?.count) return;
     const sparks = this.#res.sparks, fresh = this.#list('flashes', section).filter(f => f.age < dt * 1.05), share = Math.min(1, 7 / Math.max(1, fresh.length));
     sparks.now = this.#clock;
-    for (const f of fresh) sparks.blast(f.x, f.y, f.radius, share);
+    for (const f of fresh) sparks.blast(f.x, f.y, f.radius, share, !!soft?.some(p => Math.abs(p[0] - f.x) < 1 && Math.abs(p[1] - f.y) < 1));
   }
 
   /// Quem morreu desde o último envio vira corpo no chão, empurrado para onde foi atingido.
@@ -372,13 +377,16 @@ class Renderer {
     const max = QUALITY[this.#o.quality].corpses, sparks = this.#res.sparks; sparks.now = this.#clock;
     for (const d of feed.dead) {
       const def = feed.kindOf(d.kind), look = LOOKS[d.state];
-      if (look === 'ice' || look === 'fuseIce') { if (Math.random() < 0.5) BURSTS.shatter(sparks, d.x, d.y, 22 * d.size); continue; }
+      if (look === 'ice' || look === 'fuseIce') { if (sparks.free(2, d.x, d.y, 0.25, 60)) BURSTS.shatter(sparks, d.x, d.y, 22 * d.size); continue; }
       const burnt = look.startsWith('fuse') || look === 'fire', block = def.blocks[d.look].die;
       const speed = Math.hypot(d.kx, d.ky), push = Math.min(1, 420 / (speed || 1)), side = d.kx > 0 || (speed < 10 && d.phase > 0.5);
       // cai de costas para onde foi empurrado
       const a = speed > 30 ? Math.abs(d.ky) > Math.abs(d.kx) * 2.4 ? (d.ky > 0 ? 4 : 0) : Math.abs(d.kx) > Math.abs(d.ky) * 2.4 ? 2 : d.ky > 0 ? 3 : 1 : (d.phase * 977 | 0) % 5;
       const dir = Math.min(a, block[1] - 1), corpse = { x: d.x, y: d.y, kx: d.kx * push, ky: d.ky * push, born: this.#clock, cell: block[0] + dir * block[2], frames: block[2], flip: side && dir > 0 && dir < 4, size: d.size, look: burnt ? 12 : d.state === 1 || d.state === 7 ? d.state : 0, phase: d.phase, hop: speed > 60 ? Math.min(34, speed * 0.09) * (0.6 + 0.8 * Math.random()) : 0, shadow: d.shadow };
-      this.#corpses[this.#corpse % max] = corpse; this.#corpse++;
+      // ao baixar a qualidade cabem menos: a lista encurta e a volta recomeça, sem deixar buraco
+      if (this.#corpses.length > max) this.#corpses.length = max;
+      if (this.#corpses.length < max) this.#corpses.push(corpse); else this.#corpses[this.#corpse % max] = corpse;
+      this.#corpse++;
     }
   }
 
@@ -448,7 +456,7 @@ class Renderer {
         this.#died = 0;
         const step = player.moving ? ((this.#walk % 1 + 1) % 1) * 8 | 0 : 1, weapon = WEAPONS[player.weapon] ? player.weapon : 'missile', kick = Math.max(0, 1 - (clock - (r.kick ?? -9)) * 9) * 5, bob = Math.sin(this.#walk * TAU * 2) * (player.moving ? 1 : 0.2);
         const gx = player.x + Math.cos(a) * (10 - kick), gy = player.y + Math.sin(a) * (10 - kick) * TILT_SIN, gun = () => this.#figure(s, `hand:${weapon}/still`, gx, gy, a, 0, { h: 17.5 * TILT_COS + bob, look: 0 });
-        glyphs.add(player.x, player.y + 1, 17, 6, ...(player.oiled ? [0.95, 0.75, 1.6] : [0.45, 0.85, 1.7]), 0.85, a, 0);
+        glyphs.add(player.x, player.y + 1, this.#crowd < 0.3 ? 24 : 17, 6, ...(player.oiled ? [0.95, 0.75, 1.6] : [0.45, 0.85, 1.7]), 0.85, a, 0);
         if (Math.sin(a) < -0.25) gun();
         this.#figure(s, `${who}/walk`, player.x, player.y, a, step, { look, hit: player.hurt ? (calm ? 0.15 : 0.16 + 0.16 * Math.sin(clock * 40)) : 0, shadow: 10 });
         if (Math.sin(a) >= -0.25) gun();
@@ -469,6 +477,7 @@ class Renderer {
       const def = THROWS[r.names.throws[v.kind | 0]] ?? THROWS.can, left = v.time + back, u = Math.max(0, Math.min(1, 1 - left / def.time)), h = 14 * (1 - u) + 4 * def.rise * u * (1 - u), x = v.x - v.vx * back, y = v.y - v.vy * back;
       this.#thing(s, def.name, x, y, { h, spin: def.spin ? clock * def.spin : Math.atan2(v.vy - 4 * def.rise * (1 - 2 * u) / def.time, v.vx), shadow: 9, angle: def.spin ? undefined : 0 });
       if (def.light) light(x, y, 150, def.light);
+      if (def.name === 'shell' && evolved('missile') && !evolved('mortar')) { const a = Math.atan2(v.vy, v.vx); glyphs.add(x, y - h, 24, 0, 2, 0.3, 0.5, 1, 0, 0); glyphs.add(x - Math.cos(a) * 12, y - h - Math.sin(a) * 12, 34, 7, 2, 0.25, 0.5, 1, a, 0); }
       if (def.name === 'shell' && evolved('mortar')) glyphs.add(x, y - h, 26, 0, 2, 0.7, 0.2, 0.9, 0, 0);
     });
     each('shards', v => glyphs.add(v.x - v.vx * back, v.y - v.vy * back - 8, 11, 3, 2, 1.5, 0.9, 1, Math.atan2(v.vy, v.vx), 0));
@@ -500,27 +509,34 @@ class Renderer {
     range.high = s.count;
 
     // horda, com o que cada estado põe em volta do corpo
-    let burning = 0;
+    // muita gente em chamas: labaredas mais baixas, senão viram um mar que esconde a horda
+    let burning = 0, flames = 0, fuses = 0; const low = Math.max(0.42, Math.min(1, 1.1 - this.#flames / 90)), calmer = 0.55 + 0.45 * this.#crowd;
     if (this.#feed && frame.zombies?.count) {
       const windups = [];
       if (frame.signs?.count) for (const v of this.#list('signs', frame.signs)) if (v.kind < 3) windups.push(v);
       this.#feed.build(r.horde, frame.zombies, { mix, clock, camera: cam, view, target: this.#target, furyAge: frame.furyAge ?? o.furyAge, windups, mound: this.#blocks['mound/still'][0],
         glow: (x, y, look, phase, body) => {
-          const size = body > 1.6 ? 1.6 + (body - 1.6) * 0.62 : body;
-          if (auras.count < AURAS) auras.add(x, y, look === 3 ? Math.max(0.75, size * 0.85) : size, look, phase);
+          const size = (body > 1.6 ? 1.6 + (body - 1.6) * 0.62 : body) * (look === 2 && ++flames ? low : look >= 6 && look !== 8 && ++fuses ? calmer : 1);
+          // com muitos em chamas, só um em cada dois tem labareda; o corpo em brasa já diz o estado
+          // centenas de pavios: só uma parte leva o estouro em volta e a luz, sempre os mesmos corpos (pelo sorteio)
+          if (look >= 6 && look !== 8 && look !== 7 && look < 12 && phase * 613 % 1 > this.#crowd * 1.2 + 0.04) return;
+          if (auras.count < AURAS && !(look === 2 && this.#flames > 40 && phase * 977 % 1 > 0.5)) auras.add(x, y, look === 3 ? Math.max(0.75, size * 0.85) : size, look, phase);
           // um em cada três basta para iluminar: chamas andam juntas
-          if (look === 2 && burning++ % 3 === 0 && lights.count < 900) light(x, y - 10, 120 * Math.sqrt(size), [1.6, 0.68, 0.2], 0.75 * flicker(phase * 9, 0.3));
+          if (look === 2 && burning++ % (this.#flames > 40 ? 6 : 3) === 0 && lights.count < 900) light(x, y - 10, 120 * Math.sqrt(size), [1.6, 0.68, 0.2], 0.75 * flicker(phase * 9, 0.3));
           else if (look === 4 && burning++ % 4 === 0 && lights.count < 900) light(x, y - 10, 90, [1.1, 1, 0.35], flicker(phase * 9, 0.8));
           else if (look >= 6 && look !== 8 && lights.count < 1300) light(x, y - 10, 110, look === 9 ? [0.4, 0.9, 1.3] : look === 10 ? [1.4, 0.4, 1.2] : [1.7, 1.1, 0.4], 0.8);
         } });
+      this.#flames = flames; this.#crowd = Math.min(1, 45 / (fuses + 1));
     } else r.horde.count = 0;
 
     // fogo no chão, raios e explosões
+    // poças do próprio jogador que se cobrem dividem as labaredas e a luz
+    const tamed = this.#list('puddles', frame.puddles).filter(v => v.tame > 0.5 && r.names.puddles[v.kind | 0] === 'fire');
     each('puddles', v => {
       if (r.names.puddles[v.kind | 0] !== 'fire') { if (r.names.puddles[v.kind | 0] === 'ice') { light(v.x, v.y, v.radius * 1.7, [0.3, 0.7, 0.95], 0.8); r.over.add(v.x, v.y, v.radius + 14, v.radius + 14, FIELD.snow, 0, 0, 0, 0.6, 0.95, 1.1, 0.8 * Math.min(1, v.time)); } else if (v.radius > 60 && evolved('can') && r.names.puddles[v.kind | 0] === 'oil') r.low.add(v.x, v.y, v.radius * 1.12 + 8, v.radius * 1.12 + 8, FIELD.spread, 0, 0, v.x % 1, 0.62, 0.5, 1.3, Math.min(1, v.time)); return; }
-      const k = Math.min(1, v.time * 1.5), tame = v.tame > 0.5; light(v.x, v.y, v.radius * 2.6, [1.9, 0.82, 0.24], k * flicker(v.x) * (tame ? 0.32 : 1));
+      const k = Math.min(1, v.time * 1.5), tame = v.tame > 0.5, over = tame ? tamed.reduce((n, o) => n + (Math.hypot(o.x - v.x, o.y - v.y) < v.radius), -1) : 0; light(v.x, v.y, v.radius * 2.6, [1.9, 0.82, 0.24], k * flicker(v.x) * (tame ? 0.4 / (1 + over * 0.6) : 1));
       // labaredas altas espalhadas pela poça; as do próprio jogador são mais baixas, mais raras e não passam na frente dele
-      const n = Math.min(tame ? 2 : 9, 2 + v.radius / 16 | 0) * (q.density > 0.5 ? 1 : 0.5); for (let i = 0; i < n && auras.count < AURAS; i++) { const a = i * 2.4 + v.x, d = v.radius * 0.78 * Math.sqrt((i + 0.4) / n); const fx = v.x + Math.cos(a) * d, fy = v.y + Math.sin(a) * d * 0.9; if (tame && Math.abs(fx - player.x) < 34 && fy > player.y - 14 && fy < player.y + 62) continue; auras.add(fx, fy, k * (tame ? 0.42 : 0.7) * (1 + 0.7 * ((i * 0.37 + v.y) % 1)), 2, (i * 0.31 + v.x * 0.01) % 1); }
+      const n = Math.min(tame ? tamed.length > 12 ? 1 : 2 : 9, 2 + v.radius / 16 | 0) * (q.density > 0.5 ? 1 : 0.5); for (let i = 0; i < n && auras.count < AURAS; i++) { const a = i * 2.4 + v.x, d = v.radius * 0.78 * Math.sqrt((i + 0.4) / n); const fx = v.x + Math.cos(a) * d, fy = v.y + Math.sin(a) * d * 0.9; if (tame && Math.abs(fx - player.x) < 34 && fy > player.y - 14 && fy < player.y + 62) continue; auras.add(fx, fy, k * (tame ? 0.42 : 0.7) * (1 + 0.7 * ((i * 0.37 + v.y) % 1)), 2, (i * 0.31 + v.x * 0.01) % 1); }
     });
     for (const b of this.#list('bolts', frame.bolts)) { const k = Math.max(0, 1 - b.age / o.boltLife); light((b.x + b.x2) / 2, (b.y + b.y2) / 2, 100 + Math.hypot(b.x2 - b.x, b.y2 - b.y) * 0.7, [1.5, 1.4, 0.7], k * 0.7); }
     const alive = r.sparks.lights, crowd = 1 / (1 + Math.max(0, alive.length - 12) * 0.012); r.heat = Math.max(0, 1 - Math.max(0, alive.length - 10) / 70);

@@ -13,18 +13,18 @@ export const SAVE_VERSION = 1;
 /// SAVE_VERSION e acrescente aqui a passagem; as antigas ficam, porque rodam em sequência.
 export const MIGRATIONS = {};
 
-/// Volumes de 0 a 1, com as chaves que `audio.setVolume` espera: geral, efeitos e som da horda ao fundo.
+/// Volumes de 0 a 1, com as chaves que `audio.setVolume` espera: geral, efeitos, som da horda ao fundo e música.
 /// `panel`: tamanho do painel e das cartas, de 0,8 a 1,5.
 /// `shake`: força do tremor da câmera, de 0 a 1; o padrão é leve, e `calm` o desliga de todo.
 /// `fps`: o medidor no canto da tela.
 /// `tips`: partida guiada; desliga sozinha quando aprendida. `learned`: as outras dicas já vistas (tips.mjs).
 /// `muted`: sem som. `calm`: menos piscadas e sem tremor; começa ligado para quem pede menos movimento ao sistema.
-/// `quality`: quanto o desenho faz, 'alta', 'media' ou 'baixa'.
+/// `quality`: quanto o desenho faz, 'alta', 'media' ou 'baixa'. `autoQuality`: pode baixar sozinha quando a placa não dá conta (quality.mjs).
 /// `colorblind`: cores que não dependem de separar verde de vermelho. `autoPause`: pausa ao sair da janela.
 export const newPrefs = () => ({
-  master: 0.8, sfx: 1, bed: 1, panel: 1, shake: 0.5, muted: false, tips: true,
+  master: 0.8, sfx: 1, bed: 1, music: 0.7, panel: 1, shake: 0.5, muted: false, tips: true,
   calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
-  colorblind: false, fps: true, quality: 'alta', autoPause: true, learned: [], keys: defaultKeys(),
+  colorblind: false, fps: true, quality: 'alta', autoQuality: true, autoPause: true, learned: [], keys: defaultKeys(),
 });
 const RANGES = { panel: [0.8, 1.5] };
 const CHOICES = { quality: ['alta', 'media', 'baixa'] };

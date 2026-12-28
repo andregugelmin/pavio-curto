@@ -2,9 +2,8 @@
 // Mesma regra do jogo: o míssil acende quem está a 75; cada estouro acende quem está a 55, de 0,06 a 0,12 s depois.
 // O espalhamento (raio de 15 × raiz de N) foi acertado pela simulação real, em que 1.274 abates levaram 0,77 s.
 
-export function random(seed) {
-  return () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
-}
+import { random } from './synth.mjs';
+export { random };
 
 /// Devolve os abates por quadro de 1/60 s: [{ t, count, dx, dy }], com o lugar em relação ao centro da horda.
 export function makeWave(n, seed = 7) {

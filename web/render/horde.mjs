@@ -55,12 +55,12 @@ export class HordeFeed {
   kindOf(i) { return this.#kinds[i]; }
 
   #grow(n) {
-    const cap = Math.max(4096, n * 2), f = a => { const b = new Float32Array(cap); if (a) b.set(a.subarray(0, this.#n)); return b; };
-    this.#x = f(this.#x); this.#y = f(this.#y); this.#hp = f(this.#hp); this.#phase = f(this.#phase); this.#kind = f(this.#kind); this.#hit = f(this.#hit); this.#look = f(this.#look); this.#kx = f(this.#kx); this.#ky = f(this.#ky); this.#size = f(this.#size); this.#state = f(this.#state);
+    const cap = Math.max(4096, n * 2), f = a => { const b = new Float32Array(cap); if (a) b.set(a.subarray(0, this.#n)); return b; }, u = a => { const b = new Uint8Array(cap); if (a) b.set(a.subarray(0, this.#n)); return b; };
+    this.#x = f(this.#x); this.#y = f(this.#y); this.#hp = f(this.#hp); this.#phase = f(this.#phase); this.#kind = u(this.#kind); this.#hit = f(this.#hit); this.#look = u(this.#look); this.#kx = f(this.#kx); this.#ky = f(this.#ky); this.#size = f(this.#size); this.#state = u(this.#state);
     this.#row = new Int32Array(cap); this.#index = new Int32Array(cap); this.#cap = cap;
     this.#wasX = new Float32Array(cap); this.#wasY = new Float32Array(cap);
   }
-  #wasX; #wasY;
+  #wasX; #wasY; #struck = 0;
 
   /// Lê o envio novo: guarda o anterior para interpolar e descobre mortos e feridos. `clock` em segundos de jogo.
   take(section, clock) {
@@ -69,10 +69,10 @@ export class HordeFeed {
     const X = this.#x, Y = this.#y, P = this.#phase, HP = this.#hp, HIT = this.#hit, was = this.#n, gone = this.dead, found = this.#found, states = this.#states;
     const hasHp = a.hp !== undefined, moved = [];
     // sem o sorteio no buffer, vale a posição na lista
-    const phase = a.phase === undefined ? (o, i) => part(i * 0.61803) : o => data[o + a.phase];
+    const PH = a.phase, phase = PH === undefined ? (o, i) => part(i * 0.61803) : o => data[o + PH];
     gone.length = 0; found.clear();
-    for (let i = 0; i < Math.max(n, was); i++) {
-      const o = offset + i * step, p = i < n ? phase(o, i) : -1;
+    for (let i = 0, end = Math.max(n, was), o = offset; i < end; i++, o += step) {
+      const p = i < n ? PH === undefined ? phase(o, i) : data[o + PH] : -1;
       if (i < was && i < n && P[i] === p) continue;
       if (i < was) moved.push(i);
       if (i < n) found.add(p);
@@ -81,18 +81,22 @@ export class HordeFeed {
       const k = this.#kinds[this.#kind[i]];
       gone.push({ x: X[i], y: Y[i], kx: this.#kx[i], ky: this.#ky[i], kind: this.#kind[i], look: this.#look[i], state: this.#state[i], phase: P[i], size: this.#size[i], shadow: k.shadow });
     }
-    for (let i = 0; i < n; i++) {
-      const o = offset + i * step, p = phase(o, i), x = data[o + a.x], y = data[o + a.y], same = i < was && P[i] === p, hp = hasHp ? data[o + a.hp] : 0;
+    const WX = this.#wasX, WY = this.#wasY, KX = this.#kx, KY = this.#ky, STATE = this.#state, KIND = this.#kind, { x: AX, y: AY, hp: AHP, kx: AKX, ky: AKY, fuse: AF, state: AS } = a, pushed = AKX !== undefined;
+    for (let i = 0, o = offset; i < n; i++, o += step) {
+      const p = PH === undefined ? phase(o, i) : data[o + PH], x = data[o + AX], y = data[o + AY], same = i < was && P[i] === p, hp = hasHp ? data[o + AHP] : 0;
+      const lit = AF !== undefined && data[o + AF] > 0, st = states[data[o + AS] | 0] ?? 0;
+      STATE[i] = lit ? (st > STUN ? st : FUSE) : st > STUN ? 0 : st;
+      if (pushed) { KX[i] = data[o + AKX]; KY[i] = data[o + AKY]; }
       const dx = same ? x - X[i] : 0, dy = same ? y - Y[i] : 0, near = dx * dx + dy * dy < 6400;
-      this.#wasX[i] = same && near ? X[i] : x; this.#wasY[i] = same && near ? Y[i] : y;
+      WX[i] = same && near ? X[i] : x; WY[i] = same && near ? Y[i] : y;
       if (!same) HIT[i] = -9; else if (hasHp && HP[i] - hp > 6) HIT[i] = clock;
+      X[i] = x; Y[i] = y; HP[i] = hp;
+      // figura e tamanho saem do sorteio e do tipo: só quem é novo aqui precisa da conta
+      if (same && KIND[i] === (data[o + a.kind] | 0)) continue;
       const elite = a.elite === undefined ? 0 : data[o + a.elite], kind = data[o + a.kind] | 0, def = this.#kinds[kind] ?? this.#kinds[0];
-      X[i] = x; Y[i] = y; P[i] = p; HP[i] = hp; this.#kind[i] = kind;
+      P[i] = p; KIND[i] = kind;
       this.#look[i] = def.looks.length > 1 ? part(p * 7919) * def.looks.length | 0 : 0;
       this.#size[i] = def.size * (elite > 0 && !def.boss ? this.#o.eliteSize : 1) * (def.boss ? 1 : 0.93 + 0.16 * part(p * 131));
-      if (a.kx !== undefined) { this.#kx[i] = data[o + a.kx]; this.#ky[i] = data[o + a.ky]; }
-      const lit = a.fuse !== undefined && data[o + a.fuse] > 0, st = states[data[o + a.state] | 0] ?? 0;
-      this.#state[i] = lit ? (st > STUN ? st : FUSE) : st > STUN ? 0 : st;
     }
     this.#n = n;
   }
@@ -101,34 +105,40 @@ export class HordeFeed {
   build(batch, section, { mix, clock, camera, view, target, furyAge, windups, glow, mound }) {
     const n = this.#n, { data, offset = 0 } = section, a = this.#at, step = a.stride, rows = this.#rows, row = this.#row, index = this.#index;
     const x0 = camera.x - view.w / 2 - 70, x1 = camera.x + view.w / 2 + 70, y0 = camera.y - view.h / 2 - 30, y1 = camera.y + view.h / 2 + MARGIN, k = ROWS / (y1 - y0);
-    const X = this.#x, Y = this.#y, WX = this.#wasX, WY = this.#wasY;
+    // tudo o que o laço lê fica em variável local: por zumbi, cada campo do objeto pesa
+    const X = this.#x, Y = this.#y, WX = this.#wasX, WY = this.#wasY, SIZE = this.#size, KIND = this.#kind, LOOK = this.#look, STATE = this.#state, HIT = this.#hit, P = this.#phase, kinds = this.#kinds;
+    const { age: AA, haste: AH, elite: AE, buried: AB } = a, { x: goalX, y: goalY } = target, any = windups?.length > 0;
     rows.fill(0);
     let seen = 0;
     for (let i = 0; i < n; i++) {
-      const x = WX[i] + (X[i] - WX[i]) * mix, y = WY[i] + (Y[i] - WY[i]) * mix, big = this.#size[i] > 1.4 || this.#kinds[this.#kind[i]].boss ? 130 : 0;
-      if (x < x0 - big || x > x1 + big || y < y0 || y > y1 + big) continue;
+      const x = WX[i] + (X[i] - WX[i]) * mix, y = WY[i] + (Y[i] - WY[i]) * mix;
+      if (y < y0) continue;
+      if (x < x0 || x > x1 || y > y1) {
+        // só quem é grande ainda aparece de fora da janela
+        if (SIZE[i] <= 1.4 && !kinds[KIND[i]].boss || x < x0 - 130 || x > x1 + 130 || y > y1 + 130) continue;
+      }
       const r = Math.min(ROWS - 1, (y - y0) * k | 0);
       row[seen] = r; index[seen++] = i; rows[r + 1]++;
     }
     for (let r = 1; r <= ROWS; r++) rows[r] += rows[r - 1];
     batch.reserve(seen); batch.count = seen;
-    const d = batch.data;
+    const d = batch.data, soft = Math.max(0.2, Math.min(1, 60 / (this.#struck + 1))); let struck = 0; // golpe em centenas ao mesmo tempo: o clarão branco baixa, senão a horda some nele
     for (let s = 0; s < seen; s++) {
-      const i = index[s], o = offset + i * step, q = rows[row[s]]++ * S, p = this.#phase[i], def = this.#kinds[this.#kind[i]] ?? this.#kinds[0];
-      const x = WX[i] + (X[i] - WX[i]) * mix, y = WY[i] + (Y[i] - WY[i]) * mix, tx = target.x - x, ty = target.y - y, dist = tx * tx + ty * ty;
-      const age = a.age === undefined ? 0 : data[o + a.age], haste = a.haste === undefined ? 0 : data[o + a.haste], elite = a.elite === undefined ? 0 : data[o + a.elite];
-      let look = this.#state[i], block = def.blocks[this.#look[i]].walk, frame, size = this.#size[i];
+      const i = index[s], o = offset + i * step, q = rows[row[s]]++ * S, p = P[i], def = kinds[KIND[i]] ?? kinds[0];
+      const x = WX[i] + (X[i] - WX[i]) * mix, y = WY[i] + (Y[i] - WY[i]) * mix, tx = goalX - x, ty = goalY - y, dist = tx * tx + ty * ty;
+      const age = AA === undefined ? 0 : data[o + AA], haste = AH === undefined ? 0 : data[o + AH], elite = AE === undefined ? 0 : data[o + AE];
+      let look = STATE[i], block = def.blocks[LOOK[i]].walk, frame, size = SIZE[i];
       if (age > furyAge) look = look === 0 ? FURY : look === OIL ? OIL_FURY : look;
-      const buried = a.buried === undefined ? 0 : data[o + a.buried];
+      const buried = AB === undefined ? 0 : data[o + AB];
       if (!def.boss && buried > 0.5 && buried < 2.5) {
         // sob o chão: só a terra que se levanta
         look = 0; size = (buried > 1.5 ? 1.5 : 1) * (1 + 0.07 * Math.sin(clock * 30 + p * 9)); d[q + 4] = mound;
       } else {
         const still = look === ICE || look === STUN, t = still ? p * 8 : clock * def.rate * (haste > 0 ? 1.6 : look === FURY || look === OIL_FURY ? 1.3 : 1) + p * 8, reach = def.radius * size + 26;
         let raised = null;
-        if (def.boss && windups) for (const w of windups) if (Math.abs(w.x - X[i]) < 6 && Math.abs(w.y - Y[i]) < 6) raised = w;
+        if (any && def.boss) for (const w of windups) if (Math.abs(w.x - X[i]) < 6 && Math.abs(w.y - Y[i]) < 6) raised = w;
         if (raised) { block = def.blocks[0].attack; frame = raised.part > 0.92 ? 1 : 0; }
-        else if (!still && !def.still && dist < reach * reach) { block = def.blocks[this.#look[i]].attack; frame = part(t * 1.9) * block[2] | 0; }
+        else if (!still && !def.still && dist < reach * reach) { block = def.blocks[LOOK[i]].attack; frame = part(t * 1.9) * block[2] | 0; }
         else frame = part(t) * block[2] | 0;
         let dir = 0;
         if (block[1] > 1) dir = facing(tx, ty);
@@ -138,10 +148,12 @@ export class HordeFeed {
       d[q] = x; d[q + 1] = y; d[q + 2] = 0; d[q + 3] = size;
       d[q + 5] = 0; d[q + 6] = look; d[q + 7] = p;
       // chefe leva golpe o tempo todo: com o clarão cheio ele viraria um vulto branco
-      d[q + 8] = Math.max(0, 1 - (clock - this.#hit[i]) * 7) * (def.boss ? 0.25 : 1);
+      const hit = Math.max(0, 1 - (clock - HIT[i]) * 7); if (hit) struck++;
+      d[q + 8] = hit * (def.boss ? 0.25 : soft);
       // o anel no chão: no elite, 1 + modificador; no chefe, 7; no resto, nenhum
       d[q + 9] = def.boss ? 7 : elite > 0 ? 1 + elite : 0; d[q + 10] = 1; d[q + 11] = haste > 0 ? -1 - def.shadow : def.shadow;
       if (look > 1 && look !== FURY && look !== TAR && look !== OIL_FURY) glow(x, y, look, p, size * def.radius / 8);
     }
+    this.#struck = struck;
   }
 }

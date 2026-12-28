@@ -16,7 +16,7 @@
 /* tela que cobre tudo */
 .pc-layer { position: fixed; inset: 0; z-index: 10; overflow: auto; background: radial-gradient(120% 90% at 70% 10%, rgb(42 32 22 / 0.93), rgb(9 11 9 / 0.965) 70%); }
 /* tela por cima da partida, que continua à vista */
-.pc-veil { position: fixed; inset: 0; z-index: 5; overflow: auto; display: grid; place-content: center; justify-items: center; gap: 22px; padding: 24px; background: radial-gradient(closest-side, rgb(6 7 5 / 0.62), rgb(6 7 5 / 0.86)); }
+.pc-veil { position: fixed; inset: 0; z-index: 5; overflow: auto; scrollbar-color: var(--line) transparent; display: grid; place-content: safe center; justify-items: center; gap: 22px; padding: 24px; background: radial-gradient(closest-side, rgb(6 7 5 / 0.62), rgb(6 7 5 / 0.86)); }
 
 .pc[hidden], .pc [hidden] { display: none !important; }
 .pc *, .pc *::before { box-sizing: border-box; }

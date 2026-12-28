@@ -546,7 +546,7 @@ test "Luneta alarga o alcance, Fita estica o que fica no chao, Combustivel e Tre
     assert std.f32.abs(w[PUD0 + 2] - 9.0) < 0.001
     set_item(mut w, ITEM_FUEL, 5)
     set_item(mut w, ITEM_LUCK, 5)
-    assert std.f32.abs(fuel_scale(w) - 1.8) < 0.001
+    assert std.f32.abs(fuel_scale(w) - (1.0 + item_stat(ITEM_FUEL, 5, 0))) < 0.001
     assert std.f32.abs(luck_scale(w) - 1.8) < 0.001
 }
 
@@ -579,12 +579,12 @@ test "Olho clinico fere o triplo na chance do nivel; Quebra-gelo so conta em que
     set_state(mut y, q, STATE_ICE, 3.0)
     y[q + Z_HP] = 1.0e6
     strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
-    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 500.0) < 0.5
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 100.0 * READY_FACTOR * (1.0 + item_stat(ITEM_ICEBREAKER, 5, 0))) < 0.5
     // piche e choque também contam
     set_state(mut y, q, STATE_TAR, 3.0)
     y[q + Z_HP] = 1.0e6
     strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
-    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 500.0) < 0.5
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 100.0 * READY_FACTOR * (1.0 + item_stat(ITEM_ICEBREAKER, 5, 0))) < 0.5
 }
 
 test "a Serra empurra para longe do jogador, mesmo quem esta entre ele e a lamina" {
@@ -607,7 +607,7 @@ test "Eco: as vezes a arma dispara de novo quase na hora" {
         rearm(mut w, ITEM_LANCE)
         if w[H_WT + ITEM_LANCE] == ECHO_GAP { again += 1 }
     }
-    assert again > 160 && again < 260
+    assert again > 220 && again < 320
 }
 
 // ---- evoluções novas ----

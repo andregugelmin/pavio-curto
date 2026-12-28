@@ -1,5 +1,7 @@
 /* Telas de fora da partida. Cores, letras e botões vêm de ../theme.css, o mesmo do painel e das cartas. */
 .pc-screen { position: relative; max-width: 1180px; min-height: 100%; margin: 0 auto; padding: 32px 40px; display: flex; flex-direction: column; gap: 22px; }
+/* game.mjs diz quanto a interface cresce em telas grandes */
+.pc-screen, .pc-dialog { zoom: var(--tela, 1); }
 /* cada tela entra subindo um pouco; quem pede menos movimento não vê isso */
 .pc-screen.entra > * { animation: pc-entra 0.28s both cubic-bezier(0.2, 0.9, 0.3, 1); }
 .pc-screen.entra > :nth-child(2) { animation-delay: 0.04s; }
@@ -11,6 +13,10 @@
 .pc-head { display: flex; align-items: center; gap: 22px; }
 .pc-wallet { margin-left: auto; font: 700 28px/1 var(--display); }
 .pc-notice { max-width: 62ch; padding: 12px 16px; background: var(--raised); border-radius: 4px; }
+
+/* a barra de rolagem tem lugar guardado: sem isso cada tela ficaria uns pixels para um lado */
+.pc-layer { scrollbar-gutter: stable both-edges; scrollbar-color: var(--line) transparent; }
+.pc-layer[data-screen="menu"] { scrollbar-gutter: auto; }
 
 /* menu principal: a partida jogada pelo robô atrás e um pavio ligando as opções; a faísca está na que tem foco */
 .pc-layer[data-screen="menu"] { background: linear-gradient(90deg, rgb(6 7 5 / 0.94), rgb(6 7 5 / 0.8) 26%, transparent 58%); }
@@ -75,6 +81,7 @@
 .pc-tiles li > :is(strong, span:nth-child(2)) { grid-column: 1 / -1; }
 .pc-tiles strong { font-size: 19px; color: var(--text); }
 .pc-tiles li > span { font-size: 15px; }
+.pc-tiles .pc-mark { align-self: center; }
 .pc-tiles .pc-reward { color: var(--text); align-self: end; }
 .pc-tiles li { background: rgb(11 13 10 / 0.5); }
 .pc-tiles li.done { background: var(--plate); box-shadow: var(--rim); border-color: transparent; }
@@ -99,7 +106,7 @@
 .pc .pc-choice button[aria-pressed="true"] { color: var(--bg); background: var(--fire); }
 
 /* resultado */
-.pc[data-screen="choose"] .pc-screen { gap: 26px; }
+.pc[data-screen="choose"] .pc-screen { gap: 22px; padding-bottom: 16px; }
 .pc[data-screen="result"] .pc-screen { justify-content: center; padding-bottom: 16px; max-width: 1040px; }
 .pc-result { display: grid; gap: 26px; }
 .pc .pc-result h1 { font-size: 56px; }
@@ -125,7 +132,7 @@
 .pc-news li > span { font-size: 15px; color: var(--dim); }
 
 /* os botões ficam à vista mesmo quando a lista do que foi liberado passa da tela */
-.pc-actions { position: sticky; bottom: 0; padding: 16px 0; background: #0f100c; }
+.pc-actions { position: sticky; bottom: 0; padding: 22px 0 16px; background: linear-gradient(transparent, #0d0e0b 22px); }
 
 .pc-dialog { max-width: 520px; padding: 28px; border: 0; border-radius: 6px; background: var(--plate); box-shadow: var(--rim); color: var(--text); }
 .pc-dialog[open] { display: grid; gap: 16px; }
@@ -139,7 +146,9 @@
 
 /* opções em duas colunas; enciclopédia */
 .pc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px 48px; align-items: start; }
-.pc-two .pc-options { gap: 10px; }
+.pc-stack { display: grid; gap: 18px; }
+.pc-two .pc-options { gap: 8px; }
+.pc-two h2 { font-size: 22px; margin-bottom: 2px; }
 .pc-two .pc-options label { grid-template-columns: 150px minmax(0, 1fr) 52px; width: 100%; gap: 16px; }
 .pc .pc-two .pc-switch { width: 100%; padding: 9px 16px; }
 .pc-codex { display: grid; gap: 8px; padding-bottom: 14px; }

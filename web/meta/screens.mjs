@@ -12,11 +12,13 @@ import { CONTROLS, defaultKeys, keyName, rebind } from './controls.mjs';
 import { fuseBar, iconArt, itemLabel, portrait, scrapIcon, slotName } from './art.mjs';
 import { installNav } from './nav.mjs';
 
-const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda' };
+const VOLUMES = { master: 'Volume geral', sfx: 'Efeitos', bed: 'Som da horda', music: 'Música' };
 
+/// Os liga e desliga, por grupo da tela de opções.
 const SWITCHES = {
-  muted: 'Sem som', calm: 'Reduzir piscadas e tremor', colorblind: 'Cores para daltônicos',
-  autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida', fps: 'Medidor de FPS',
+  sound: { muted: 'Sem som' },
+  image: { autoQuality: 'Simplificar se a placa não der conta', calm: 'Reduzir piscadas e tremor', colorblind: 'Cores para daltônicos', fps: 'Medidor de FPS' },
+  run: { autoPause: 'Pausar ao sair da janela', tips: 'Dicas na próxima partida' },
 };
 
 /// `render/renderer.mjs` (QUALITY) diz o que cada uma liga.
@@ -43,7 +45,7 @@ function bestSoFar(progress, when) {
 
 function upgradeEffect(id, level) {
   const u = UPGRADES[id];
-  if (u.bonus === 'rerolls') return `+${level} ${level === 1 ? 'rerrolagem' : 'rerrolagens'} por partida`;
+  if (u.bonus === 'rerolls') return `+${level} ${level === 1 ? 'troca' : 'trocas'} de cartas por partida`;
   const pct = Math.round(Math.abs(u.step) * 100) * level;
   return `${u.step < 0 ? '−' : '+'}${pct}% ${u.about}`;
 }
@@ -157,7 +159,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
         const v = Math.round(store.prefs[id] * 100);
         return `<label><span>${label}</span><input data-nav type="range" min="0" max="100" step="5" value="${v}" data-volume="${id}" style="--v:${v}%"><output>${v}%</output></label>`;
       }).join('');
-      const switches = Object.entries(SWITCHES).map(([id, label]) => {
+      const switches = group => Object.entries(SWITCHES[group]).map(([id, label]) => {
         const on = store.prefs[id];
         return `<button data-nav data-do="toggle" data-id="${id}" class="pc-switch" role="switch" aria-checked="${on}"><span>${label}</span><span>${on ? 'Ligado' : 'Desligado'}</span></button>`;
       }).join('');
@@ -171,10 +173,12 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
       }).join('');
       const quality = `<div class="pc-choice" role="group" aria-label="Qualidade do desenho"><span>Qualidade do desenho</span>${Object.entries(QUALITIES).map(([id, label]) =>
         `<button data-nav data-do="quality" data-id="${id}" aria-pressed="${store.prefs.quality === id}">${label}</button>`).join('')}</div>`;
-      const page = `${heading('Opções')}<div class="pc-two"><section class="pc-options">${sliders}${panel}${shake}${quality}${switches}</section>
+      const page = `${heading('Opções')}<div class="pc-two"><div class="pc-stack"><section class="pc-options"><h2>Som</h2>${sliders}${switches('sound')}</section>
+        <section class="pc-options"><h2>Imagem</h2>${quality}${panel}${shake}${switches('image')}</section></div>
+        <div class="pc-stack"><section class="pc-options"><h2>Partida</h2>${switches('run')}</section>
         <section class="pc-options"><h2>Controles</h2>${keys}
         <p class="pc-dim">Escolha um comando e aperte a tecla ou o botão do mouse. Esc cancela. As setas também andam, e Esc é sempre a pausa.</p>
-        <button data-nav data-do="resetKeys">Voltar aos controles originais</button></section></div>`;
+        <button data-nav data-do="resetKeys">Voltar aos controles originais</button></section></div></div>`;
       // no meio da partida não se apaga o progresso
       return leave ? page : `${page}
         <section class="pc-options"><h2>Progresso</h2><p class="pc-dim">O progresso fica guardado só neste navegador.</p>
@@ -200,7 +204,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
             ${line('Abates', scrap.kills)}${line('Maior cadeia', scrap.chain)}${line('Vitória', scrap.win)}${line(`Ameaça ${r.threat}`, scrap.threat)}${line('Cartas de sucata', scrap.cards)}${line('Conquistas', scrap.achievements)}
             <tr class="pc-total"><th scope="row">Total</th><td>${scrapAmount(scrap.total)}</td></tr></table>
             <p class="pc-dim">Você tem ${num(store.progress.scrap)} para gastar.</p></section>
-          <section><h2>Liberado</h2>${news ? `<ul class="pc-news">${news}</ul>` : '<p class="pc-dim">Nada novo desta vez.</p>'}
+          <section><h2>Liberado</h2>${news ? `${unlocked.some(u => ITEMS[u.id] && u.kind !== 'threat') ? '<p class="pc-dim">As armas e passivas já podem sair nas cartas da próxima partida.</p>' : ''}<ul class="pc-news">${news}</ul>` : '<p class="pc-dim">Nada novo desta vez.</p>'}
             ${names.length ? `<p class="pc-dim">${names.length === 1 ? 'Conquista' : 'Conquistas'}: ${names.join(', ')}.</p>` : ''}</section>
         </div>
         ${notice()}

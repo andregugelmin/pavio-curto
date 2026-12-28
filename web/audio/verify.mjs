@@ -2,23 +2,44 @@
 import { createEngine, TIERS, VOICES, CEILING, tierFreq } from './engine.mjs';
 import { EVENTS, LOOPS } from './sounds.mjs';
 import { makeWave, random } from './wave.mjs';
+import { THEMES, energy } from './tune.mjs';
 
 const RATE = 48000;
 const db = x => x > 0 ? 20 * Math.log10(x) : -Infinity;
 
 /// Toca `script(add)` — add(instante, engine => ...) — com um quadro de jogo a cada 1/60 s.
-async function render(seconds, script, { state = () => ({}), limiter = true, gains } = {}) {
-  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
-  let t = 0;
-  const engine = createEngine(ctx, { now: () => t, limiter });
-  if (gains) engine.setGains(gains);
+/// `live: true` monta os nós aos poucos, como no jogo, e mede quanto custa; sem isso tudo é montado antes,
+/// o que pesa várias vezes mais e só serve quando nada é desligado no meio: desconectar vale desde o começo.
+async function render(seconds, script, { state = () => ({}), limiter = true, gains, live = false } = {}) {
   const list = [];
   script((at, run) => list.push({ at, run }));
   for (let i = 0; i < seconds * 60; i++) list.push({ at: i / 60, run: e => e.frame(state(i / 60)) });
   list.sort((a, b) => a.at - b.at);
-  for (const { at, run } of list) { t = at; run(engine); }
-  const t0 = performance.now(), buffer = await ctx.startRendering();
-  return { L: buffer.getChannelData(0), R: buffer.getChannelData(1), stats: engine.stats, cost: (performance.now() - t0) / 1000 / seconds };
+  const setup = () => {
+    const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+    let t = 0, k = 0;
+    const engine = createEngine(ctx, { now: () => t, limiter });
+    if (gains) engine.setGains(gains);
+    return { ctx, engine, until(x) { for (; k < list.length && list[k].at < x; k++) { t = Math.max(ctx.currentTime, list[k].at); list[k].run(engine); } } };
+  };
+  // ensaio: pede as amostras que este roteiro usa e espera ficarem prontas, como já estão numa partida em curso
+  const trial = setup();
+  trial.until(Infinity);
+  await trial.engine.bank.idle();
+
+  const { ctx, engine, until } = setup(), slices = [], STEP = 0.1;
+  let mark = 0;
+  if (live) {
+    for (let i = 1; i < seconds / STEP; i++) ctx.suspend(i * STEP).then(() => { slices.push(performance.now() - mark); until((i + 1) * STEP); mark = performance.now(); ctx.resume(); });
+    until(STEP);
+  } else until(Infinity);
+  mark = performance.now();
+  const buffer = await ctx.startRendering();
+  slices.push(performance.now() - mark);
+  // custo no pior segundo e na média, em fração do tempo real
+  let worst = 0;
+  for (let i = 0; i + 10 <= slices.length; i++) worst = Math.max(worst, slices.slice(i, i + 10).reduce((a, b) => a + b) / 1000);
+  return { L: buffer.getChannelData(0), R: buffer.getChannelData(1), stats: engine.stats, music: engine.music, cost: slices.reduce((a, b) => a + b) / 1000 / seconds, worst };
 }
 
 function measure({ L, R }, from = 0, to = L.length / RATE) {
@@ -79,7 +100,8 @@ export function stressScript(add) {
   many(1, 'bossWarning'); many(1, 'eliteWarning'); many(3, 'slam'); many(1, 'plate'); many(6, 'howl'); many(4, 'dig'); many(2, 'levelUp');
   addWave(add, 0.6, 1000);
 }
-const STRESS_SECONDS = 5, stressState = { state: () => ({ horde: 10000, loops: Object.fromEntries(Object.keys(LOOPS).map(k => [k, 1])) }) };
+const STRESS_SECONDS = 5, allLoops = Object.fromEntries(Object.keys(LOOPS).map(k => [k, 1]));
+const stressState = { state: () => ({ horde: 10000, loops: allLoops, music: { scene: 'run', time: 840 } }) };
 
 export async function verify(progress = () => {}) {
   const rows = [];
@@ -142,7 +164,22 @@ export async function verify(progress = () => {}) {
   const notes = s.stats.tiers.map(x => ({ ...pitch(s, x.t, 0.1), want: tierFreq(x.tier) }));
   check('estresse', 'a cadeia continua audível no meio de tudo', notes.length === 5 && notes.every((p, i) => Math.abs(Math.log2(p.f / p.want)) < 1 / 12 && (!i || p.f > notes[i - 1].f)),
     `notas ${notes.map(p => num(p.f, 0)).join(' → ')} Hz, destaque mínimo ${num(Math.min(...notes.map(p => p.over)), 0)} dB`);
-  check('estresse', 'custo de processamento', s.cost < 0.5, `${num(s.cost * 100, 1)}% do tempo real neste computador`, { cost: s.cost });
+  check('estresse', 'tudo sai de amostras prontas', s.stats.synthesized === 0, `${s.stats.synthesized} sons calculados na hora, ${s.music.stats.notes} notas de música`);
+  // cinco vezes, e vale a menor: outro programa na máquina só pode somar tempo. Todas aparecem no resultado
+  const costs = [];
+  for (let i = 0; i < 5; i++) costs.push(await render(STRESS_SECONDS, stressScript, { ...stressState, live: true }));
+  const [cost] = costs.sort((a, b) => a.worst - b.worst);
+  check('custo', 'pior caso, com música', cost.worst < 0.2, `${num(cost.worst * 100, 1)}% do tempo real no pior segundo, ${num(cost.cost * 100, 1)}% na média; as cinco medidas do pior segundo: ${costs.map(c => num(c.worst * 100, 1)).join(', ')}%`, { cost: cost.worst });
+  const calm = await render(STRESS_SECONDS, () => {}, { state: () => ({ horde: 10000, music: { scene: 'run', time: 840 } }), live: true });
+  check('custo', 'só a música e o fundo', calm.worst < 0.1, `${num(calm.worst * 100, 1)}% no pior segundo, até ${calm.music.stats.peakNotes} notas ao mesmo tempo`, { cost: calm.worst });
+  {
+    const { bank, warm } = createEngine(new OfflineAudioContext(2, 128, RATE)), t0 = performance.now();
+    await warm();
+    const mb = bank.stats.bytes / 2 ** 20;
+    check('custo', 'memória das amostras', mb < 60 && !bank.stats.failed, `${bank.stats.samples} amostras, ${num(mb, 0)} MB; as que faltavam levaram ${num((performance.now() - t0) / 1000, 1)} s`);
+  }
+  const quietLoops = await render(7, () => {}, { state: t => ({ horde: t < 1 ? 5000 : 0, loops: t < 1 ? allLoops : {} }) });
+  check('custo', 'som contínuo calado é desligado', quietLoops.stats.steady === 0, `${quietLoops.stats.steady} fontes ligadas 6 s depois de parar`);
 
   // 5. fundo, lugar no espaço e volumes
   const bed = [];
@@ -162,6 +199,71 @@ export async function verify(progress = () => {}) {
   check('volumes', 'mudo cala tudo', mute.peak < 1e-4, `pico ${dB(mute.peak)}`);
   check('volumes', 'efeitos em zero deixam só o fundo', noSfx.peak > 0.002 && noSfx.peak < full.peak / 3, `pico ${dB(noSfx.peak)}, contra ${dB(full.peak)} com tudo`);
   check('volumes', 'volume geral abaixa por igual', Math.abs(db(half.peak / full.peak) + 12) < 0.5, `${num(db(half.peak / full.peak), 1)} dB com ganho 0,25`);
+
+  // 6. mistura: seis armas atirando sem parar ficam por baixo do que importa
+  const armed = add => {
+    const rnd = random(5);
+    for (const [name, every, opts] of [['missile', 0.5], ['turret', 0.12], ['lance', 0.7], ['shotgun', 0.8], ['shock', 0.3], ['hit', 0.05, { count: 8 }], ['crit', 0.2]])
+      for (let t = 0.1 + rnd() * 0.2; t < 4; t += every) { const o = { dx: rnd() * 400 - 200, dy: rnd() * 300 - 150, level: 1, ...opts }; add(t, e => e.play(name, o)); }
+  };
+  const three = { state: () => ({ loops: { saw: 1, laser: 1, embers: 1 } }) }, arms = await render(4, armed, three), floor = measure(arms, 1, 4);
+  const worstArms = Math.max(...Array.from({ length: 12 }, (_, i) => measure(arms, 1 + i / 4, 1.25 + i / 4).rms));
+  check('mistura', 'armas no próprio teto', arms.stats.voices / 4 < 32, `${num(arms.stats.voices / 4, 0)} sons de arma por segundo, média ${dB(floor.rms)}, pior quarto de segundo ${dB(worstArms)}`);
+  for (const [name, play] of [['explosão', e => e.play('explosion')], ['ferimento', e => e.play('hurt', { strength: 0.6 })], ['aviso de chefe', e => e.play('bossWarning')], ['degrau da cadeia', e => e.chain(12)]]) {
+    const alone = measure(await render(1, add => add(0.05, play)), 0.05, 0.3).rms;
+    check('mistura', `${name} acima das armas`, db(alone / worstArms) >= 3, `${num(db(alone / floor.rms), 1)} dB acima da média das armas, ${num(db(alone / worstArms), 1)} dB acima do pior momento delas`);
+  }
+
+  // 7. música: cada tema soa, sem buraco e sem estourar
+  const NAMES = { menu: 'menu', run: 'partida', boss0: 'Açougueiro', boss1: 'Colmeia', boss2: 'Colosso', victory: 'vitória', defeat: 'derrota' };
+  const FULL = { time: 700, boss: { hp: 0.3 } }, windows = (r, from, to, size = 0.5) => Array.from({ length: Math.floor((to - from) / size) }, (_, i) => measure(r, from + i * size, from + (i + 1) * size).rms);
+  for (const scene of Object.keys(THEMES)) {
+    const r = await render(14, () => {}, { state: () => ({ horde: 4000 * (scene !== 'menu'), music: { scene, ...FULL } }), gains: { master: 1, sfx: 1, bed: 0, music: 1 } });
+    const from = 0.6 + (THEMES[scene].wait ?? 0), w = windows(r, from, 14), low = Math.min(...w), m = measure(r, from);
+    check('música', `tema ${NAMES[scene]}`, low > 10 ** (-55 / 20) && m.peak <= LIMIT && !m.bad && db(m.rms) > -36 && db(m.rms) < -14, `média ${dB(m.rms)}, pico ${dB(m.peak)}, trecho mais baixo ${dB(low)}`, { peak: m.peak });
+  }
+
+  // as camadas entram com o tempo, com a horda e com a cadeia
+  const heard = l => Object.values(l).filter(v => v > 0.05).length, levels = [];
+  for (const [time, horde] of [[20, 100], [180, 1200], [420, 3000], [780, 7000]]) {
+    const r = await render(8, () => {}, { state: () => ({ horde, music: { scene: 'run', time } }), gains: { master: 1, sfx: 0, bed: 0, music: 1 }, limiter: false });
+    levels.push({ time, horde, on: heard(r.music.layers), notes: r.music.stats.notes, rms: measure(r, 1).rms });
+  }
+  check('música', 'cresce com o tempo e a horda', levels.every((x, i) => !i || (x.on > levels[i - 1].on && x.notes > levels[i - 1].notes && x.rms > levels[i - 1].rms)),
+    levels.map(x => `${x.time / 60 | 0}:${String(x.time % 60).padStart(2, '0')} com ${x.horde}: ${x.on} camadas, ${num(x.notes / 8, 0)} notas/s, ${dB(x.rms)}`).join('; '));
+  const few = energy({ time: 300, horde: 200 }), lots = energy({ time: 300, horde: 6000 });
+  check('música', 'a horda sozinha também conta', heard(THEMES.run.levels({ time: 300, horde: 6000 })) > heard(THEMES.run.levels({ time: 300, horde: 200 })), `aos 5:00, energia ${num(few)} com 200 zumbis e ${num(lots)} com 6.000`);
+  {
+    const seen = [], at = 2;
+    const r = await render(5, add => { add(at, e => e.chain(30)); add(at + 1.5, e => e.chain(0)); for (let i = 0; i < 48; i++) add(0.005 + i / 10, e => seen.push([i / 10, e.music.layers.cadeia ?? 0])); }, { state: () => ({ horde: 1000, music: { scene: 'run', time: 300 } }) });
+    const on = seen.slice(-48).filter(x => x[1] > 0).map(x => x[0]);
+    check('música', 'camada da cadeia entra e sai com ela', r.stats.tiers.length === 2 && on[0] >= at && on[0] <= at + 0.15 && on.at(-1) < at + 1.65, `cadeia de 2,0 a 3,5 s; camada ligada de ${num(on[0], 1)} a ${num(on.at(-1), 1)} s`);
+  }
+  {
+    // só a música, com e sem uma cadeia de 10: quanto ela se abaixa no degrau
+    const only = { state: () => ({ horde: 4000, music: { scene: 'run', time: 700 } }), gains: { master: 1, sfx: 0, bed: 0, music: 1 } };
+    const plain = await render(4, () => {}, only), low = await render(4, add => { add(2, e => e.chain(12)); add(3.2, e => e.chain(0)); }, only);
+    const dip = db(measure(low, 2.05, 2.3).rms / measure(plain, 2.05, 2.3).rms);
+    check('música', 'abaixa quando a cadeia sobe', dip < -6, `${num(dip, 1)} dB no degrau`);
+  }
+  {
+    const change = [['menu', 0], ['run', 6], ['boss0', 14], ['run', 22], ['boss1', 30], ['boss2', 38], ['defeat', 46]], END = 54;
+    const r = await render(END, add => add(46, e => e.play('death')), { state: t => ({ horde: 3000, music: { scene: change.findLast(c => t >= c[1])[0], ...FULL } }), gains: { master: 1, sfx: 1, bed: 0, music: 1 }, live: true });
+    const w = change.slice(1).map(([, at]) => Math.min(...windows(r, at - 0.5, at + 3, 0.25)));
+    check('música', 'troca de tema sem buraco', r.music.stats.changes.length === change.length && w.every(x => db(x) > -50) && measure(r).peak <= LIMIT && !r.music.stats.late, `${change.length - 1} trocas; quarto de segundo mais baixo em volta delas ${dB(Math.min(...w))}, pico ${dB(measure(r).peak)}`);
+  }
+  {
+    // quinze minutos de composição, sem renderizar: quanto se repete
+    const bars = [], bpm = THEMES.run.bpm;
+    for (let n = 0, t; (t = n * 240 / bpm) < 900; n++) bars.push(JSON.stringify(THEMES.run.bar(n, { time: t, horde: t * 8, tier: 0 }, 77)));
+    const parts = Array.from({ length: bars.length >> 3 }, (_, i) => bars.slice(i * 8, i * 8 + 8).join()), once = new Set(bars).size;
+    check('música', 'quinze minutos sem parte repetida', new Set(parts).size === parts.length && once / bars.length > 0.9, `${parts.length} partes de 8 compassos, todas diferentes; ${once} compassos distintos em ${bars.length}`);
+  }
+  {
+    const only = music => render(3, () => {}, { state: () => ({ music: { scene: 'run', time: 700 } }), gains: { master: 1, sfx: 0, bed: 0, music } });
+    const [zero, one] = [measure(await only(0), 0.2), measure(await only(1), 0.2)];
+    check('volumes', 'música tem volume próprio', zero.peak < 1e-4 && one.peak > 0.05, `em zero ${dB(zero.peak)}; em 1, com efeitos em zero, ${dB(one.peak)}`);
+  }
 
   return { ok: rows.every(r => r.ok), rows };
 }

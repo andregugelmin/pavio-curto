@@ -3,16 +3,18 @@
 import { ARM, H, BOSS, CHARGE, EVENT, ITEM_IDS, KIND, OVER, STEP } from './sim.mjs';
 
 /// Valores do campo `kind` da seção `effects`, os mesmos de FLASH_FS em render/shaders.mjs.
-export const EFFECT = { plasma: 1, shatter: 2, vapor: 3, short: 4, tar: 5, superconductor: 6, cryo: 7, drum: 8, flame: 9, elite: 10, howl: 11, clean: 12, slam: 13, plate: 14, dig: 15 };
+export const EFFECT = { plasma: 1, shatter: 2, vapor: 3, short: 4, tar: 5, superconductor: 6, cryo: 7, drum: 8, flame: 9, elite: 10, howl: 11, clean: 12, slam: 13, plate: 14, dig: 15, cluster: 16 };
 /// Valores do campo `kind` da seção `signs`, os de SIGN_FS.
 const SIGN = { lane: 1, stomp: 2, plates: 3, reach: 4 };
 /// O que cada anel solta no ar: a receita em BURSTS (render/fx.mjs).
 const BURST = { [EFFECT.plasma]: 'plasma', [EFFECT.shatter]: 'shatter', [EFFECT.vapor]: 'vapor', [EFFECT.short]: 'short', [EFFECT.superconductor]: 'superconductor', [EFFECT.cryo]: 'cryo', [EFFECT.flame]: 'flame', [EFFECT.elite]: 'elite', [EFFECT.slam]: 'slam', [EFFECT.plate]: 'plate', [EFFECT.dig]: 'dig' };
-const MAX_BURSTS = 60;
+const MAX_BURSTS = 16;
+// reações miúdas que saem às centenas numa cadeia: uma por pedaço do mapa a cada `wait` segundos já conta a história
+const CROWDED = { plasma: [0.2, 90], shatter: [0.2, 80], vapor: [0.4, 120], short: [0.22, 80], tar: [0.3, 80], superconductor: [0.25, 90], howl: [0.5, 420] };
 export const EFFECT_LIFE = 0.4, BOLT_LIFE = 0.22;
 // tetos: numa cadeia de milhares o olho não separa mais que isto, e os novos tomam o lugar dos antigos
 const MAX_EFFECTS = 600, MAX_BOLTS = 300, STRIDE = 7;
-const MORTAR = ITEM_IDS.indexOf('mortar'), POWDER = ITEM_IDS.indexOf('powder'), STORM = ITEM_IDS.indexOf('storm'), FLAME = ITEM_IDS.indexOf('flame'), TESLA = ITEM_IDS.indexOf('tesla');
+const MISSILE = ITEM_IDS.indexOf('missile'), MORTAR = ITEM_IDS.indexOf('mortar'), POWDER = ITEM_IDS.indexOf('powder'), STORM = ITEM_IDS.indexOf('storm'), FLAME = ITEM_IDS.indexOf('flame'), TESLA = ITEM_IDS.indexOf('tesla');
 // golpe direto sai às centenas: por quadro, só estes acendem
 const MAX_HITS = 7;
 
@@ -51,9 +53,15 @@ export function createEffects() {
   const effects = list(MAX_EFFECTS), bolts = list(MAX_BOLTS), targets = list(64), signs = list(32);
   // o que o último aviso disse: quanto falta quando ele começa e até onde alcança
   const charge = { time: 1, reach: 640 }, stomp = { time: 1, reach: 170 };
-  let bursts = [], shots = [], hits = 0, sim;
+  let bursts = [], shots = [], soft = [], hits = 0, widest = 0, sim;
+  const last = new Map();
   const burst = (kind, x, y, r, angle = 0) => { if (bursts.length < MAX_BURSTS) bursts.push({ kind, x, y, r, angle }); };
-  const ring = (x, y, kind, radius, rate = 1, angle = 0) => { effects.add(x, y, angle, kind, 0, radius, rate); if (BURST[kind]) burst(BURST[kind], x, y, radius, angle); };
+  const crowded = Object.fromEntries(Object.entries(CROWDED).map(([k, v]) => [EFFECT[k], v]));
+  const ring = (x, y, kind, radius, rate = 1, angle = 0) => {
+    const c = crowded[kind];
+    if (c) { const key = kind * 1e6 + Math.floor(x / c[1]) * 1e3 + Math.floor(y / c[1]), t = sim.w[H.time]; if (t - (last.get(key) ?? -9) < c[0]) return; last.set(key, t); }
+    effects.add(x, y, angle, kind, 0, radius, rate); if (BURST[kind]) burst(BURST[kind], x, y, radius, angle);
+  };
   /// Tiro: na mão, o recuo e o clarão da arma; no automático, só o clarão, para a mão não dar coice à toa.
   const shoot = (x, y, angle, id) => { if (ITEM_IDS[sim.fireItem] === id) shots.push([x, y, angle, id]); else burst('puff', x + Math.cos(angle) * 20, y + Math.sin(angle) * 14 - 12, 20, angle); };
   /// O que cada arma automática solta ao disparar (evento `weapon`).
@@ -68,7 +76,17 @@ export function createEffects() {
     for (let i = 0; i < w[s.count]; i++) { const o = s.base + i * s.stride, d = Math.hypot(w[o] - x, w[o + 1] - y); if (w[o + ARM.item] === STORM && d < best) { best = d; from = [w[o] + (x - w[o]) * 0.4, w[o + 1] - 118]; } }
     return from;
   }
+  /// Explosão de arma que dispara sozinha: o desenho a contém, para a cadeia continuar sendo o espetáculo.
+  const quiet = (...ids) => (x, y) => { if (!ids.includes(ITEM_IDS[sim.fireItem]) && !ids.includes(ITEM_IDS[sim.prepItem])) soft.push([x, y]); };
   const on = {
+    [EVENT.missileBlast]: (x, y, r) => {
+      // o míssil é o estouro grande; os pedaços dele, os pequenos
+      widest = Math.max(widest * 0.998, r);
+      if (!sim.evolved(MISSILE) || r < widest * 0.8) return quiet('missile', 'mortar')(x, y);
+      ring(x, y, EFFECT.cluster, r * 1.5, 0.9); burst('cluster', x, y, r);
+    },
+    [EVENT.mortarBlast]: quiet('mortar'), [EVENT.swarmBlast]: quiet('swarm'), [EVENT.mineBlast]: quiet('mines'),
+    [EVENT.droneBlast]: quiet('drone'), [EVENT.barrelBlast]: quiet('barrel'), [EVENT.chargeBlast]: quiet('charge'),
     [EVENT.missile]: (x, y, angle) => shoot(x, y, angle, 'missile'),
     [EVENT.weapon]: (x, y, item, angle) => fired[ITEM_IDS[item]]?.(x, y, angle),
     [EVENT.summon]: (x, y) => burst('puff', x, y, 30),
@@ -92,7 +110,7 @@ export function createEffects() {
     [EVENT.elite]: (x, y) => ring(x, y, EFFECT.elite, 90, 0.5),
     [EVENT.eliteDeath]: (x, y) => ring(x, y, EFFECT.elite, 120, 0.6),
     // dez jatos por segundo: cada um dura pouco mais que o intervalo
-    [EVENT.flame]: (x, y, angle, reach) => { ring(x, y, EFFECT.flame, reach, 2.4, angle); if (sim.evolved(FLAME)) burst('napalm', x, y, reach, angle); },
+    [EVENT.flame]: (x, y, angle, reach) => { if (!sim.evolved(FLAME)) return ring(x, y, EFFECT.flame, reach, 2.4, angle); effects.add(x, y, angle, EFFECT.flame, 0, reach, 2.4); burst('napalm', x, y, reach, angle); },
     [EVENT.tesla]: (x, y, angle, length) => { shoot(x, y, angle, 'tesla'); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - 14, x + Math.cos(angle) * length, y + Math.sin(angle) * length - 10, 0, sim.evolved(TESLA) ? 3.2 : 2); },
     [EVENT.arc]: (x, y, tx, ty) => bolts.add(x, y, tx, ty, 0, 1),
     // o raio da Tempestade cai de cima
@@ -113,11 +131,13 @@ export function createEffects() {
     [EVENT.stomp]: (x, y, r) => ring(x, y, EFFECT.slam, r, 0.8),
   };
   return {
-    reset() { effects.count = bolts.count = targets.count = 0; bursts = []; shots = []; },
+    /// [x, y] das explosões automáticas do último passo.
+    get soft() { return soft; },
+    reset() { effects.count = bolts.count = targets.count = 0; bursts = []; shots = []; soft = []; last.clear(); },
 
     /// Depois de cada passo da simulação.
     listen(world) {
-      sim = world;
+      sim = world; soft.length = 0;
       effects.age(EFFECT_LIFE); bolts.age(BOLT_LIFE);
       sim.eachEvent((type, x, y, value, extra) => on[type]?.(x, y, value, extra));
     },

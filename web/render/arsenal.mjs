@@ -5,7 +5,7 @@ import { PUFF } from './fx.mjs';
 
 const TAU = Math.PI * 2, TILT_SIN = 0.597;
 /// Desenhos de FIELD_FS.
-export const FIELD = { frost: 0, rain: 1, jet: 2, beam: 3, arc: 4, ground: 5, countdown: 6, reach: 7, sweep: 8, streak: 9, pull: 10, snow: 11, spread: 12 };
+export const FIELD = { frost: 0, rain: 1, jet: 2, beam: 3, arc: 4, ground: 5, countdown: 6, reach: 7, sweep: 8, streak: 9, pull: 10, snow: 11, spread: 12, pad: 13 };
 
 export const fieldVS = (head, camera, lit) => `${head}${camera}${lit}
 layout(location=0) in vec4 aA; // centro e meios lados
@@ -47,7 +47,7 @@ void main() {
     c = vec4(k * 0.8, 0.12) * exp(-d / 3.2) + vec4(k * 1.6, 1.0) * edge(d - 1.5) + vec4(vec3(1.9), 1.0) * edge(d - 0.55);
   } else if (kind == 5) { // chão rachado do campo de espinhos
     float n = texture(uDetail, m / 150.0).b, d = l - r * (1.0 + 0.04 * sin(a * 7.0 + seed) + 0.03 * sin(a * 13.0)); vec3 soil = mix(vec3(0.09, 0.045, 0.03), vec3(0.34, 0.2, 0.13), texture(uDetail, m / 60.0).r);
-    c = vec4(mix(soil, vec3(0.02, 0.01, 0.01), smoothstep(0.72, 0.95, n)) * light, 1.0) * edge(d) * 0.62; c = mix(c, vec4(k, 1.0), edge(abs(d + 2.0) - 1.4) * step(0.0, sin(a * r * 0.22)) * 0.8);
+    c = vec4(mix(soil, vec3(0.02, 0.01, 0.01), smoothstep(0.72, 0.95, n)) * light, 1.0) * edge(d) * 0.62; c = mix(c, vec4(k, 1.0), edge(abs(d + 2.5) - 2.2) * step(-0.2, sin(a * r * 0.18)) * 0.95);
   } else if (kind == 6) { // contagem: o setor enche e a borda pisca mais depressa no fim
     float beat = uCalm > 0.0 ? 0.7 : 0.55 + 0.45 * sin(t * mix(9.0, 40.0, part)), q = fract(a / 6.28318 + 0.25), d = l - r;
     c = vec4(k * 0.7, 0.8) * edge(d) * (0.05 + 0.13 * step(q, part)) + vec4(k * 1.4, 1.0) * edge(abs(d) - 1.6) * (0.45 + 0.5 * beat) + vec4(k * 1.6, 1.0) * edge(abs(l - 25.0) - 2.2) * step(q, part);
@@ -59,6 +59,9 @@ void main() {
     float u = (vP.x + vA.z) / (2.0 * vA.z), w = vA.w * (0.15 + 0.85 * u), y = vP.y / w; c = (vec4(k, 0.2) * exp(-y * y * 3.0) + vec4(vec3(1.4), 0.8) * exp(-y * y * 26.0) * u * part) * u * u * smoothstep(1.0, 0.93, u);
   } else if (kind == 10) { // anéis que fecham: puxa
     for (int i = 0; i < 3; i++) { float f = fract(t * 0.9 + float(i) / 3.0), R = r * (1.0 - f); c += vec4(k, 0.4) * edge(abs(l - R) - 1.4) * smoothstep(0.0, 0.25, f) * 0.6 * step(0.25, abs(sin(a * 6.0))); }
+  } else if (kind == 13) { // base da máquina: disco escuro com faixa listrada, para ela se achar no meio da horda
+    float ring = edge(abs(l - r * 0.84) - r * 0.13), stripe = smoothstep(-0.08, 0.08, sin(a * 12.0 + t * 0.8 * (1.0 - uCalm)));
+    c = vec4(vec3(0.05, 0.05, 0.06), 1.0) * edge(l - r) * 0.8; c = mix(c, vec4(mix(vec3(0.05), k, stripe) * 1.1, 1.0), ring * 0.95); c += vec4(k, 0.0) * 0.22 * smoothstep(r, 0.0, l);
   } else if (kind == 12) { // óleo que se espalha: ondas para fora e bolhas
     for (int i = 0; i < 3; i++) { float f = fract(t * 0.32 + float(i) / 3.0 + seed), R = r * (0.35 + 0.72 * f) * (1.0 + 0.04 * sin(a * 5.0 + seed * 9.0)), w = l - R; c += vec4(k, 0.25) * (exp(-w * w / 60.0) * 0.5 + edge(abs(w) - 1.3)) * (1.0 - f) * smoothstep(0.0, 0.15, f) * 0.9; }
     vec2 g = m / 26.0, id = floor(g), e = fract(g) - 0.5; float h = hash(id), b = fract(t * 0.8 + h * 7.0); c += vec4(k * 1.2, 0.5) * edge(26.0 * (abs(length(e) - 0.32 * b) - 0.04)) * step(0.7, h) * (1.0 - b) * step(l, r);
@@ -123,9 +126,10 @@ const DRAW = {
     if (v.evolved) { d.over(v.x, v.y - 12, v.radius * 1.7 + 8, v.radius * 1.7 + 8, FIELD.snow, 0, 0, 0, MINT, 0.45); d.light(v.x, v.y, 130, [0.3, 1.2, 1]); } else d.light(v.x, v.y, 80, [1, 0.7, 0.3], 0.5);
   },
   turret(v, d) {
-    if (v.part) { const a = Math.atan2(v.vy, v.vx), c = Math.cos(a), s = Math.sin(a), k = v.evolved ? 1.7 : 1; d.over(v.x - c * 13 * k, v.y - s * 13 * k - 15, 17 * k, 3.6 * k, FIELD.streak, a, 1, 0, v.evolved ? [0.4, 1.4, 1.8] : [2, 1.35, 0.4]); return; }
-    d.thing(v.evolved ? 'turret3' : v.level >= 3 ? 'turret2' : 'turret', v.x, v.y, { angle: v.angle, shadow: 15, size: v.evolved ? 1.45 : 1.3, alpha: d.fade(v) });
-    d.low(v.x, v.y, v.radius, FIELD.reach, 0, v.evolved ? [0.4, 1, 1.2] : [1, 0.8, 0.35], 0.6); d.light(v.x, v.y, 130, [1.1, 0.9, 0.5], 0.5);
+    if (v.part) { const a = Math.atan2(v.vy, v.vx), c = Math.cos(a), s = Math.sin(a), k = v.evolved ? 2 : 1.5; d.over(v.x - c * 13 * k, v.y - s * 13 * k - 15, 19 * k, 4.2 * k, FIELD.streak, a, 1, 0, v.evolved ? [0.4, 1.4, 1.8] : [2, 1.35, 0.4]); return; }
+    d.thing(v.evolved ? 'turret3' : v.level >= 3 ? 'turret2' : 'turret', v.x, v.y, { angle: v.angle, shadow: 15, size: v.evolved ? 2 : 1.7, alpha: d.fade(v) });
+    const tone = v.evolved ? [0.35, 1.1, 1.4] : [1.25, 0.85, 0.2]; d.low(v.x, v.y + 2, v.evolved ? 40 : 33, FIELD.pad, 0, tone, 1); d.halo(v.x, v.y - (v.evolved ? 40 : 34), v.evolved ? 24 : 18, tone, d.calm ? 0.8 : 0.6 + 0.4 * Math.sin(d.clock * 5));
+    d.low(v.x, v.y, v.radius, FIELD.reach, 0, tone, 0.6); d.light(v.x, v.y, 170, tone, 0.8);
   },
   shotgun(v, d) { const a = Math.atan2(v.vy, v.vx), c = Math.cos(a), s = Math.sin(a); d.over(v.x - c * 16, v.y - s * 16 - 13, 20, 4.4, FIELD.streak, a, 1, 0, [2.1, 1.1, 0.35]); if (v.i % 3 === 0) d.light(v.x, v.y, 70, [1.6, 0.9, 0.35], 0.7); },
   swarm(v, d) {
@@ -139,8 +143,8 @@ const DRAW = {
     d.thing('timebomb', v.x, v.y, { size: 1.5 + 0.3 * beat, hit: beat, shadow: 13, angle: 1.2 }); d.light(v.x, v.y, 170, [1.7, 0.35, 0.2], 0.5 + 0.5 * beat);
   },
   spikes(v, d) {
-    const n = 5 + v.radius / 9 | 0, up = d.fade(v); d.low(v.x, v.y, v.radius, FIELD.ground, 0, [1, 0.42, 0.25], up, v.x % 6);
-    for (let i = 0; i < n; i++) { const a = i * 2.4 + v.x, r = v.radius * 0.86 * Math.sqrt((i + 0.3) / n); d.thing('spike', v.x + Math.cos(a) * r, v.y + Math.sin(a) * r, { size: 0.85 + 0.35 * ((i * 0.37) % 1), alpha: up }); }
+    const n = 6 + v.radius / 8 | 0, up = d.fade(v); d.light(v.x, v.y, v.radius * 1.5, [1.2, 0.5, 0.35], 0.6 * up); d.low(v.x, v.y, v.radius, FIELD.ground, 0, [1.6, 0.5, 0.25], up, v.x % 6);
+    for (let i = 0; i < n; i++) { const a = i * 2.4 + v.x, r = v.radius * 0.86 * Math.sqrt((i + 0.3) / n); d.thing('spike', v.x + Math.cos(a) * r, v.y + Math.sin(a) * r, { size: 1.1 + 0.4 * ((i * 0.37) % 1), alpha: up, shadow: 9 }); }
   },
   laser(v, d) {
     const len = Math.hypot(v.vx, v.vy), a = v.angle, c = Math.cos(a), s = Math.sin(a), k = v.evolved ? 1.35 : 1, at = u => [d.px + c * len * u, d.py + s * len * u - 10], [x, y] = at(0.5);

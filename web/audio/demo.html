@@ -13,6 +13,7 @@
   button { font: inherit; color: inherit; background: #2a2e20; border: 1px solid #454b36; border-radius: 6px; padding: 8px 12px; cursor: pointer; text-align: left; }
   button:hover { background: #383d2b; } button:active { background: #4a5139; }
   button:focus-visible, input:focus-visible { outline: 2px solid #ffc04d; outline-offset: 2px; }
+  select { font: inherit; color: inherit; background: #2a2e20; border: 1px solid #454b36; border-radius: 6px; padding: 6px 8px; }
   button.forte { background: #ff9a1f; border-color: #ff9a1f; color: #1b1200; font-weight: 600; } button.forte:hover { background: #ffb04d; }
   #eventos { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
   .linha { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; margin-bottom: 10px; }
@@ -33,6 +34,7 @@
   <div id="painel" class="linha">
     <label>Geral <input type="range" id="v-master" min="0" max="1" step="0.01"></label>
     <label>Efeitos <input type="range" id="v-sfx" min="0" max="1" step="0.01"></label>
+    <label>Música <input type="range" id="v-music" min="0" max="1" step="0.01"></label>
     <label><input type="checkbox" id="mudo"> Mudo</label>
     <div id="medidor" aria-hidden="true"><div></div></div>
     <span id="estado">som desligado</span>
@@ -51,6 +53,19 @@
     <label><input type="checkbox" id="pausa"> Jogo pausado</label>
   </div>
 
+  <h2>Música</h2>
+  <p>Na partida, as camadas entram com o tempo e com a horda do controle acima; detonar uma cadeia abre a camada dela.</p>
+  <div class="linha">
+    <label>Tema <select id="tema">
+      <option value="">nenhum</option><option value="menu">menu</option><option value="run">partida</option>
+      <option value="boss0">Açougueiro</option><option value="boss1">Colmeia</option><option value="boss2">Colosso</option>
+      <option value="victory">vitória</option><option value="defeat">derrota</option>
+    </select></label>
+    <label>Minuto <input type="range" id="minuto" min="0" max="15" step="0.5" value="0"> <output id="minuto-valor">0</output></label>
+    <label>Vida do chefe <input type="range" id="chefe" min="0" max="1" step="0.05" value="1"> <output id="chefe-valor">1</output></label>
+  </div>
+  <p id="camadas">nenhuma camada tocando</p>
+
   <h2>Eventos</h2>
   <div class="linha">
     <label>Posição X <input type="range" id="dx" min="-1000" max="1000" step="20" value="0"> <output id="dx-valor">0</output></label>
@@ -60,7 +75,7 @@
   <div id="eventos"></div>
 
   <h2>Verificação</h2>
-  <p>Renderiza os eventos, a cadeia e o estresse sem tocar nada e mede o resultado. Leva alguns segundos.</p>
+  <p>Renderiza os eventos, a cadeia e o estresse sem tocar nada e mede o resultado. Leva cerca de meio minuto.</p>
   <div class="linha"><button id="verificar">Rodar a verificação</button><span id="resumo" role="status"></span></div>
   <table id="resultado"></table>
 </main>
@@ -75,8 +90,8 @@ audio.unlockOn(window);
 Object.assign(window, { audio, verificar });
 
 const num = $id => Number($($id).value);
-for (const id of ['n', 'horda', 'dx', 'dy', 'raio']) $(id).oninput = () => { $(id + '-valor').textContent = $(id).value; };
-for (const k of ['master', 'sfx']) {
+for (const id of ['n', 'horda', 'dx', 'dy', 'raio', 'minuto', 'chefe']) $(id).oninput = () => { $(id + '-valor').textContent = $(id).value; };
+for (const k of ['master', 'sfx', 'music']) {
   $('v-' + k).value = audio.volume[k];
   $('v-' + k).oninput = () => audio.setVolume({ [k]: num('v-' + k) });
 }
@@ -125,7 +140,9 @@ let samples, meter, level = 0;
 function frame() {
   const t = performance.now() / 1000;
   while (queue.length && queue[0].at <= t) queue.shift().go(player);
-  audio.frame({ horde: forced ?? num('horda'), chain: count, mult });
+  const scene = $('tema').value;
+  audio.frame({ horde: forced ?? num('horda'), chain: count, mult, loops: {}, ...(scene && { music: { scene, time: num('minuto') * 60, boss: { hp: num('chefe') } } }) });
+  if (scene && audio.engine) $('camadas').textContent = Object.entries(audio.engine.music.layers).filter(([, v]) => v > 0.05).map(([k, v]) => `${k} ${Math.round(v * 100)}%`).join(' · ') || 'nenhuma camada tocando';
   if (count) $('contador').textContent = `${count} · ${String(mult).replace('.', ',')}×`;
   if (audio.engine && !meter) {
     meter = audio.engine.ctx.createAnalyser(); samples = new Float32Array(meter.fftSize);

@@ -85,15 +85,15 @@ export async function mede(n, { frames = 240, quality = 'alta', items = { missil
     for (let i = from; i < to; i++) { place(i * S, i * 2.4, Math.sqrt(0.02 + 0.98 * (i * 0.618 % 1))); Object.assign(sim.z, { [i * S + Z.phase]: i * 0.7548 % 1, [i * S + Z.kind]: [0, 0, 0, 1, 1, 2, 3, 4, 5, 6][i % 10], [i * S + Z.hp]: 1e6, [i * S + Z.state]: i % 9 ? 0 : 3, [i * S + Z.stateT]: 60, [i * S + Z.fuse]: 0, [i * S + Z.elite]: 0 }); }
     sim.w[H.nz] = to; sim.step({ mx: 0, my: 0 }); while (sim.choosing) sim.choose(0);
   }
-  const whole = [], draw = [], rules = [], control = [], size = [desenho.canvas.width, desenho.canvas.height], real = desenho.draw, tick = sim.step;
+  const whole = [], busy = [], draw = [], rules = [], control = [], size = [desenho.canvas.width, desenho.canvas.height], real = desenho.draw, tick = sim.step;
   let spent = 0, ruled = 0;
   sim.step = a => { const t = performance.now(); tick.call(sim, a); ruled += performance.now() - t; };
   desenho.draw = f => { const t = performance.now(); real.call(desenho, f); spent += performance.now() - t; };
   desenho.resize(1920, 1080);
   for (let i = 0; i < frames + 20; i++) {
-    spent = ruled = 0; const t = performance.now(); jogo.avancar(1, 0); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); const end = performance.now();
+    spent = ruled = 0; const t = performance.now(); jogo.avancar(1, 0); const cpu = performance.now() - t; gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot); const end = performance.now();
     let x = 0; for (let k = 0; k < 2e5; k++) x += Math.sqrt(k); const c = performance.now() - end;
-    if (i >= 20 && x) { whole.push(end - t); draw.push(spent); rules.push(ruled); control.push(c); }
+    if (i >= 20 && x) { whole.push(end - t); busy.push(cpu); draw.push(spent); rules.push(ruled); control.push(c); }
     if (i % 30 === 29) await new Promise(r => setTimeout(r));
   }
   desenho.draw = real; sim.step = tick; desenho.resize(...size); clean();
@@ -101,5 +101,5 @@ export async function mede(n, { frames = 240, quality = 'alta', items = { missil
   // quadros com mais que o dobro da mediana: [número, total, simulação, desenho]. Logo depois de um múltiplo de 30 a culpa é do medidor, que solta a página ali.
   const slow = whole.flatMap((v, i) => v > 2 * at(whole, 0.5) ? [[i, v, rules[i], draw[i]].map(x => +x.toFixed(1))] : []);
   const arms = sim.sections.arms;
-  return { quality, pecas: sim.w[arms.count], tiros: sim.w[sim.sections.missiles.count], pocas: sim.w[sim.sections.puddles.count], zumbis: sim.w[H.nz], naTela: desenho.stats.sprites, quadro: at(whole, 0.5), p95: at(whole, 0.95), pior: at(whole, 1), simulacao: at(rules, 0.5), desenho: at(draw, 0.5), controle: at(control, 0.5), slow };
+  return { quality, pecas: sim.w[arms.count], tiros: sim.w[sim.sections.missiles.count], pocas: sim.w[sim.sections.puddles.count], zumbis: sim.w[H.nz], naTela: desenho.stats.sprites, quadro: at(whole, 0.5), p95: at(whole, 0.95), pior: at(whole, 1), processador: at(busy, 0.5), procP95: at(busy, 0.95), simulacao: at(rules, 0.5), simP95: at(rules, 0.95), desenho: at(draw, 0.5), controle: at(control, 0.5), slow };
 }

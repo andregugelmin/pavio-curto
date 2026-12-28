@@ -4,7 +4,7 @@
 //   const audio = createAudio();             // não faz som nem cria contexto ainda
 //   audio.unlockOn(window);                  // liga no primeiro clique ou tecla
 //   audio.play('explosion', { dx, dy, radius: 75 });
-//   audio.frame({ horde, chain, mult });     // uma vez por quadro
+//   audio.frame({ horde, chain, mult, loops, music });     // uma vez por quadro
 //
 // A lista de eventos está em EVENTS; a API inteira, em notas/som-notas.md.
 import { createEngine } from './engine.mjs';
@@ -16,10 +16,10 @@ const GESTURES = ['pointerdown', 'keydown'];
 const curve = v => v * v;
 
 export function createAudio() {
-  const volume = { master: 0.8, sfx: 1, bed: 1 };
+  const volume = { master: 0.8, sfx: 1, bed: 1, music: 0.7 };
   let muted = false, paused = false, engine, ctx;
 
-  const apply = () => engine?.setGains({ master: muted ? 0 : curve(volume.master), sfx: curve(volume.sfx), bed: curve(volume.bed) });
+  const apply = () => engine?.setGains({ master: muted ? 0 : curve(volume.master), sfx: curve(volume.sfx), bed: curve(volume.bed), music: curve(volume.music) });
   const running = () => ctx?.state === 'running';
 
   /// Chame dentro de um gesto do usuário. Devolve se o som ficou ligado; sem Web Audio, o jogo segue mudo.
@@ -27,7 +27,8 @@ export function createAudio() {
     try {
       if (!ctx) {
         ctx = new AudioContext({ latencyHint: 'interactive' });
-        engine = createEngine(ctx);
+        engine = createEngine(ctx, { seed: 1 + Math.floor(Math.random() * 1e9) });
+        engine.warm();
         apply();
         engine.pause(paused);
         // aba escondida não roda quadros, então o fundo ficaria preso tocando
@@ -53,7 +54,7 @@ export function createAudio() {
     pause(on = true) { paused = !!on; engine?.pause(paused); },
     reset() { paused = false; engine?.reset(); },
 
-    /// Volumes de 0 a 1; passe só os que mudam. Nada é gravado: quem salva é o módulo de progresso.
+    /// Volumes de 0 a 1 (master, sfx, bed e music); passe só os que mudam. Nada é gravado: quem salva é o módulo de progresso.
     setVolume(v) {
       for (const k in volume) if (Number.isFinite(v[k])) volume[k] = Math.min(1, Math.max(0, v[k]));
       apply();

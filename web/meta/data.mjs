@@ -101,7 +101,7 @@ export const BASE_BONUS = {
   blastRadius: 1, // multiplica o raio de toda explosão
   cooldown: 1, // multiplica as recargas (0,85 = 15% mais curtas)
   pickupRadius: 1, // multiplica o alcance de coleta
-  rerolls: 1, // rerrolagens na partida
+  rerolls: 1, // trocas de cartas na partida
   fireDuration: 1, // multiplica a duração do fogo
   groundFireImmune: false, // o fogo no chão não fere o jogador
   shockJumps: 0, // saltos de choque a mais
@@ -126,7 +126,7 @@ export const UPGRADES = {
   blast: { name: 'Carga extra', bonus: 'blastRadius', step: 0.03, about: 'de raio das explosões', costs: [50, 120, 340, 650, 1000] },
   cooldown: { name: 'Gatilho leve', bonus: 'cooldown', step: -0.03, about: 'de recarga', costs: [50, 120, 340, 650, 1000] },
   pickup: { name: 'Gancho', bonus: 'pickupRadius', step: 0.03, about: 'de alcance de coleta', costs: [30, 70, 220, 400, 640] },
-  reroll: { name: 'Baralho marcado', bonus: 'rerolls', step: 1, about: 'rerrolagem por partida', costs: [350, 950] },
+  reroll: { name: 'Baralho marcado', bonus: 'rerolls', step: 1, about: 'troca de cartas por partida', costs: [350, 950] },
 };
 
 /// Regras de uma partida na ameaça 1. É a lista completa do que `config.rules` pode trazer.

@@ -6,7 +6,7 @@ import { createRenderer } from './render/renderer.mjs';
 import { loadArt } from './render/art.mjs';
 import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
 import { createAudio } from './audio/audio.mjs';
-import { createEventSounds, createSoundLog, loopsOf } from './sound.mjs';
+import { createEventSounds, createSoundLog, loopsOf, musicOf } from './sound.mjs';
 import { createFeel } from './feel.mjs';
 import { createTally } from './result.mjs';
 import { createEffects } from './effects.mjs';
@@ -16,6 +16,7 @@ import { createDiscoveries } from './discover.mjs';
 import { createMarkers } from './markers.mjs';
 import { createHud } from './hud.mjs';
 import { createFpsMeter } from './fps.mjs';
+import { createQualityKeeper } from './quality.mjs';
 import { SaveStore } from './meta/save.mjs';
 import { createMenus } from './meta/screens.mjs';
 import { CHARACTERS } from './meta/data.mjs';
@@ -78,7 +79,16 @@ function press(code, down) {
 /// A partida está na frente e recebe o teclado.
 const inRun = () => run && !menus.visible;
 
+/// O mundo cresce com a janela, então a interface também: 1 até 1600 x 900, 1,2 em 1080p, 1,6 em 1440p.
+/// `--tela` vale para os menus; `--painel`, para o que fica por cima da partida, já com o tamanho escolhido nas opções.
+function scaleUi() {
+  const size = Math.min(2.4, Math.max(1, Math.min(innerWidth / 1600, innerHeight / 900))), { style } = document.documentElement;
+  style.setProperty('--tela', size.toFixed(3));
+  style.setProperty('--painel', (size * store.prefs.panel).toFixed(3));
+}
+
 function resize() {
+  scaleUi();
   dpr = Math.min(devicePixelRatio || 1, 2);
   drawer.resize(innerWidth * dpr, innerHeight * dpr);
   // a janela mostra no máximo viewW x viewH do mapa: quem tem tela larga não vê o anel de nascimento
@@ -175,6 +185,7 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
     const known = ids.filter(id => ENTRY_IDS.includes(id));
     if (known.length) store.updateProgress(p => discover(p, known));
   });
+  keeper.reset(); $('ajuste').hidden = true;
   frames.reset(); drawer.reset(); hud.reset(); feel.reset(); effects.reset(); markers.reset(); sounds.clear(); audio.reset();
   $('painel').hidden = false;
   $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
@@ -318,6 +329,7 @@ function step(input = readInput()) {
   }
   tips?.update(sim, !!guide);
   finds?.listen(sim);
+  marks.soft = effects.soft;
   drawer.stamp(sectionsFromSim(sim, marks));
   if (sim.w[H.over]) run.ending += STEP;
 }
@@ -366,7 +378,7 @@ function frame(ms) {
 function turn(ms) {
   const t = ms / 1000, passed = Math.max(0, t - last);
   last = t;
-  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1, loops: {} }); if (!run) showcase.frame(t, passed); return; }
+  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1, loops: {}, music: musicOf(run ? sim : null) }); if (!run) showcase.frame(t, passed); return; }
   let steps = 0;
   if (!paused && !waiting()) {
     late = Math.min(late + passed * feel.speed(passed), MAX_STEPS * STEP);
@@ -375,23 +387,33 @@ function turn(ms) {
     if (waiting()) late = STEP;
   }
   show(t, steps, late / STEP);
+  if (steps) keeper.frame(passed, meter.gpu);
   const w = sim.w;
   sounds.flush(w[H.px], w[H.py]);
   // com a Ganância as faixas são menores: o som recebe a cadeia na medida das faixas normais
   const ease = 1 - sim.stat(GREED, sim.level(GREED), 0);
-  audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult], loops: w[H.over] ? {} : loopsOf(sim) });
+  audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult], loops: w[H.over] ? {} : loopsOf(sim), music: musicOf(sim) });
   if (ended()) endRun();
 }
 const ended = () => run.ending > (sim.w[H.over] === OVER.won ? WIN_PAUSE : DEATH_PAUSE);
 
 // ---- opções ----
 
+/// A placa não deu conta e o desenho baixou um degrau: diz uma vez por partida, sem parar nada.
+const keeper = createQualityKeeper((name, fell) => {
+  drawer.setQuality(name);
+  if (!fell || !run || run.eased) return;
+  run.eased = true;
+  $('ajuste').hidden = false;
+  setTimeout(() => { $('ajuste').hidden = true; }, 5000);
+});
+
 function applyPrefs(prefs) {
   audio.setVolume(prefs);
   audio.setMuted(prefs.muted);
   drawer.setColorblind(prefs.colorblind);
-  drawer.setQuality(prefs.quality);
-  document.documentElement.style.setProperty('--painel', prefs.panel);
+  keeper.set(prefs.quality, prefs.autoQuality);
+  scaleUi();
   meter.refresh();
 }
 

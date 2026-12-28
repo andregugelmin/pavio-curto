@@ -12,7 +12,7 @@ const CAP = 4096;
 const PARTS = 4, SIM = 0, DRAW = 1, REST = 2, STEPS = 3;
 /// O gráfico: tamanho em pixels da página, altura em ms e as duas linhas (60 e 30 quadros por segundo).
 const WIDTH = 268, HEIGHT = 84, TOP = 50, LINES = [16.7, 33.3];
-const QUALITIES = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+const QUALITIES = { alta: 'Alta', media: 'Média', baixa: 'Baixa', leve: 'Leve' };
 
 const decimal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
@@ -148,12 +148,12 @@ export function createFpsMeter({ root, sim, drawer, prefs }) {
     write(cells.can, can ? whole.format(can) : '–'); write(cells.gpu, gpu.ms ? ms(gpu.ms) : '–');
     write(cells.wait, ms(Math.max(0, r.frame - r.sim - r.draw - r.rest)));
     write(cells.zombies, whole.format(w[H.nz])); write(cells.particles, whole.format(w[sim.sections.particles.count]));
-    write(cells.steps, decimal.format(r.steps)); write(cells.quality, QUALITIES[prefs().quality]);
+    write(cells.steps, decimal.format(r.steps)); write(cells.quality, QUALITIES[drawer.quality] + (drawer.quality === prefs().quality ? '' : ' (ajustada)'));
   }
 
   /// O canvas acompanha o tamanho do painel e a densidade da tela.
   function fit() {
-    const k = (devicePixelRatio || 1) * prefs().panel;
+    const k = (devicePixelRatio || 1) * (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--painel')) || 1);
     canvas.width = Math.round(WIDTH * k); canvas.height = Math.round(HEIGHT * k);
     const css = getComputedStyle(root), get = name => css.getPropertyValue(name).trim();
     colors = { good: get('--fps-bom'), warn: get('--fire'), bad: get('--danger'), line: get('--dim'), text: get('--text'), font: `600 11px ${get('--display')}` };
@@ -210,6 +210,8 @@ export function createFpsMeter({ root, sim, drawer, prefs }) {
       if (detailed) fit();
     },
     get detailed() { return detailed; },
+    /// Quanto a placa leva por quadro, em ms. Zero quando o navegador não deixa medir.
+    get gpu() { return gpu.ms; },
     /// Para conferir no console: `jogo.fps.ler()` traz os números crus dos últimos 8 s.
     ler: (span = WINDOW) => { const r = { ...log.read(span) }; return { ...r, can: possibleFps(r.sim + r.draw + r.rest, gpu.ms), gpu: gpu.ms }; },
   };

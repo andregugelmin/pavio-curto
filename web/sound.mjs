@@ -1,6 +1,6 @@
 // Dos eventos da simulação para o som. A simulação diz o que houve em cada passo; aqui os iguais de um
 // mesmo quadro viram uma chamada só, porque numa cadeia grande são centenas de estouros por passo.
-import { ARM, EVENT_NAMES, H, ITEM_IDS } from './sim.mjs';
+import { ARM, BOSS, EVENT_NAMES, H, ITEM_IDS, KIND, OVER } from './sim.mjs';
 import { EVENTS as SOUNDS, LOOPS } from './audio/audio.mjs';
 
 // o que cada arma automática toca ao disparar e ao pôr algo no chão; quem fica ligado soa por LOOPS
@@ -126,6 +126,26 @@ export function loopsOf(sim) {
     if (id) on[id] = Math.max(on[id] ?? 0, 1 / (1 + (Math.hypot(w[o] - w[H.px], w[o + 1] - w[H.py]) / 260) ** 2));
   }
   return on;
+}
+
+const BOSS_THEMES = { [KIND.butcher]: 'boss0', [KIND.hive]: 'boss1', [KIND.colossus]: 'boss2' };
+
+/// O que a música precisa saber da partida, para `audio.frame({ music })`. Sem partida, passe null: toca o tema do menu.
+export function musicOf(sim) {
+  if (!sim) return { scene: 'menu' };
+  const { w } = sim, s = sim.sections.bosses, over = w[H.over], state = { scene: 'run', time: w[H.time] };
+  if (over) return { ...state, scene: over === OVER.won ? 'victory' : 'defeat' };
+  let hp = 0, full = 0;
+  for (let i = 0; i < w[s.count]; i++) {
+    const o = s.base + i * s.stride;
+    // as partes da Colmeia têm tipo próprio e ficam com o tema dela
+    const theme = BOSS_THEMES[w[o + BOSS.kind]] ?? 'boss1';
+    // de vários chefes vale o que aparece mais tarde na partida, para o tema não ficar trocando; a vida é só a dele
+    if (state.scene === 'run' || theme > state.scene) { state.scene = theme; hp = full = 0; }
+    if (theme === state.scene) { hp += w[o + BOSS.hp]; full += w[o + BOSS.hpMax]; }
+  }
+  if (full) state.boss = { hp: Math.max(0, hp / full) };
+  return state;
 }
 
 /// Registro para depurar: eventos recebidos da simulação e sons pedidos por causa deles.

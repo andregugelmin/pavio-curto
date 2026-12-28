@@ -61,7 +61,8 @@ export class Batch {
   get max() { return this.data.length / this.stride; }
   /// Garante espaço para `n`; o conteúdo se perde.
   reserve(n) { if (n > this.max) this.data = new Float32Array(Math.ceil(n * 1.5) * this.stride); }
-  add(...v) { if (this.count < this.max) this.data.set(v, this.count++ * this.stride); }
+  // `arguments` e laço, e não lista com set: isto roda milhares de vezes por quadro
+  add() { if (this.count >= this.max) return; const d = this.data; for (let i = 0, o = this.count++ * this.stride; i < arguments.length; i++) d[o + i] = arguments[i]; }
   upload() {
     const { gl } = this, need = this.count * this.stride;
     if (!need) return;
@@ -89,9 +90,9 @@ export class Ring extends Batch {
     super(gl, sizes, max);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer); gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
   }
-  add(...v) {
-    const i = this.#next;
-    this.data.set(v, i * this.stride);
+  add() {
+    const i = this.#next, d = this.data;
+    for (let k = 0, o = i * this.stride; k < arguments.length; k++) d[o + k] = arguments[k];
     this.#next = (i + 1) % this.max; this.count = Math.max(this.count, i + 1);
     if (!this.#dirty) this.#dirty = [i, i];
     else if (i === 0 && this.#dirty[1] === this.max - 1) this.#dirty = [0, this.max - 1];

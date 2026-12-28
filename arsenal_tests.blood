@@ -115,7 +115,7 @@ test "Capacitor e o traco do Eletricista somam saltos" {
     assert shock_jumps(w) == SHOCK_JUMPS
     set_item(mut w, ITEM_CAPACITOR, 3)
     w[CFG0 + CFG_JUMPS] = 1.0
-    assert shock_jumps(w) == SHOCK_JUMPS + 4
+    assert shock_jumps(w) == SHOCK_JUMPS + 6
 }
 
 test "Morteiro cai no cursor depois de 0,5 s" {
@@ -148,7 +148,7 @@ test "Granada criogenica congela o raio, pelo tempo do nivel" {
     run(mut w, mut z, mut g, idle(), 34)
     assert z[o + Z_STATE] == STATE_ICE
     assert z[out + Z_STATE] == STATE_NONE
-    run(mut w, mut z, mut g, idle(), 208)
+    run(mut w, mut z, mut g, idle(), 220)
     assert z[o + Z_STATE] == STATE_ICE
     run(mut w, mut z, mut g, idle(), 15)
     assert z[o + Z_STATE] == STATE_NONE

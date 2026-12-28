@@ -81,13 +81,22 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 @keyframes carta-cai { from { opacity: 0; translate: 0 -46px; rotate: -3deg; } }
 @keyframes veu { from { opacity: 0; } }
 #pausa-corpo { display: flex; gap: 40px; align-items: flex-start; }
-#pausa-botoes { display: grid; gap: 14px; width: 280px; }
+#pausa-botoes { position: sticky; top: 0; display: grid; gap: 14px; width: 280px; }
+#pausa-botoes h1 { line-height: 1; }
+#pausa-botoes p { margin-bottom: 8px; }
 #pausa-itens { display: flex; gap: 22px; }
 #pausa-itens section:first-child { width: 430px; }
 #pausa-itens section { width: 310px; }
 #pausa-itens h2 { font-size: 22px; margin-bottom: 8px; }
 #pausa-itens h2 small { font: 600 15px system-ui, sans-serif; color: var(--dim); }
 #pausa-itens section > ul { display: grid; gap: 7px; }
+/* janela baixa: arsenal cheio precisa caber sem rolar */
+@media (max-height: 860px) {
+  #pausa { padding: 12px 24px; }
+  #pausa-itens section:first-child { width: 500px; }
+  #pausa-itens section > ul { gap: 5px; }
+  #pausa-itens section > ul > li { padding-block: 5px 6px !important; }
+}
 #pausa-itens section > ul > li { position: relative; --ico: 42px; padding: 7px 12px 8px 62px; min-height: 44px; background: var(--plate); box-shadow: var(--rim); border-left: 4px solid var(--cor, #b9c46a); border-radius: 5px; }
 #pausa-itens section > ul > li.vazio { padding: 10px 14px; min-height: 0; color: var(--dim); background: none; box-shadow: none; border: 2px dashed var(--line); }
 #pausa-itens section > ul > li > .pc-ico { position: absolute; left: 10px; top: 8px; }
@@ -123,7 +132,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 #bau.evolucao .carta { border-color: var(--fire); }
 #bau.evolucao #bau-titulo { color: var(--hot); }
 /* tamanho do painel, nas opções */
-#xp, #esquerda, #direita, #cadeia, #aviso, #guia, #chefes, .vida-elite > div, .pc-veil > * { zoom: var(--painel, 1); }
+#xp, #esquerda, #direita, #cadeia, #aviso, #ajuste, #guia, #chefes, .vida-elite > div, .pc-veil > * { zoom: var(--painel, 1); }
 
 /* sobre uma cadeia o fundo é fogo vivo: contorno escuro por trás das letras, não só sombra */
 #cadeia, #tempo, #guia, #aviso { -webkit-text-stroke: 5px var(--bg); paint-order: stroke fill; }
@@ -145,6 +154,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 #guia.agora strong { color: var(--fire); font-size: 44px; }
 #guia.recusa strong { color: var(--danger); }
 
+#ajuste { position: absolute; left: 12px; bottom: 12px; padding: 6px 10px; border-radius: 4px; font-size: 14px; background: rgb(6 7 5 / 0.8); color: var(--text); }
 #aviso { position: absolute; top: 214px; left: 0; right: 0; text-align: center; font: 700 32px/1.2 var(--display); color: var(--danger); }
 
 /* baú: a caixa treme, abre, a luz sai e o item sobe dela. Leva 0,9 s e só acontece uma vez */
@@ -202,3 +212,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 .fps-mais dl div { display: flex; justify-content: space-between; gap: 6px; white-space: nowrap; }
 .fps-mais dt { color: var(--dim); }
 .fps-mais dd { font-weight: 700; }
+
+/* com uma tela por cima, a dica e o painel não disputam atenção pelas frestas */
+.pc:has(> .pc-veil:not([hidden])) :is(#guia, #cadeia, #aviso, #ajuste), .pc:has(> #pausa:not([hidden])) #esquerda { visibility: hidden; }
+/* opções e enciclopédia abertas da pausa: a pausa some por trás, senão os textos se misturam */
+.pc:has(> #menus:not([hidden])) .pc-veil { visibility: hidden; }

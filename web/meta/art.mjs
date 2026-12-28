@@ -1,5 +1,5 @@
 // Desenhos dos menus e do painel: os ícones e retratos das folhas de render/art e os sinais em SVG.
-import { ITEMS, SLOTS } from './data.mjs';
+import { FAMILIES, ITEMS } from './data.mjs';
 import { faceStyle, iconStyle } from '../render/art.mjs';
 
 const svg = (box, body, cls = '') => `<svg class="${cls}" viewBox="0 0 ${box} ${box}" aria-hidden="true">${body}</svg>`;
@@ -22,7 +22,8 @@ export function iconArt(id, { evolved = false, cls = '' } = {}) {
 }
 export const itemLabel = id => `<span class="pc-item">${iconArt(id)}<span>${ITEMS[id].name}</span></span>`;
 
-export const slotName = id => SLOTS[ITEMS[id].slot].name;
+/// 'Passiva', ou 'Arma' e a família dela: nas cartas toda arma dispara sozinha, então a mão de origem não importa.
+export const slotName = id => (ITEMS[id].slot === 'passive' ? 'Passiva' : `Arma, ${FAMILIES[ITEMS[id].family].name.toLowerCase()}`);
 
 /// Retrato do personagem; o que ainda não foi liberado aparece só em silhueta.
 export const portrait = (id, locked) => `<span class="pc-portrait${locked ? ' preso' : ''}" style="${faceStyle(id)}" aria-hidden="true"></span>`;

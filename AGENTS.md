@@ -67,6 +67,7 @@ O código existente é o melhor exemplo do estilo que compila.
 | `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
 | `showcase.mjs` | o fundo do menu: a partida de verdade, jogada por um robô |
 | `fps.mjs` | medidor de FPS no canto; F3 ou clique abre os detalhes. Cronometra `sim.step`, `draw` e `stamp` por fora (`notas/fps-notas.md`) |
+| `quality.mjs` | baixa a qualidade do desenho quando a placa não dá conta e a devolve depois (`notas/polimento-notas.md`) |
 | `result.mjs` | o resultado da partida com o que a simulação não soma: baús abertos e armas evoluídas |
 | `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons e os laços das armas que ficam ligadas |
 | `render/` | desenho em WebGL2; `from-sim.mjs` é o único de lá que conhece a simulação |

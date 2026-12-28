@@ -21,7 +21,8 @@ const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);
 `;
 export const LIT = `
 uniform sampler2D uLight;
-vec3 lightAt(vec4 clip) { return textureLod(uLight, clip.xy * 0.5 + 0.5, 0.0).rgb; }
+// teto suave: muitas luzes juntas chegam perto de 1,7 e param, sem lavar a cena de laranja
+vec3 lightAt(vec4 clip) { vec3 c = textureLod(uLight, clip.xy * 0.5 + 0.5, 0.0).rgb; float m = max(c.r, max(c.g, c.b)), k = max(m - 1.0, 0.0); return c * (min(m, 1.0) + 0.7 * k / (k + 0.7)) / max(m, 0.001); }
 `;
 // R: nuvens suaves; G: grão fino; B: perto de 1 na borda entre células; A: outra nuvem
 const DETAIL = `
@@ -116,6 +117,9 @@ void main() {
   c = mix(c, vec3(0.032, 0.028, 0.027) * (0.6 + 0.9 * f.g), burn * 0.86); blood *= 1.0 - burn;
   // luz; o relevo pega a direção de onde ela vem
   vec3 light = texture(uLight, vUv).rgb;
+  // o mesmo teto suave dos corpos (lightAt), mais baixo: o chão ocupa a tela e é ele que vira mancha
+  float top = max(light.r, max(light.g, light.b)), extra = max(top - 1.05, 0.0); light *= (min(top, 1.05) + 0.35 * extra / (extra + 0.6)) / max(top, 0.001);
+  light = mix(light, vec3(dot(light, vec3(0.35, 0.5, 0.15))), 0.5 * smoothstep(1.2, 2.6, top));
   if (uBump > 0.0) {
     vec3 w = vec3(0.4, 0.45, 0.3); vec2 e = 2.0 / vec2(textureSize(uLight, 0));
     vec2 way = vec2(dot(texture(uLight, vUv + vec2(e.x, 0.0)).rgb - texture(uLight, vUv - vec2(e.x, 0.0)).rgb, w), dot(texture(uLight, vUv - vec2(0.0, e.y)).rgb - texture(uLight, vUv + vec2(0.0, e.y)).rgb, w));
@@ -217,7 +221,7 @@ void main() {
     c = mix(c, vec3(1.9, 0.75, 0.12), smoothstep(0.48, 0.62, heat)); c = mix(c, vec3(2.6, 1.7, 0.6), smoothstep(0.62, 0.78, heat));
     o = vec4(c, 0.75) * edge * (0.35 + 0.65 * smoothstep(0.3, 0.5, heat));
     // só o fogo que fere o jogador tem contorno; o dele mesmo é mais apagado, porque vários se somam em volta dele
-    if (vTame > 0.5) o *= 0.42; else o += vec4(2.0, 0.5, 0.25, 1.0) * clamp(0.5 - (abs(d + 3.0) - 1.4) * uZoom, 0.0, 1.0) * 0.8;
+    if (vTame > 0.5) o *= 0.3; else o += vec4(2.0, 0.5, 0.25, 1.0) * clamp(0.5 - (abs(d + 3.0) - 1.4) * uZoom, 0.0, 1.0) * 0.8;
   } else if (kind == 2) {
     float cov = clamp(0.5 - (d + (texture(uDetail, vP / 60.0).b) * 5.0) * uZoom * 0.5, 0.0, 1.0);
     vec4 k = texture(uDetail, vP / 330.0 + 0.2); float crack = k.b + 0.5 * texture(uDetail, vP / 150.0).b;
@@ -305,6 +309,8 @@ uniform sampler2D uHorde, uHordeN, uWorldTex, uWorldN, uDetail; uniform float uT
 uniform vec4 uTintOf[15];  // cor do estado e quanto ela cobre
 uniform vec4 uLineOf[15];  // cor do contorno e largura
 uniform vec2 uGlowOf[15];  // quanto brilha sozinho; quanto o contorno brilha
+uniform float uBlaze;      // o mesmo para os corpos em chamas
+uniform float uCrowd;      // 1: poucos pavios acesos; perto de 0, centenas, e cada um brilha menos para a horda continuar legível
 out vec4 o;
 void main() {
   vec2 dx = dFdx(vUv), dy = dFdy(vUv);
@@ -312,6 +318,8 @@ void main() {
   vec4 c = world ? textureGrad(uWorldTex, vUv, dx, dy) : textureGrad(uHorde, vUv, dx, dy);
   vec3 n = world ? textureGrad(uWorldN, vUv, dx, dy).rgb : textureGrad(uHordeN, vUv, dx, dy).rgb;
   int look = int(vInfo.y); vec4 tint = uTintOf[look], line = uLineOf[look]; vec2 glow = uGlowOf[look];
+  if (look == 6 || (look >= 9 && look <= 11)) { tint.a *= 0.3 + 0.7 * uCrowd; glow.x *= 0.05 + 0.95 * uCrowd; glow.y *= 0.5 + 0.5 * uCrowd; line.a *= 0.65 + 0.35 * uCrowd; }
+  if (look == 2) { tint.a *= 0.55 + 0.45 * uBlaze; glow *= 0.35 + 0.65 * uBlaze; line.a *= 0.75 + 0.25 * uBlaze; }
   vec2 nn = (n.xy * 2.0 - 1.0) * vec2(vWay.w, 1.0);
   c.rgb *= mix(vec3(1.0), vTint, clamp((n.z - 0.72) / 0.28, 0.0, 1.0));
   float lum = dot(c.rgb, vec3(0.35, 0.5, 0.15));
@@ -322,6 +330,8 @@ void main() {
   vec3 lit = vLight * (0.8 + 0.2 * -nn.y + vWay.z * 0.95 * face);
   // perto do fogo a cor do corpo não pode lavar: a luz satura
   lit = 1.75 * (1.0 - exp(-max(lit, vec3(0.08)) / 1.45)); if (look == 13) lit = mix(lit, vec3(1.0), 0.45);
+  if (look == 6 || (look >= 9 && look <= 11)) lit = mix(vec3(min(dot(lit, vec3(0.35, 0.5, 0.15)), 1.0)), lit, uCrowd);
+  if (look == 2) lit = mix(vec3(dot(lit, vec3(0.4, 0.45, 0.15))) * vec3(0.95, 0.75, 0.62), lit, uBlaze);
   vec3 base = c.rgb;
   c.rgb = base * lit + min(vLight, vec3(2.0)) * c.a * vWay.z * 0.2 * pow(max(face, 0.0), 3.0);
   if (look == 1 || look == 7 || look == 14) { // molhado de óleo: reflexo que escorre
@@ -332,7 +342,7 @@ void main() {
     c.rgb += c.a * (vec3(0.35, 0.62, 0.75) * rim * (0.3 + 0.7 * vLight) + vLight * step(0.93, dot(nn, vec2(-0.5, -0.8)) + 0.25 * texture(uDetail, vUv * 60.0).r));
   } else if (look == 2) { // em chamas: carvão com brasa
     float e = texture(uDetail, vUv * vec2(70.0, 50.0) + vec2(0.0, uTime * 0.35)).r;
-    c.rgb = mix(c.rgb, c.a * vec3(2.2, 0.62, 0.08), smoothstep(0.5, 0.66, e) * 0.8);
+    c.rgb = mix(c.rgb, c.a * vec3(2.2, 0.62, 0.08), smoothstep(mix(0.58, 0.5, uBlaze), 0.68, e) * 0.8);
   } else if (look == 12) {
     float e = texture(uDetail, vUv * vec2(90.0, 65.0)).r; e = pow(1.0 - min(1.0, abs(e - 0.5) * 7.0), 2.0); c.rgb += c.a * vec3(1.15, 0.3, 0.05) * e * vInfo.x * vInfo.x;
   }
@@ -437,7 +447,7 @@ void main() {
   vec2 p = aA.xy + aA.zw * slip, c = corner(), dir = vec2(1.0, 0.0);
   float size = mix(aB.z, aB.w, 1.0 - (1.0 - f) * (1.0 - f)), long_ = 1.0;
   vUv = c;
-  if (kind == 0 || kind == 1 || kind == 6 || kind == 8 || kind == 9) { p.y -= aC.z * t; p.x += (kind == 0 ? 9.0 : 0.0) * t * t * 0.4; float a = aC.y * 6.283 + (aC.y - 0.5) * t * 1.4; dir = vec2(cos(a), sin(a)); }
+  if (kind == 0 || kind == 1 || kind == 6 || kind == 8 || kind == 9 || kind == 10) { p.y -= aC.z * t; p.x += (kind == 0 ? 9.0 : 0.0) * t * t * 0.4; float a = aC.y * 6.283 + (aC.y - 0.5) * t * 1.4; dir = vec2(cos(a), sin(a)); }
   else if (kind == 2) { p.y -= aC.z * t; vec2 v = aA.zw * exp(-aC.w * t) - vec2(0.0, aC.z); p.x += sin(t * 5.0 + aC.y * 40.0) * 5.0 * f; float s = length(v); dir = s > 1.0 ? v / s : dir; long_ = 1.0 + min(s * 0.016, 5.0); }
   else if (kind == 3 || kind == 7) { // sobe, cai e quica uma vez
     float T = max(aC.z / 260.0, 0.05), k = mod(t, 2.0 * T), n = floor(t / (2.0 * T)), h = n < 1.0 ? aC.z * k - 130.0 * k * k : n < 2.0 ? 0.3 * (aC.z * k - 130.0 * k * k) : 0.0;
@@ -464,14 +474,15 @@ void main() {
   }
   if (kind == 4) { float star = pow(max(0.0, 1.0 - abs(vUv.x) * 1.0), 3.0) * exp(-abs(vUv.y) * 26.0) + pow(max(0.0, 1.0 - abs(vUv.y)), 3.0) * exp(-abs(vUv.x) * 26.0); float k = pow(max(0.0, 1.0 - l), 2.6); o = vec4(vec3(3.4, 2.5, 1.5) * (k + star * 0.7) * g * g * mix(1.0, 0.3, uCalm), 0.0); return; }
   vec2 u = vUv * 0.21 + vec2(s * 7.0, s * 13.0); float n = texture(uDetail, u + vec2(0.0, f * 0.05)).r, m = texture(uDetail, u * 2.3 + f * 0.12).a, puff = n * 0.65 + m * 0.35;
-  if (kind == 1 || kind == 9) {
+  if (kind == 1 || kind == 9 || kind == 10) {
     // o calor cai com o tempo e o ruído come a bola pelas bordas
     float heat = (1.0 - l * l) * 1.25 + (puff - 0.5) * 1.9 - f * f * 0.9 - f * 0.95 - 0.1, a = smoothstep(-0.02, 0.2, heat);
     heat += (m - 0.5) * 0.9 * smoothstep(0.0, 0.3, heat);
     vec3 c = mix(vec3(0.045, 0.03, 0.03), vec3(0.75, 0.1, 0.012), smoothstep(0.1, 0.36, heat)); c = mix(c, vec3(1.9, 0.52, 0.05), smoothstep(0.3, 0.52, heat)); c = mix(c, vec3(2.8, 1.35, 0.24), smoothstep(0.5, 0.75, heat)); c = mix(c, vec3(3.8, 2.9, 1.5), smoothstep(0.75, 1.15, heat));
     c = mix(c * vec3(0.95, 0.72, 0.55), c, uHeat) * (0.4 + 0.6 * uHeat);
+    if (kind == 10) c = mix(c.bgr * vec3(1.0, 1.0, 1.25) + vec3(0.0, 0.05, 0.2), c, smoothstep(0.2, 0.62, f + (s - 0.5) * 0.2));
     if (kind == 9) c = c.grb * vec3(0.35, 0.3, 1.0) + c.brg * vec3(0.7, 0.2, 0.7) + c.r * vec3(0.55, 0.06, 0.5);
-    o = vec4(c, 1.0) * a * smoothstep(1.0, 0.82, l) * mix(0.96, 0.75, uCalm); return;
+    o = vec4(c, 1.0) * a * smoothstep(1.0, 0.82, l) * mix(0.96, 0.75, uCalm) * (0.6 + 0.4 * uHeat); return;
   }
   float dense = smoothstep(1.0, 0.1, l + (0.5 - puff) * 1.5) * smoothstep(0.0, 0.06, f);
   // a luz de cima desenha o volume da nuvem
@@ -563,7 +574,7 @@ void main() { o = vColor * smoothstep(1.0, 1.0 - vSoft, length(vUv)); }`;
 // ---- anéis das reações ----
 // Tipos: 0 explosão, 1 plasma, 2 estilhaço, 3 vapor, 4 curto-circuito, 5 piche, 6 supercondutor,
 // 7 granada criogênica, 8 tambor, 9 jato do lança-chamas, 10 elite, 11 uivo, 12 limpeza do Faxineiro,
-// 13 pancada no chão, 14 placa quebrada, 15 terra que se abre.
+// 13 pancada no chão, 14 placa quebrada, 15 terra que se abre, 16 fragmentação.
 export const FLASH_VS = `${HEAD}${CAMERA}
 layout(location=0) in float aX; layout(location=1) in float aY; layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC; layout(location=2) in float aVx;
 uniform float uLife;
@@ -602,6 +613,7 @@ void main() {
     else if (vKind == 12) { k = vec3(0.55, 0.85, 0.82); d = max(abs(l - reach) - 5.0, abs(fract(a * 3.8197) - 0.5) * 2.0 - 0.6); soft = 0.12; }
     else if (vKind == 13) { k = vec3(0.86, 0.78, 0.64); d = abs(l - reach) - 9.0 * g; soft = 0.4; }
     else if (vKind == 14) { k = vec3(0.85, 0.9, 0.86); float s = abs(mod(a + 0.3, 0.5236) - 0.2618) * l; d = max(s - 9.0 * g * (1.0 - l / (r * 1.1)), abs(l - reach) - r * 0.18); soft = 0.3; }
+    else if (vKind == 16) { k = vec3(1.0, 0.3, 0.42); float s = abs(mod(a - 0.2, 0.7854) - 0.3927); s = (0.3927 - s) * l; d = min(max(s - 5.0 * g * (1.0 - l / (r * 1.2)), l - r * 1.15), abs(l - reach) - 3.0 * g); soft = 0.0; } // fragmentação: estrela de oito pontas e anel
     else if (vKind == 15) { k = vec3(0.72, 0.58, 0.38); d = max(abs(l - r * (1.0 - 0.6 * f)) - 2.0, abs(fract(a * 1.2732) - 0.5) * 2.0 - 0.6); soft = 0.0; }
     else { k = vec3(1.0, 0.42, 0.38); d = min(abs(l - reach), abs(l - reach * 0.75)) - 2.5; soft = 0.15; }
     float line = g * clamp(0.5 - d * uZoom, 0.0, 1.0);
