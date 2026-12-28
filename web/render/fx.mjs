@@ -51,6 +51,22 @@ export const BURSTS = {
   },
   elite(p, x, y, r) { p.light(x, y, r * 3, [2, 1.4, 0.4], 0.6); p.around(18, (c, s) => p.spark(PUFF.ember, x, y, c * r * rnd(1, 4), s * r * rnd(1, 3), 0, rnd(0.6, 1.2), 2, 0.6, 40, 2.6)); },
   muzzle(p, x, y, r, angle) { p.spark(PUFF.flash, x, y, 0, 0, 0, 0.09, 30, 16); for (let i = 0; i < 3; i++) p.cloud(PUFF.smoke, x, y, Math.cos(angle) * rnd(10, 70), Math.sin(angle) * rnd(10, 70), 0, rnd(0.5, 1), 4, 15, 14, 3); p.light(x, y, 190, [2.2, 1.4, 0.7], 0.12, 0.8); },
+  // ---- armas automáticas: discretas, porque seis disparam ao mesmo tempo ----
+  puff(p, x, y, r, angle) { p.around(4, (c, s) => p.cloud(PUFF.dust, x + c * r * 0.3, y + s * r * 0.25, c * r + Math.cos(angle) * 30, s * r * 0.8 + Math.sin(angle) * 30, 0, rnd(0.4, 0.8), r * 0.15, r * 0.5, 8, 3)); p.light(x, y, 90, [1.4, 1, 0.6], 0.12, 0.4); },
+  tick(p, x, y, r) { p.spark(PUFF.flash, x, y, 0, 0, 0, 0.06, r, r * 0.5); if (Math.random() < 0.35) p.light(x, y, 110, [1.8, 1.2, 0.5], 0.08, 0.6); },
+  frostShot(p, x, y, r, angle) { p.around(9, () => { const a = angle + rnd(-0.5, 0.5), v = rnd(80, 320); p.spark(PUFF.ice, x + Math.cos(a) * 16, y + Math.sin(a) * 12 - 10, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.3, 0.6), rnd(1.6, 3), 1, 20, 3); }); p.light(x, y, 130, [0.5, 1.2, 1.6], 0.16, 0.6); },
+  shotgun(p, x, y, r, angle) {
+    const mx = x + Math.cos(angle) * 24, my = y + Math.sin(angle) * 17 - 12; p.spark(PUFF.flash, mx, my, 0, 0, 0, 0.08, 38, 20);
+    for (let i = 0; i < 4; i++) { const a = angle + rnd(-0.4, 0.4), v = rnd(120, 340); p.spark(PUFF.fire, mx, my, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.12, 0.22), 6, 17, 0, 3); }
+    p.around(7, () => { const a = angle + rnd(-0.45, 0.45), v = rnd(200, 620); p.spark(PUFF.ember, mx, my, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.15, 0.4), 1.6, 0.5, 10, 3); });
+    p.around(3, () => { const a = angle + rnd(-0.3, 0.3); p.cloud(PUFF.smoke, mx, my, Math.cos(a) * 90, Math.sin(a) * 90, 0.03, rnd(0.5, 0.9), 6, 22, 10, 3); }); p.light(mx, my, 210, [2.1, 1.3, 0.6], 0.13, 0.9);
+  },
+  hit(p, x, y) { p.around(3, (c, s) => p.spark(PUFF.ember, x, y, c * rnd(60, 200), s * rnd(40, 140), 0, rnd(0.12, 0.28), 1.5, 0.5, 10, 3)); },
+  crit(p, x, y, r) { p.spark(PUFF.flash, x, y, 0, 0, 0, 0.14, r, r * 0.3); p.around(9, (c, s) => p.spark(PUFF.ember, x, y, c * rnd(180, 420), s * rnd(140, 340), 0, rnd(0.2, 0.42), 2.3, 0.6, 14, 3)); p.light(x, y, 110, [2, 1.5, 0.5], 0.16, 0.8); },
+  discharge(p, x, y, r) { p.spark(PUFF.flash, x, y, 0, 0, 0, 0.16, r * 0.9, r * 0.5); p.spark(PUFF.wave, x, y, 0, 0, 0, 0.35, r * 0.3, r * 1.2); p.around(26, (c, s) => p.spark(PUFF.ember, x + c * r * 0.4, y + s * r * 0.4, c * r * rnd(1, 4), s * r * rnd(1, 3), 0, rnd(0.25, 0.6), 1.9, 0.5, 20, 3)); p.light(x, y, r * 2.6, [1.7, 1.6, 0.7], 0.3, 1); },
+  spring(p, x, y, r) { p.spark(PUFF.wave, x, y, 0, 0, 0, 0.3, r * 0.4, r * 1.2); p.around(20, (c, s, q) => p.spark(PUFF.debris, x + c * r * q, y + s * r * q * 0.9, c * 50, s * 40, 0, rnd(0.6, 1.1), rnd(2, 4), 2, rnd(130, 280), 1.4)); p.around(9, (c, s, q) => p.cloud(PUFF.dust, x + c * r * q, y + s * r * q, c * 40, s * 30, 0, 0.8, r * 0.12, r * 0.34, 14, 2)); p.light(x, y, r * 2, [1.3, 1, 0.8], 0.2, 0.6); },
+  /// Por cima do jato comum: miolo quase branco e gotas que caem acesas.
+  napalm(p, x, y, r, angle) { for (let i = 0; i < 3 + 3 * p.density; i++) { const a = angle + rnd(-0.2, 0.2), v = r * rnd(2.4, 3.6); p.spark(PUFF.fire, x + Math.cos(a) * 20, y + Math.sin(a) * 16 - 8, Math.cos(a) * v, Math.sin(a) * v, i * 0.01, rnd(0.45, 0.7), 7, r * rnd(0.2, 0.3), 24, 2.2); } p.around(5, () => { const a = angle + rnd(-0.4, 0.4), v = r * rnd(1.5, 3.4); p.spark(PUFF.debris, x, y - 8, Math.cos(a) * v, Math.sin(a) * v, 0, rnd(0.5, 0.9), 2.4, 1.4, 90, 2); }); p.light(x + Math.cos(angle) * r * 0.5, y + Math.sin(angle) * r * 0.5, r * 1.8, [2.4, 1.2, 0.4], 0.22, 0.9); },
   oil(p, x, y, r) { p.around(10, (c, s) => p.spark(PUFF.debris, x, y, c * r * rnd(0.6, 1.8), s * r * rnd(0.5, 1.4), 0, rnd(0.5, 0.9), rnd(2, 4), 1, rnd(50, 130), 1.6)); },
   smoke(p, x, y, r) { p.cloud(PUFF.smoke, x, y, 0, 0, 0, 1.4, r * 0.3, r, 22); },
 };

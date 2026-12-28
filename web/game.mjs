@@ -1,13 +1,14 @@
 // A página do jogo: entrada, passo fixo, cartas, pausa e a passagem entre menus e partida.
 // Quem desenha é render/, quem toca é audio/, quem guarda o progresso é meta/, e as regras do jogo
 // ficam na simulação em Blood (sim.mjs faz a ponte).
-import { Sim, H, Z, BOSS, EVENT, OVER, PICK, ITEM_IDS, STEP } from './sim.mjs';
+import { Sim, H, Z, BOSS, EVENT, EVOLUTIONS, OVER, PICK, ITEM_IDS, STEP } from './sim.mjs';
 import { createRenderer } from './render/renderer.mjs';
 import { loadArt } from './render/art.mjs';
 import { optionsFromSim, sectionsFromSim, SimFrames } from './render/from-sim.mjs';
 import { createAudio } from './audio/audio.mjs';
-import { createEventSounds, createSoundLog } from './sound.mjs';
+import { createEventSounds, createSoundLog, loopsOf } from './sound.mjs';
 import { createFeel } from './feel.mjs';
+import { createTally } from './result.mjs';
 import { createEffects } from './effects.mjs';
 import { createGuide, canGuide } from './guide.mjs';
 import { createTips } from './tips.mjs';
@@ -165,7 +166,7 @@ function curtain() {
 function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false } = {}) {
   curtain();
   sim.restart(seed, config);
-  run = { config, practice, ending: 0 };
+  run = { config, practice, ending: 0, tally: createTally() };
   menus.hide();
   late = 0; paused = false; chests = [];
   guide = !practice && store.prefs.tips && canGuide(sim) ? createGuide(sim) : null;
@@ -185,7 +186,7 @@ function startRun(config, { seed = (Math.random() * 1e6) | 0, practice = false }
 /// Fecha a partida e passa o resultado aos menus, uma única vez.
 function finishRun(quit = false) {
   if (!run) return;
-  const { practice, wonLevel } = run, result = { ...sim.result(), quit, ...(wonLevel && { wonLevel }) };
+  const { practice, wonLevel, tally } = run, result = { ...tally.result(sim), quit, ...(wonLevel && { wonLevel }) };
   run = null; paused = false;
   release();
   $('painel').hidden = $('subir').hidden = $('pausa').hidden = $('bau').hidden = $('vitoria').hidden = true;
@@ -204,7 +205,7 @@ function openVictory() {
   opened = performance.now();
   release();
   run.wonLevel = sim.w[H.level];
-  const result = sim.result(), { character, threat } = run.config;
+  const result = run.tally.result(sim), { character, threat } = run.config;
   $('vitoria-partida').textContent = `${CHARACTERS[character].name}, ameaça ${threat}, nível ${result.level}`;
   $('vitoria-numeros').innerHTML = [[formatTime(result.time), 'de partida'], [formatNumber(result.kills), 'abates'], [formatNumber(result.bestChain), 'maior cadeia']]
     .map(([n, label]) => `<div><dd>${n}</dd><dt>${label}</dt></div>`).join('');
@@ -234,7 +235,7 @@ function setPaused(on) {
 }
 
 function askLeave() {
-  const { total } = scrapFor(readResult(sim.result()));
+  const { total } = scrapFor(readResult(run.tally.result(sim)));
   $('sair-texto').textContent = run.practice ? 'É uma partida de teste: nada dela será guardado.'
     : `Ela termina agora e não dá para voltar. Você leva ${formatNumber(total)} de sucata e as conquistas que já cumpriu.`;
   $('sair').showModal();
@@ -306,6 +307,7 @@ const marks = {};
 function step(input = readInput()) {
   if (guide?.locked && input.fire) { input.fire = false; guide.refuse(); }
   sim.step(input);
+  run.tally.listen(sim);
   sounds.listen(sim);
   feel.listen(sim);
   effects.listen(sim);
@@ -364,7 +366,7 @@ function frame(ms) {
 function turn(ms) {
   const t = ms / 1000, passed = Math.max(0, t - last);
   last = t;
-  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1 }); if (!run) showcase.frame(t, passed); return; }
+  if (!inRun()) { audio.frame({ horde: 0, chain: 0, mult: 1, loops: {} }); if (!run) showcase.frame(t, passed); return; }
   let steps = 0;
   if (!paused && !waiting()) {
     late = Math.min(late + passed * feel.speed(passed), MAX_STEPS * STEP);
@@ -377,7 +379,7 @@ function turn(ms) {
   sounds.flush(w[H.px], w[H.py]);
   // com a Ganância as faixas são menores: o som recebe a cadeia na medida das faixas normais
   const ease = 1 - sim.stat(GREED, sim.level(GREED), 0);
-  audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult] });
+  audio.frame({ horde: w[H.nz], chain: w[H.chain] / ease, mult: w[H.mult], loops: w[H.over] ? {} : loopsOf(sim) });
   if (ended()) endRun();
 }
 const ended = () => run.ending > (sim.w[H.over] === OVER.won ? WIN_PAUSE : DEATH_PAUSE);
@@ -464,7 +466,20 @@ const debug = {
   /// Mostra a tela do baú com um item e um nível, sem mexer na partida.
   bau(item, nivel) { if (!run) debug.recomecar(); chests.push([item, nivel]); debug.avancar(0); },
   /// O que a partida atual devolveria aos menus agora.
-  resultado: () => sim.result(),
+  resultado: () => run?.tally.result(sim) ?? sim.result(),
+  /// Dá qualquer arma ou passiva na partida atual: jogo.dar('saw', 5), jogo.dar('saw', 5, true) já evoluída, jogo.dar({ saw: 5, loader: 1 }).
+  /// Sem nada, devolve os id. A partida passa a ser de teste e não vale progresso.
+  dar(item, nivel = 5, evoluida = false) {
+    if (item === undefined) return ITEM_IDS;
+    if (!run) debug.recomecar();
+    run.practice = true; tips = finds = null;
+    for (const [id, n] of Object.entries(typeof item === 'string' ? { [item]: nivel } : item)) {
+      const i = ITEM_IDS.indexOf(id);
+      if (i < 0) throw new RangeError(`item desconhecido: ${id}`);
+      sim.w[H.items + i] = n;
+      if (EVOLUTIONS[i]) sim.w[H.evolved + i] = evoluida ? 1 : 0;
+    }
+  },
   semfim: goEndless,
   escolher: i => { opened = 0; pick(i); },
 };

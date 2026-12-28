@@ -85,11 +85,11 @@ priv fn step_player(mut w: [f32], input: Input, dt: f32) {
         // os outros dois acertam na hora: ver step_beams
         let id = w[H_FIRE_ITEM].to_u64()
         if id == ITEM_MISSILE {
-            w[H_FIRE_CD] = stat(w, id, 2) * cooldown_scale(w)
+            w[H_FIRE_CD] = stat(w, id, 2) * recharge(w, id)
             fire_missile(mut w, aim)
         }
         if id == ITEM_MORTAR {
-            w[H_FIRE_CD] = stat(w, id, 2) * cooldown_scale(w)
+            w[H_FIRE_CD] = stat(w, id, 2) * recharge(w, id)
             let tx = std.f32.clamp(input.mx, 0.0, WORLD_W)
             let ty = std.f32.clamp(input.my, 0.0, WORLD_H)
             fire_mortar(mut w, tx, ty)

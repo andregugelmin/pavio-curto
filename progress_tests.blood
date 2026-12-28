@@ -11,8 +11,8 @@ test "a curva de nivel sobe sempre e bate com o ritmo pedido" {
     }
     // XP somado até o nível 2, o 10 e o 20; o robô mede os tempos em que isso acontece
     assert xp_to_next(1.0) <= 30.0
-    assert at_10 > 3000.0 && at_10 < 6000.0
-    assert total > 40000.0 && total < 70000.0
+    assert at_10 > 3000.0 && at_10 < 7500.0
+    assert total > 40000.0 && total < 85000.0
 }
 
 test "o fragmento longe fica no chao, e perto e puxado e recolhido" {
@@ -243,9 +243,20 @@ test "o Colete aumenta a vida maxima e cura o que aumentou" {
     let w = empty_world()
     w[H_HP] = 50.0
     give_item(mut w, ITEM_VEST)
-    assert w[H_HP_MAX] == 115.0
-    assert w[H_HP] == 65.0
+    assert w[H_HP_MAX] == 112.0
+    assert w[H_HP] == 62.0
     give_item(mut w, ITEM_VEST)
-    assert w[H_HP_MAX] == 130.0
-    assert w[H_HP] == 80.0
+    assert w[H_HP_MAX] == 124.0
+    assert w[H_HP] == 74.0
+}
+
+test "a outra metade de uma evolucao comecada sai mais nas cartas; o resto pesa um" {
+    let w = empty_world()
+    set_item(mut w, ITEM_MORTAR, 1)
+    let pair = evolution_passive(ITEM_MORTAR)
+    assert completes_pair(w, pair)
+    assert !completes_pair(w, ITEM_MAGNET)
+    assert !completes_pair(w, ITEM_CRYO)
+    set_item(mut w, evolution_passive(ITEM_CRYO), 1)
+    assert completes_pair(w, ITEM_CRYO)
 }

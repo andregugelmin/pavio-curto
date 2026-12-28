@@ -3,7 +3,7 @@
 // Contrato com a partida (detalhes em notas/menus-notas.md):
 //   buildConfig(progress, personagem, ameaça) → RunConfig, o que a partida recebe;
 //   applyResult(progress, RunResult) → { progress, summary }, o que ela devolve.
-import { ACHIEVEMENTS, BASE_BONUS, BASE_RULES, BOSSES, CHARACTERS, ITEMS, SCRAP, THREATS, UPGRADES } from './data.mjs';
+import { ACHIEVEMENTS, BASE_BONUS, BASE_RULES, BOSSES, CHARACTERS, EVOLVED, ITEMS, SCRAP, THREATS, UPGRADES } from './data.mjs';
 
 export const CONTRACT_VERSION = 1;
 export const MAX_THREAT = THREATS.length;
@@ -126,6 +126,9 @@ export function readResult(raw) {
     // nível na hora da vitória: o modo sem fim continua a partida e não pode tirar o que ela já valeu
     wonLevel: raw.wonLevel === undefined ? whole('level', 1) : whole('wonLevel', 1),
     bosses: [...new Set(raw.bosses)],
+    // o que a página junta ao resultado da simulação (../result.mjs); partida antiga não traz
+    chests: raw.chests === undefined ? 0 : whole('chests', 0),
+    evolved: Array.isArray(raw.evolved) ? [...new Set(raw.evolved)].filter(id => typeof id === 'string' && Object.hasOwn(EVOLVED, id)) : [],
     // cartas de sucata, que só saem com tudo no máximo
     scrap: raw.scrap === undefined ? 0 : whole('scrap', 0),
   };
@@ -147,6 +150,9 @@ const CHECKS = {
   level: (r, v) => r.level >= v,
   levelMax: (r, v) => (r.wonLevel ?? r.level) <= v,
   threat: (r, v) => r.threat >= v,
+  chests: (r, v) => (r.chests ?? 0) >= v,
+  evolutions: (r, v) => (r.evolved?.length ?? 0) >= v,
+  evolution: (r, v) => Boolean(r.evolved?.includes(v)),
   boss: (r, v) => r.bosses.includes(v),
   won: (r, v) => r.won === v,
   character: (r, v) => r.character === v,
@@ -163,6 +169,9 @@ export function describe(when) {
   if (when.kills) parts.push(`abata ${formatNumber(when.kills)} zumbis`);
   if (when.bestChain) parts.push(`faça uma cadeia de ${formatNumber(when.bestChain)}`);
   if (when.level) parts.push(`chegue ao nível ${when.level}`);
+  if (when.chests) parts.push(when.chests > 1 ? `abra ${when.chests} baús` : 'abra um baú');
+  if (when.evolutions) parts.push(when.evolutions > 1 ? `evolua ${when.evolutions} armas` : 'evolua uma arma');
+  if (when.evolution) parts.push(`evolua ${ITEMS[when.evolution].name} para ${EVOLVED[when.evolution].name}`);
   let text = parts.join(' e ');
   if (when.character) text += ` com ${CHARACTERS[when.character].article} ${CHARACTERS[when.character].name}`;
   if (when.threat) text += when.threat === MAX_THREAT ? ` na ameaça ${MAX_THREAT}` : ` na ameaça ${when.threat} ou maior`;

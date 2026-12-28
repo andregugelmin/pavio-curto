@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ACHIEVEMENTS, BASE_BONUS, BASE_RULES, ITEMS, UPGRADES } from '../data.mjs';
-import { applyResult, buildConfig, buyUpgrade, describe, hasCharacter, hasItem, newProgress, readResult, scrapFor } from '../rules.mjs';
+import { applyResult, buildConfig, buyUpgrade, describe, hasCharacter, hasItem, newProgress, readResult, scrapFor, unlockedBy } from '../rules.mjs';
 import { run, victory } from './helpers.mjs';
 
 const freeze = o => { Object.values(o).forEach(v => typeof v === 'object' && v && freeze(v)); return Object.freeze(o); };
@@ -23,10 +23,11 @@ test('ameaça aumenta a sucata em 10% por nível acima do primeiro, menos a das 
   assert.deepEqual([s.threat, s.cards, s.total], [50, 30, 180]);
 });
 
-test('cadeia de 400 libera a Carga de demolição', () => {
+test('a cadeia que a conquista pede libera a Carga de demolição', () => {
+  const goal = unlockedBy('item', 'charge').when.bestChain;
   assert.equal(hasItem(newProgress(), 'charge'), false);
-  assert.equal(hasItem(applyResult(newProgress(), run({ bestChain: 399 })).progress, 'charge'), false);
-  const { progress, summary } = applyResult(newProgress(), run({ bestChain: 400 }));
+  assert.equal(hasItem(applyResult(newProgress(), run({ bestChain: goal - 1 })).progress, 'charge'), false);
+  const { progress, summary } = applyResult(newProgress(), run({ bestChain: goal }));
   assert.equal(hasItem(progress, 'charge'), true);
   assert.ok(summary.unlocked.some(u => u.kind === 'item' && u.id === 'charge'));
 });

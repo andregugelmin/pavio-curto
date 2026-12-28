@@ -69,7 +69,8 @@ pub fn explode(mut w: [f32], mut z: [f32], g: [i32], b: Blast) {
                     let d = std.f32.sqrt(d2) + 0.001
                     let f = 1.0 - d / b.radius
                     let hit = b.damage * (0.25 + 0.75 * f)
-                    if kind == KIND_ARMORED { hit *= ARMOR }
+                    // a armadura só protege quem está limpo: óleo, fogo, gelo e choque entram pelas frestas
+                    if kind == KIND_ARMORED && z[o + Z_STATE] == STATE_NONE && z[o + Z_FUSE] == 0.0 { hit *= ARMOR }
                     if is_held(z[o + Z_STATE]) { hit *= 1.0 + stat(w, ITEM_ICEBREAKER, 0) }
                     let alive = z[o + Z_HP] > 0.0
                     wound(w, mut z, o, hit)
@@ -265,6 +266,8 @@ priv fn chain_of(mut w: [f32], origin: f32) -> Option<u64> {
 /// Anota na cadeia que algo preparado reagiu: um zumbi com estado, ou um barril que o jogador plantou.
 /// É o que separa uma cadeia feita de preparo de uma pilha de tiros.
 priv fn note_reaction(mut w: [f32], origin: f32, n: f32) {
+    // o Combustível devolve recarga: cada reação aproxima o próximo preparo
+    w[H_PREP_CD] -= stat(w, ITEM_FUEL, 1)
     if chain_of(mut w, origin) is .Some(o) {
         w[o + 6] += n
         w[o + 2] = 0.0

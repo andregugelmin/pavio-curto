@@ -1,5 +1,5 @@
 // O que o jogador já encontrou, para a enciclopédia. Só lê a simulação e avisa o que é novo.
-import { H, Z, KIND, HIVELING, STATE, EVENT, BOSSES } from './sim.mjs';
+import { H, Z, KIND, HIVELING, STATE, EVENT, BOSSES, ITEM_IDS } from './sim.mjs';
 
 const REACTIONS = {
   [EVENT.pop]: 'deflagration', [EVENT.shortCircuit]: 'shortCircuit', [EVENT.tar]: 'tar', [EVENT.vapor]: 'vapor',
@@ -30,6 +30,7 @@ export function createDiscoveries(known, found) {
           if (Math.abs(z[o] - w[H.px]) > info.viewW * 0.45 || Math.abs(z[o + 1] - w[H.py]) > info.viewH * 0.45) continue;
           add(wanted.get(z[o + Z.kind])); add(states.get(z[o + Z.state]));
         }
+        ITEM_IDS.forEach((id, i) => { if (sim.level(i) > 0) add(`item-${id}`); if (sim.evolved(i)) add(`evo-${id}`); });
         const e = sim.sections.elites;
         for (let i = 0; i < w[e.count]; i++) add(`elite${w[e.base + i * e.stride + 5]}`);
       }

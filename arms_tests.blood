@@ -556,7 +556,7 @@ test "Soro cura, Couraca desconta o dano" {
     let g = grid()
     w[H_HP] = 50.0
     run(mut w, mut z, mut g, idle(), 60)
-    assert std.f32.abs(w[H_HP] - 51.3) < 0.05
+    assert std.f32.abs(w[H_HP] - 51.0) < 0.05
     set_item(mut w, ITEM_ARMOR, 5)
     let hp = w[H_HP]
     damage_player(mut w, 10.0)
@@ -568,9 +568,9 @@ test "Olho clinico fere o triplo na chance do nivel; Quebra-gelo so conta em que
     let z = zombies()
     let o = dummy(mut w, mut z, 50.0, 0.0)
     for _ in 0..500 { strike(mut w, mut z, o, plain_hit(ITEM_SAW, 10.0, 1.0), 0.0, 0.0) }
-    // 30% das vezes o triplo: 1,6 em média
+    // 40% das vezes o triplo: 1,8 em média
     let mean = (1.0e6 - z[o + Z_HP]) / 500.0
-    assert mean > 14.0 && mean < 18.0
+    assert mean > 16.0 && mean < 20.0
     let b = arm_world(ITEM_ICEBREAKER, 5)
     let y = zombies()
     let q = dummy(mut b, mut y, 50.0, 0.0)
@@ -579,12 +579,12 @@ test "Olho clinico fere o triplo na chance do nivel; Quebra-gelo so conta em que
     set_state(mut y, q, STATE_ICE, 3.0)
     y[q + Z_HP] = 1.0e6
     strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
-    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 250.0) < 0.5
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 500.0) < 0.5
     // piche e choque também contam
     set_state(mut y, q, STATE_TAR, 3.0)
     y[q + Z_HP] = 1.0e6
     strike(mut b, mut y, q, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
-    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 250.0) < 0.5
+    assert std.f32.abs(1.0e6 - y[q + Z_HP] - 500.0) < 0.5
 }
 
 test "a Serra empurra para longe do jogador, mesmo quem esta entre ele e a lamina" {
@@ -731,4 +731,38 @@ test "Prisma: o feixe acende encharcados e estilhaca congelados" {
         cracks += w[EVC0 + EV_SHATTER]
     }
     assert cracks == 1.0
+}
+
+test "golpe direto fere o dobro em quem esta preparado" {
+    let w = arm_world(ITEM_SAW, 1)
+    let z = zombies()
+    let dry = dummy(mut w, mut z, 50.0, 0.0)
+    let wet = dummy(mut w, mut z, 90.0, 0.0)
+    set_state(mut z, wet, STATE_OIL, 5.0)
+    strike(mut w, mut z, dry, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
+    strike(mut w, mut z, wet, plain_hit(ITEM_SAW, 100.0, 1.0), 0.0, 0.0)
+    assert std.f32.abs(1.0e6 - z[dry + Z_HP] - 100.0) < 0.5
+    assert std.f32.abs(1.0e6 - z[wet + Z_HP] - 100.0 * READY_FACTOR) < 0.5
+}
+
+test "arma evoluida recarrega mais depressa, e a Fita aumenta o que fica no chao" {
+    let w = arm_world(ITEM_TURRET, 5)
+    let plain = recharge(w, ITEM_TURRET)
+    w[H_EVO + ITEM_TURRET] = 1.0
+    assert std.f32.abs(recharge(w, ITEM_TURRET) - plain * EVOLVED_RECHARGE) < 0.0001
+    assert tape_size(w) == 1.0
+    set_item(mut w, ITEM_TAPE, 5)
+    assert std.f32.abs(tape_size(w) - 1.3) < 0.001
+}
+
+test "cada reacao devolve recarga ao preparador de quem tem Combustivel" {
+    let w = arm_world(ITEM_FUEL, 5)
+    w[H_PREP_CD] = 2.0
+    note_reaction(mut w, 0.0, 10.0)
+    let one = w[H_PREP_CD]
+    assert one < 2.0
+    let bare = empty_world()
+    bare[H_PREP_CD] = 2.0
+    note_reaction(mut bare, 0.0, 10.0)
+    assert bare[H_PREP_CD] == 2.0
 }

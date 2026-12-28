@@ -67,24 +67,27 @@ O código existente é o melhor exemplo do estilo que compila.
 | `effects.mjs` | dos eventos de reação para anéis e raios de vida curta |
 | `showcase.mjs` | o fundo do menu: a partida de verdade, jogada por um robô |
 | `fps.mjs` | medidor de FPS no canto; F3 ou clique abre os detalhes. Cronometra `sim.step`, `draw` e `stamp` por fora (`notas/fps-notas.md`) |
-| `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons |
+| `result.mjs` | o resultado da partida com o que a simulação não soma: baús abertos e armas evoluídas |
+| `sound.mjs`, `audio/` | de cada evento para um som; as receitas dos sons e os laços das armas que ficam ligadas |
 | `render/` | desenho em WebGL2; `from-sim.mjs` é o único de lá que conhece a simulação |
 | `render/tools/` | a arte, modelada por código; `bake.mjs` grava as folhas em `render/art/` |
 | `meta/`, `theme.css` | menus, enciclopédia (`codex.mjs`), teclas (`controls.mjs`), progresso salvo, opções; cores e fontes de tudo |
 
 - **Evento novo** pede uma linha em `EVENT_SOUNDS` (`sound.mjs`) e, se tiver desenho, uma em `effects.mjs`. `jogo.sons()` lista o que chegou, o que tocou e o que nunca tocou; `/?sons` mostra ao vivo.
 - **A arte sai de `node web/render/tools/bake.mjs`** (uns 25 s; `horde`, `world` ou `icons` refaz só uma folha). Não edite `render/art/` à mão.
-- **Arma ou passiva nova:** ícone em `ITEMS` de `render/tools/things.mjs`, com o id do item, e a evolução em `EVOLVED`. Sem ele a carta mostra a forma da categoria e nada quebra. Se for detonador, a arma na mão vai em `WEAPONS`, em `things.mjs` e em `render/renderer.mjs`. Depois rode o `bake`.
+- **Arma ou passiva nova:** linha em `ITEMS` de `meta/data.mjs` (família, `about`, `at3`, `at5`) e, se for o caso, em `EVOLVED`; a enciclopédia sai daí, e um teste confere os nomes com a simulação. Ícone em `items` e `evolved` de `render/tools/arsenal.mjs` (ou `ITEMS`/`EVOLVED` de `things.mjs`), com o id do item. Se for detonador, a arma na mão vai em `WEAPONS`, em `things.mjs` e em `render/renderer.mjs`. Depois rode o `bake`.
+- **Engenho da seção `arms`:** uma função em `DRAW` (`render/arsenal.mjs`), com as peças 3D em `pieces` (`tools/arsenal.mjs`) e áreas, feixes e rastros em `FIELD_FS`. Som: `FIRED` ou `PLACED` em `sound.mjs`; se fica ligado, uma linha em `LOOPS` (`audio/sounds.mjs`).
+- **Ver uma arma:** `jogo.dar('saw', 5)`, `jogo.dar('saw', 5, true)` já evoluída; `jogo.dar()` lista os id. A partida passa a ser de teste. `await p.vitrine(['saw', 'lance'], { evolved: true })`, do `passeio.mjs`, põe cada arma sozinha numa folha e devolve quantos ela atingiu.
 - **Projétil, item de chão ou barril novo:** objeto em `THINGS` (`things.mjs`) e uma linha em `THROWS`, `PICKS` ou `BARRELS` (`renderer.mjs`). Explosão nova é uma receita em `BURSTS` (`render/fx.mjs`).
 - **Inimigo novo:** figura em `render/tools/people.mjs` ou `horde.mjs`, linha em `KINDS` (`render/horde.mjs`), nome em `render/from-sim.mjs` e verbete em `meta/codex.mjs`.
 - **Estado novo:** `LOOKS` (`render/horde.mjs`), `LOOK_STYLE` (`renderer.mjs`) e, se tiver forma em volta do corpo, `AURA_FS` (`shaders.mjs`). Os vetores `[15]` do shader acompanham o tamanho de `LOOKS`. Confira em `render/demo.html?vitrine`, também com `&daltonico` e `&visao=deutan`: todo estado precisa se distinguir sem a cor.
 - **Cenário** fica em `render/scene.mjs` e é só visual, sem colisão.
-- **Ver um momento da partida:** no console, `const p = await import('/render/tools/passeio.mjs')`; `await p.comeca(42, 100)` joga até 100 s, `p.anda(30)` segue 30 quadros, `p.ate(w => w[22] > 80)` para na cadeia, `await p.mede(10000)` mede o quadro.
+- **Ver um momento da partida:** no console, `const p = await import('/render/tools/passeio.mjs')`; `await p.comeca(42, 100)` joga até 100 s, `p.anda(30)` segue 30 quadros, `p.ate(w => w[22] > 80)` para na cadeia, `await p.mede(10000, { items: p.SEIS, evolved: true })` mede o quadro com seis armas evoluídas.
 - **Tecla nova** vira um comando em `meta/controls.mjs`; os textos usam o comando, não a tecla, porque o jogador troca.
 - **`menus.finish` paga a cada chamada.** Quem vence e segue sem fim só passa por ele quando morre ou encerra; `wonLevel` guarda o nível da vitória.
 - **Preço, conquista ou sucata** mudam em `meta/data.mjs`. `RITMO=1 node --test web/meta/tests/pacing.test.mjs` mostra o efeito sobre carreiras gravadas. Mudou a dificuldade do jogo? Regrave: `node web/meta/tools/carreira.mjs 12 25 1 web/meta/tests/careers.json` (minutos, em segundo plano).
 - **Testes:** `node --test "web/**/*.test.mjs"`. Mudou o começo da partida ou uma arma inicial? O primeiro mostra se a lição ainda ensina.
-- **Medir com a aba oculta engana:** o navegador segura os quadros. O método está em `notas/marco2-pagina-notas.md` e os números mais novos em `notas/visual-notas.md`. Antes, veja se outra sessão está rodando o `smoke.mjs`: ele ocupa quase todos os núcleos e deixa o quadro mais lento.
+- **Medir com a aba oculta engana:** o navegador segura os quadros. O método está em `notas/marco2-pagina-notas.md` e os números mais novos em `notas/arsenal-pagina-notas.md`. Antes, veja se outra sessão está rodando o `smoke.mjs`: ele ocupa quase todos os núcleos e deixa o quadro mais lento.
 
 ## Buffers e funções exportadas
 

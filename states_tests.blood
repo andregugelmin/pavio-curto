@@ -300,3 +300,13 @@ test "fogo no chao fere o jogador, menos quem e a prova de fogo" {
     assert w[H_HP] == hp
     assert w[H_IN_FIRE] == 0.0
 }
+
+test "encharcado e em choque mordem menos, e o Sangue frio desconta de qualquer estado" {
+    let w = empty_world()
+    assert bite_of(w, STATE_NONE) == 1.0
+    assert std.f32.abs(bite_of(w, STATE_SHOCK) - SHOCK_BITE) < 0.001
+    let wet = bite_of(w, STATE_OIL)
+    set_item(mut w, ITEM_COLD, 5)
+    assert std.f32.abs(bite_of(w, STATE_OIL) - wet * 0.5) < 0.001
+    assert bite_of(w, STATE_NONE) == 1.0
+}

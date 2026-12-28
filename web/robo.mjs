@@ -157,6 +157,8 @@ const freezer = delay => () => {
       thrown = now; spot = crowd;
       return { ...move, mx: crowd.x, my: crowd.y, prep: true };
     }
+    // quem já está em cima vem antes do gelo lá longe
+    if (s.close >= 3 && s.near?.d < 80) return { ...move, mx: s.near.x, my: s.near.y, fire: true };
     const ice = densest(s, s.ice, 0, 500);
     if (since >= delay && since < 3 && (ice || since < 0.7)) {
       const t = ice ?? spot;
@@ -305,7 +307,7 @@ for (const [key, reach] of Object.entries({ c: 600, f: 170, g: 480, h: 480 })) {
 /// sorteio traz; `acaso` pega qualquer carta. São elas que medem a variedade: cada semente dá outra construção.
 for (const key of ['c', 'f', 'g', 'h']) {
   const base = strategies[key], family = base.name.slice(3).split(':')[0];
-  strategies[key + 'm'] = { ...base, name: `${key}m) ${family}, montando com o que vem`, pick: 'monta', prefer: null };
+  strategies[key + 'm'] = { ...base, name: `${key}m) ${family}, montando com o que vem`, pick: 'monta', suit: key, prefer: null };
   strategies[key + 'r'] = { ...base, name: `${key}r) ${family}, cartas ao acaso`, pick: 'acaso', prefer: null };
 }
 
@@ -315,15 +317,30 @@ export function chance(seed) {
   return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 }
 
-/// Quanto quem monta quer uma carta: primeiro as da mão, depois terminar o que começou, a passiva que evolui
-/// uma arma dele, arma nova enquanto tem poucas, e o resto conforme o sorteio.
-function appeal(sim, c, roll, first) {
+/// O que combina com o ataque de cada personagem, pelo que as cartas dizem: o que prepara, o que detona o que ele
+/// prepara e as passivas que aumentam a reação. Não há ordem: são muitas, e o sorteio decide quais vêm.
+const SUITS = {
+  // o que queima o óleo sozinho (fogo e choque) rouba a cadeia dele: fica de fora
+  c: [TRAIL, SPRINKLER, TARBALL, DRONE, MINES, TIMEBOMB, SWARM, CRYO, POWDER, FUEL, COLD, MIX, FUSE, TAPE],
+  f: [EMBERS, FIREWALL, COCKTAIL, BARREL, CHARGE, CAN, SPRINKLER, TARBALL, TRAIL, STORM, TESLA, COLD, FUEL, TAPE, POWDER, FUSE, CAPACITOR],
+  g: [LANCE, AURA, PULSE, TIMEBOMB, SWARM, DRONE, MINES, MISSILE, SPIKES, SAW, ICEBREAKER, SHRAPNEL, COLD, FUEL, POWDER, FUSE],
+  h: [STORM, FENCE, COIL, LANCE, AURA, PULSE, CAN, SPRINKLER, CAPACITOR, COLD, FUEL, ICEBREAKER, SCOPE, FUSE],
+};
+
+/// O que mantém qualquer um de pé.
+const GUARDS = [VEST, ARMOR, REGEN, BOOTS];
+
+/// Quanto quem monta quer uma carta. Primeiro o que combina com o ataque dele, depois terminar o que começou e
+/// a passiva que evolui uma arma dele; dentro disso, o sorteio.
+function appeal(sim, c, roll, first, suit) {
   if (c.item >= ITEMS.length) return sim.w[H.hp] < sim.w[H.hpMax] * 0.4 ? 50 : 0;
-  if (c.item === sim.fireItem || c.item === sim.prepItem || c.item === first) return 8 + roll * 2;
-  if (c.level > 1) return 5 + c.level + roll * 3;
-  if (Object.entries(EVOLUTIONS).some(([arm, e]) => e.passive === c.item && sim.level(+arm) > 0)) return 8 + roll * 2;
-  const arms = ITEMS.filter((it, i) => it.slot !== 'passiva' && sim.level(i) > 0).length;
-  return (c.slot !== 'passiva' && arms < 5 ? 5 : 3) + roll * 5;
+  const hand = c.item === sim.fireItem || c.item === sim.prepItem || c.item === first;
+  const evolves = EVOLUTIONS[c.item], partner = Object.entries(EVOLUTIONS).some(([arm, e]) => e.passive === c.item && sim.level(+arm) > 0 && !sim.evolved(+arm));
+  let v = roll * 2 + (hand ? 5 : suit.includes(c.item) ? 4 : GUARDS.includes(c.item) ? 3 : 0);
+  if (c.level > 1) v += c.level * 0.8;
+  if (partner && c.level === 1) v += 4;
+  if (evolves && !sim.evolved(c.item) && sim.level(evolves.passive) > 0) v += 2;
+  return v;
 }
 
 // quem só atira foge das que preparam sozinhas
@@ -331,11 +348,11 @@ const STATES = [CAN, CRYO, FLAME, TESLA, TRAIL, COIL, PULSE, COCKTAIL, SPRINKLER
 /// Que carta o robô escolhe. `strategy` traz `pick` ou a lista `prefer`; `roll` sorteia.
 export function pickCard(sim, strategy, roll = Math.random) {
   // a página passa só a lista
-  const { prefer, pick, first } = Array.isArray(strategy) || !strategy ? { prefer: strategy } : strategy;
+  const { prefer, pick, first, suit } = Array.isArray(strategy) || !strategy ? { prefer: strategy } : strategy;
   if (pick === 'acaso') return Math.floor(roll() * 3);
   const cards = sim.cards();
   if (pick === 'monta') {
-    const v = cards.map(c => appeal(sim, c, roll(), first));
+    const v = cards.map(c => appeal(sim, c, roll(), first, SUITS[suit] ?? []));
     return v.indexOf(Math.max(...v));
   }
   if (!prefer) return 1;

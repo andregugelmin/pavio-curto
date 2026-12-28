@@ -10,6 +10,8 @@
 //         --medir-itens [ids] (quanto cada item muda a taxa de vitória; com 10 sementes, uns 10 minutos)
 //         --sozinhas (o que cada arma faz no nível 5, sem mais nada)
 //         --marco3 (critérios da partida inteira nas ameaças 1, 5 e 10, e o tempo por quadro no fim dela; uns 5 minutos)
+//         --montagem (montar com critério contra pegar cartas ao acaso)   --variedade (o que aparece, é escolhido e evolui com cartas ao acaso)
+//         --maos (o que a cadeia do Sapador perde sem o Galão na mão, e sem as mãos)   --perigo (vida mínima por minuto no começo)
 //         --por-ameaca (vitórias e estatísticas de 1 a 10, para acertar a progressão dos menus)
 //         --ameacas 1,2 (com as duas anteriores: só estas)   --regra contactDamage=1.4 (experimenta uma regra de ameaça)
 //         --cheia (só a partida de 15 minutos; com --construcoes, mostra o que cada robô levou)   --linha (acompanha a primeira semente a cada 30 s)
@@ -35,7 +37,7 @@ const workshop = Number(arg('oficina', 0));
 progress.upgrades = Object.fromEntries(Object.entries(UPGRADES).map(([id, u]) => [id, Math.min(workshop, u.costs.length)]));
 const veteran = { ...progress, achievements: ACHIEVEMENTS.map(a => a.id) };
 const without = arg('sem', '').split(',');
-function configFor(character, { full = arg('itens') === 'todos', threat = Number(arg('ameaca', 1)), drop = without, start, alone } = {}) {
+function configFor(character, { full = arg('itens') === 'todos', threat = Number(arg('ameaca', 1)), drop = without, start, alone, deck } = {}) {
   const config = buildConfig(full ? veteran : progress, arg('personagem', character ?? 'sapador'), threat);
   // uma arma só, já no nível 5, e nenhuma carta além da cura e das armas da mão, que o robô não usa
   if (alone) { config.items[alone] = 5; config.pool = []; return config; }
@@ -50,28 +52,37 @@ function configFor(character, { full = arg('itens') === 'todos', threat = Number
   }
   // os itens do arsenal que os menus ainda não conhecem; quando conhecerem, isto não muda nada
   for (const [id, it] of Object.entries(ARSENAL)) if ((full || it.free) && !(id in ITEM_DATA)) config.pool.push(id);
-  config.pool = config.pool.filter(id => !drop.includes(id));
+  config.pool = config.pool.filter(id => !drop.includes(id) && (!deck || deck.includes(id)));
   return config;
 }
 
-/// Joga igual, sem usar as armas da mão nem a isca.
-const handsOff = think => (s, w) => ({ ...think(s, w), fire: false, prep: false, bait: false });
+/// Segundo em que --maos tira as armas da mão, com a construção já montada.
+const CUT = 360;
 
-async function play({ make, prefer, pick, character, every = 6 }, seed, seconds, trace, watch, options) {
+/// Joga igual, sem usar as armas da mão nem a isca; com `fire`, só o preparador fica parado.
+/// `since`: só a partir deste segundo.
+const handsOff = (think, fire = false, since = 0) => (s, w) => { const a = think(s, w); return w[H.time] < since ? a : { ...a, fire: fire && (a.fire || a.prep), prep: false, bait: false }; };
+
+async function play({ make, prefer, pick, suit, character, every = 6 }, seed, seconds, trace, watch, options) {
   const lines = [];
   const config = configFor(character, options), sim = await Sim.create(module, seed, config);
   const hand = CHARACTERS[config.character].items.map(id => ITEM_IDS.indexOf(id));
   sim.w[H.fireItem] = hand[0]; sim.w[H.prepItem] = hand[1];
-  const think = options?.alone ? handsOff(make()) : make(), roll = chance(seed);
+  const think = options?.alone || options?.hands ? handsOff(make(), options.hands === 'fire', options.since) : make(), roll = chance(seed);
   const marks = {};
   // cadeia que não saiu do Tambor: ele encharca a tela por até 21 s, com Sangue frio no máximo
   let drum = -99, plain = 0;
   const bossAt = {}, evolved = [], plates = [];
-  let act, lost = 0, low = 1, worst = 0, total = 0, frames = 0, peak = 0;
+  // por item: quantas vezes saiu nas cartas e quantas foi escolhido; por minuto: a menor vida
+  const offered = ITEMS.map(() => 0), picked = ITEMS.map(() => 0), lows = [], chains = [];
+  let before = { xp: 0, chains: 0 }, act, lost = 0, low = 1, worst = 0, total = 0, frames = 0, peak = 0;
   for (let i = 0; i < seconds * 60 && !sim.w[H.over]; i++) {
     while (sim.choosing) {
       marks[sim.w[H.level]] = sim.w[H.time];
-      sim.choose(pickCard(sim, { prefer, pick, first: ITEM_IDS.indexOf(options?.start) }, roll));
+      const cards = sim.cards(), i = pickCard(sim, { prefer, pick, suit, first: ITEM_IDS.indexOf(options?.start) }, roll);
+      cards.forEach(c => { if (c.item < ITEMS.length) offered[c.item]++; });
+      if (cards[i].item < ITEMS.length) picked[cards[i].item]++;
+      sim.choose(i);
     }
     // o robô decide 10 vezes por segundo, perto do tempo de reação de uma pessoa; o descuidado, 2,5 vezes
     if (i % every === 0) act = think(look(sim), sim.w);
@@ -79,10 +90,12 @@ async function play({ make, prefer, pick, character, every = 6 }, seed, seconds,
     sim.step(act);
     const ms = performance.now() - t0;
     watch?.(sim, ms);
-    if (sim.eventCount(EVENT.bossDeath) || sim.eventCount(EVENT.evolve)) sim.eachEvent((type, x, y, value) => {
+    if (sim.eventCount(EVENT.bossDeath) || sim.eventCount(EVENT.evolve) || sim.eventCount(EVENT.chainEnd)) sim.eachEvent((type, x, y, value, extra) => {
+      if (type === EVENT.chainEnd && extra >= 60) chains.push(extra);
       if (type === EVENT.bossDeath) bossAt[BOSSES[value].id] ??= { at: sim.w[H.time], best: sim.w[H.best] };
       if (type === EVENT.evolve) evolved.push(EVOLUTIONS[value].name);
     });
+    if (sim.w[H.time] < CUT) before = { xp: sim.w[H.xp], chains: chains.length };
     if (sim.eventCount(EVENT.plate)) plates.push(sim.w[H.time]);
     if (sim.eventCount(EVENT.drum)) drum = sim.w[H.time];
     if (sim.w[H.time] - drum > 22) plain = Math.max(plain, sim.w[H.chain]);
@@ -91,6 +104,8 @@ async function play({ make, prefer, pick, character, every = 6 }, seed, seconds,
     peak = Math.max(peak, w[H.nz]);
     lost += Math.max(0, hp - w[H.hp]);
     low = Math.min(low, w[H.hp] / w[H.hpMax]);
+    const minute = Math.floor(w[H.time] / 60);
+    lows[minute] = Math.min(lows[minute] ?? 1, w[H.hp] / w[H.hpMax]);
     if (trace && (i + 1) % 1800 === 0) {
       const inv = ITEMS.map((it, k) => [it.name, sim.level(k)]).filter(x => x[1]).map(x => x.join(' ')).join(', ');
       lines.push(`    ${(i + 1) / 60}s: nível ${w[H.level]}, vida ${w[H.hp].toFixed(0)}/${w[H.hpMax]}, ${w[H.nz]} vivos, ${w[H.kills]} abates, XP ${w[H.xp].toFixed(0)} de ${w[H.xpDropped].toFixed(0)}, cadeia ${w[H.best]} | ${inv}`);
@@ -98,7 +113,7 @@ async function play({ make, prefer, pick, character, every = 6 }, seed, seconds,
   }
   const w = sim.w;
   const build = ITEM_IDS.flatMap((id, k) => sim.level(k) ? [[id, sim.level(k)]] : []);
-  return { sim, lines, marks, build, bossAt, evolved, plates, won: !!w[H.won], hpMax: w[H.hpMax], xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], plain, level: w[H.level], low, lost, peak,
+  return { sim, before, lines, marks, build, offered, picked, lows, chains, bossAt, evolved, plates, won: !!w[H.won], hpMax: w[H.hpMax], xp: w[H.xp], dropped: w[H.xpDropped], kills: w[H.kills], best: w[H.best], plain, level: w[H.level], low, lost, peak,
     dead: w[H.over] === OVER.dead, time: w[H.time], worst, mean: total / frames };
 }
 
@@ -130,8 +145,8 @@ async function crowd(size) {
 const clock = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
 
 /// Partidas inteiras: vitórias por estratégia, com as estatísticas que os menus usam para acertar a progressão.
-async function fullMatches(keys, seeds, options) {
-  const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options, trace: has('linha') && seed === seeds[0] })));
+async function fullMatches(keys, seeds, options, seconds = 1080) {
+  const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds, options, trace: has('linha') && seed === seeds[0] })));
   const played = await playAll(jobs);
   return Object.fromEntries(keys.map((key, k) => [key, played.slice(k * seeds.length, (k + 1) * seeds.length)]));
 }
@@ -269,11 +284,108 @@ async function measureAlone(seeds) {
     console.log(`| ${ITEMS[ITEM_IDS.indexOf(id)].name} | ${range(rs, r => r.time, clock)} | ${(rs.reduce((t, r) => t + r.kills, 0) / rs.reduce((t, r) => t + r.time, 0)).toFixed(1)} | ${range(rs, r => r.best)} | ${rs.filter(r => !r.dead).length}/${rs.length} |`);
 }
 
+const average = (rs, f) => rs.reduce((t, r) => t + f(r), 0) / rs.length;
+
+/// Montar com critério contra pegar qualquer carta: mesmo personagem, mesmas sementes, mesma mão.
+async function compareBuilders(seeds) {
+  const threat = Number(arg('ameaca', 1)), kinds = arg('so', 'cm,fm,gm,hm,cr,fr,gr,hr').split(',');
+  const all = await fullMatches(kinds, seeds, { full: true, threat });
+  console.log(`Montar × acaso, ameaça ${threat}, ${seeds.length} sementes por robô\n| Robô | Vitórias | Tempo, até 15:00 | Evoluções | Nível | Maior cadeia |\n|---|---|---|---|---|---|`);
+  const row = (name, rs) => console.log(`| ${name} | ${winRate(rs).toFixed(0)}% (${rs.filter(r => r.won).length}/${rs.length}) | ${clock(average(rs, r => Math.min(r.time, 900)))} | ${average(rs, r => r.evolved.length).toFixed(1)} | ${average(rs, r => r.level).toFixed(1)} | ${average(rs, r => r.best).toFixed(0)} |`);
+  for (const k of kinds) row(strategies[k].name, all[k]);
+  const rates = [['m', 'montando'], ['r', 'ao acaso']].map(([end, name]) => {
+    const rs = kinds.filter(k => k.endsWith(end)).flatMap(k => all[k]);
+    if (rs.length) row(`**todos, ${name}**`, rs);
+    return rs.length ? winRate(rs) : NaN;
+  });
+  const gap = rates[0] - rates[1];
+  if (Number.isNaN(gap)) return;
+  console.log(`  ${gap >= 20 ? 'ok   ' : 'FALHA'} montar com critério vence pelo menos 20 pontos a mais que o acaso (${gap.toFixed(0)})`);
+  if (gap < 20) process.exitCode = 1;
+}
+
+/// Com que frequência cada item sai nas cartas, é escolhido, chega ao nível 5 e evolui, para quem pega qualquer carta.
+async function variety(seeds) {
+  const keys = arg('so', 'cr,fr,gr,hr').split(','), all = await fullMatches(keys, seeds, { full: true, threat: Number(arg('ameaca', 1)) });
+  const rs = Object.values(all).flat(), pct = f => `${(100 * rs.filter(f).length / rs.length).toFixed(0)}%`;
+  console.log(`${rs.length} partidas (${keys.join(', ')}), ameaça ${arg('ameaca', 1)}: média de ${average(rs, r => r.evolved.length).toFixed(1)} evoluções por partida; ${pct(r => r.evolved.length > 0)} têm ao menos uma`);
+  console.log('| Item | Saiu nas cartas | Foi escolhido | Chegou ao nível 5 | Evoluiu |\n|---|---|---|---|---|');
+  const rows = ITEMS.map((it, k) => ({ it, k, seen: rs.filter(r => r.offered[k]).length })).sort((a, b) => b.seen - a.seen);
+  for (const { it, k } of rows) console.log(`| ${it.name}${it.slot === 'passiva' ? ' (passiva)' : ''} | ${pct(r => r.offered[k])} | ${pct(r => r.picked[k])} | ${pct(r => r.build.some(([id, n]) => id === ITEM_IDS[k] && n === 5))} | ${EVOLUTIONS[k] ? `${EVOLUTIONS[k].name}: ${pct(r => r.evolved.includes(EVOLUTIONS[k].name))}` : ''} |`);
+}
+
+/// A cadeia de óleo é da mão do jogador? A mesma construção com as duas armas da mão, só com o detonador e sem
+/// nenhuma: desde o começo, e tirando as mãos com a construção já montada, que é a comparação justa com as automáticas.
+async function handsMatter(seeds) {
+  const keys = arg('so', 'c,cm,cr').split(','), rows = [];
+  for (const [since, hands, name] of [[0, undefined, 'encharca e detona à mão'], [0, 'fire', 'só detona'], [0, 'none', 'só as automáticas'],
+    [CUT, 'fire', `só detona, depois dos ${clock(CUT)}`], [CUT, 'none', `só as automáticas, depois dos ${clock(CUT)}`]]) {
+    const jobs = keys.flatMap(key => seeds.map(seed => ({ key, seed, seconds: 1080, options: { full: true, threat: 1, hands, since } })));
+    rows.push([name, await playAll(jobs)]);
+  }
+  console.log(`Sapador, ${keys.join(', ')}, ${seeds.length} sementes cada\n| Mãos | Vitórias | Tempo, até 15:00 | Maior cadeia | XP por minuto depois dos ${clock(CUT)} | Cadeias de 60+ por minuto, idem | Cadeias de 400+ por minuto, idem |\n|---|---|---|---|---|---|---|`);
+  for (const [name, rs] of rows) {
+    const on = rs.filter(r => r.time > CUT + 5), min = on.reduce((t, r) => t + r.time - CUT, 0) / 60;
+    const rate = f => on.length ? (on.reduce((t, r) => t + f(r), 0) / min) : NaN, show = (v, n) => Number.isNaN(v) ? '—' : v.toFixed(n);
+    const after = r => r.chains.slice(r.before.chains);
+    console.log(`| ${name} | ${winRate(rs).toFixed(0)}% | ${clock(average(rs, r => Math.min(r.time, 900)))} | ${average(rs, r => r.best).toFixed(0)} | ${show(rate(r => r.xp - r.before.xp), 0)} | ${show(rate(r => after(r).length), 1)} | ${show(rate(r => after(r).filter(n => n >= 400).length), 1)} |`);
+  }
+}
+
+/// Quanto quem prepara chega perto de morrer nos primeiros minutos.
+async function danger(seeds) {
+  const keys = arg('so', 'c,f,g,h,cm,fm,gm,hm,cr,fr,gr,hr,b,e').split(','), full = arg('itens') === 'todos';
+  const all = await fullMatches(keys, seeds, { full, threat: Number(arg('ameaca', 1)) }, 330);
+  console.log(`Menor vida em cada minuto (média), e partidas que ficam abaixo de metade entre 1:00 e 5:00; ${seeds.length} sementes, itens ${full ? 'todos' : 'livres'}`);
+  console.log('| Robô | 0–1 | 1–2 | 2–3 | 3–4 | 4–5 | Abaixo de metade | Morre antes dos 5:00 |\n|---|---|---|---|---|---|---|---|');
+  for (const key of keys) {
+    const rs = all[key];
+    console.log(`| ${strategies[key].name} | ${[0, 1, 2, 3, 4].map(m => { const v = rs.map(r => r.lows[m]).filter(x => x !== undefined); return v.length ? `${(100 * v.reduce((a, b) => a + b, 0) / v.length).toFixed(0)}%` : '—'; }).join(' | ')} | ${(100 * rs.filter(r => Math.min(...r.lows.slice(1, 5)) < 0.5).length / rs.length).toFixed(0)}% | ${(100 * rs.filter(r => r.dead && r.time < 300).length / rs.length).toFixed(0)}% |`);
+  }
+}
+
+/// Baralhos fechados: o robô só recebe cartas destes itens, e pega qualquer uma. Separa a força da construção da escolha.
+/// --baralhos "c:can+missile+powder;f:flame+barrel"
+async function compareDecks(seeds) {
+  const decks = arg('baralhos').split(';').map(d => { const [key, ids] = d.split(':'); return { key, deck: ids.split('+') }; });
+  const played = await playAll(decks.flatMap(({ key, deck }) => seeds.map(seed => ({ key: key + 'r', seed, seconds: 1080, options: { full: true, threat: Number(arg('ameaca', 1)), deck } }))));
+  decks.forEach(({ key, deck }, i) => {
+    const rs = played.slice(i * seeds.length, (i + 1) * seeds.length);
+    console.log(`${key} ${winRate(rs).toFixed(0).padStart(3)}% ${clock(average(rs, r => Math.min(r.time, 900)))} evo ${average(rs, r => r.evolved.length).toFixed(1)} cadeia ${average(rs, r => r.best).toFixed(0).padStart(4)} | ${deck.join(' ')}`);
+  });
+}
+
+/// Baralhos sorteados: 4 armas e 6 passivas além das da mão, um por partida. Imprime uma linha por partida, para
+/// uma regressão separar o efeito de cada item (--sorteados 200: tantos por personagem).
+async function randomDecks() {
+  const n = Number(arg('sorteados')), jobs = [];
+  for (const key of arg('so', 'c,f,g,h').split(',')) for (let i = 0; i < n; i++) {
+    const roll = chance(7919 * i + key.charCodeAt(0)), hand = CHARACTERS[strategies[key].character ?? 'sapador'].items;
+    const draw = (list, k) => { const from = [...list], out = []; while (out.length < k) out.push(...from.splice(Math.floor(roll() * from.length), 1)); return out; };
+    const passive = id => ITEMS[ITEM_IDS.indexOf(id)].slot === 'passiva';
+    const deck = [...hand, ...draw(ITEM_IDS.filter(id => !passive(id) && !hand.includes(id)), 4), ...draw(ITEM_IDS.filter(passive), 6)];
+    jobs.push({ key: key + 'r', seed: 9000 + i, seconds: 1080, options: { full: true, threat: Number(arg('ameaca', 1)), deck } });
+  }
+  const played = await playAll(jobs);
+  jobs.forEach((j, i) => { const r = played[i]; console.log(`${j.key[0]} ${r.won ? 1 : 0} ${Math.min(r.time, 900).toFixed(0)} ${r.best} ${j.options.deck.join('+')}`); });
+}
+
+const MODES = ['por-ameaca', 'baralhos', 'sorteados', 'montagem', 'variedade', 'maos', 'perigo', 'marco3', 'sozinhas', 'medir-itens', 'cheia'];
+
 async function main() {
-  const seeds = arg('sementes', '42,7,1234,99,2026,1,2,3,4,5,6,8,9,10,11,12,13,14,15,16').split(',').map(Number);
+  const some = [42, 7, 1234, 99, 2026, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+  // com 20 sementes, vários critérios de 5 minutos ficam na margem e mudam de lado por sorte: ali são 100
+  const brief = !MODES.some(has), many = [...some, ...Array.from({ length: 80 }, (_, i) => 100 + i)];
+  const seeds = arg('sementes') ? arg('sementes').split(',').map(Number) : brief ? many : some;
   const seconds = Number(arg('segundos', 300));
   const only = arg('so', 'a,b,c,d,e,f,g,h,i,j,k').split(',');
   if (has('por-ameaca')) return threatTable(seeds);
+  if (has('baralhos')) return compareDecks(seeds);
+  if (has('sorteados')) return randomDecks();
+  if (has('montagem')) return compareBuilders(seeds);
+  if (has('variedade')) return variety(seeds);
+  if (has('maos')) return handsMatter(seeds);
+  if (has('perigo')) return danger(seeds);
   if (has('marco3')) return fullCriteria(seeds);
   if (has('sozinhas')) return measureAlone(seeds);
   if (has('medir-itens')) return measureItems(seeds);
@@ -284,7 +396,7 @@ async function main() {
     for (const key of keys) report(key, all[key]);
     return;
   }
-  console.log(`Robô de equilíbrio: até ${clock(seconds)} por partida, sementes ${seeds.join(', ')}`);
+  console.log(`Robô de equilíbrio: até ${clock(seconds)} por partida, ${seeds.length} sementes`);
   // quando se chega a um nível, na média das partidas que chegaram
   const reach = (rs, n) => {
     const t = rs.map(r => r.marks[n]).filter(Boolean);
@@ -297,7 +409,8 @@ async function main() {
     const strategy = strategies[key];
     console.log(strategy.name);
     const rs = all[key] = played.filter((_, i) => jobs[i].key === key);
-    for (const [i, seed] of seeds.entries()) {
+    // uma linha por partida só quando são poucas
+    if (seeds.length <= 20) for (const [i, seed] of seeds.entries()) {
       const r = rs[i];
       r.lines.forEach(l => console.log(l));
       const at = n => r.marks[n] ? clock(r.marks[n]) : '—';
@@ -313,10 +426,17 @@ async function main() {
     const most = rs => rs.length / 2, mean = (rs, f) => rs.reduce((t, r) => t + f(r), 0) / rs.length;
     console.log('Critérios do marco 1');
     check(all.a.every(r => r.dead && r.time >= 30 && r.time <= 60), 'parado morre entre 0:30 e 1:00 em todas as sementes');
-    check(all.b.filter(r => r.dead).length > most(all.b), 'só mísseis morre antes dos 5:00 na maioria');
-    check(all.c.filter(r => !r.dead).length > most(all.c), 'preparar e detonar sobrevive aos 5:00 na maioria');
-    check(all.c.filter(r => !r.dead && r.low < 0.5).length > most(all.c), 'e nessas partidas chega a ficar com menos de metade da vida');
-    check(mean(all.c, r => r.level) >= mean(all.b, r => r.level) + 3, 'e termina com nível claramente maior (3 ou mais) que o de só mísseis');
+    const part = (rs, f) => 100 * rs.filter(f).length / rs.length, pct = v => `${v.toFixed(0)}%`;
+    check(part(all.b, r => r.dead) > 50, `quem só atira com o Lança-mísseis, mesmo com armas automáticas em volta, morre antes dos 5:00 na maioria (${pct(part(all.b, r => r.dead))})`);
+    check(part(all.c, r => !r.dead) > 50, `encharcar e detonar sobrevive aos 5:00 na maioria (${pct(part(all.c, r => !r.dead))})`);
+    check(mean(all.c, r => r.xp) >= 2 * mean(all.b, r => r.xp), `e junta pelo menos o dobro do XP de quem só atira (${(mean(all.c, r => r.xp) / mean(all.b, r => r.xp)).toFixed(1)} vezes)`);
+    const good = FAMILIES.filter(k => all[k]).map(k => all[k]);
+    // o começo ensina: um minuto quase sem perder vida, e daí em diante os cercos põem em perigo até quem joga bem
+    const calm = good.map(rs => 100 * mean(rs, r => r.lows[0]));
+    check(calm.every(v => v >= 85), `o primeiro minuto é calmo para quem prepara: a menor vida nele fica, em média, em 85% ou mais (${calm.map(pct).join(', ')})`);
+    const scared = good.map(rs => part(rs, r => Math.min(...r.lows.slice(1, 5)) < 0.5));
+    check(scared.every(v => v >= 33) && scared.reduce((x, y) => x + y) / scared.length > 50,
+      `entre 1:00 e 5:00, quem prepara fica abaixo de metade da vida em mais da metade das partidas, e em ao menos um terço com cada personagem (${scared.map(pct).join(', ')})`);
     if (all.e) {
       const t = mean(all.e, r => r.time);
       check(t >= 150 && t <= 210, `descuidado dura cerca de 3 minutos (${clock(t)})`);

@@ -8,7 +8,7 @@
 //
 // A lista de eventos está em EVENTS; a API inteira, em notas/som-notas.md.
 import { createEngine } from './engine.mjs';
-export { EVENTS } from './sounds.mjs';
+export { EVENTS, LOOPS } from './sounds.mjs';
 export { TIERS, VOICES, CEILING } from './engine.mjs';
 
 const GESTURES = ['pointerdown', 'keydown'];

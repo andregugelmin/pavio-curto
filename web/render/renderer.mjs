@@ -8,6 +8,7 @@ import { RenderError, program, finish, texture, target, drop, Batch, Ring } from
 import { KINDS, LOOKS, HordeFeed } from './horde.mjs';
 import { Sparks, BURSTS, PUFF } from './fx.mjs';
 import { createScene } from './scene.mjs';
+import { FIELD, drawArsenal, fieldFS, fieldVS } from './arsenal.mjs';
 
 export { KINDS, RenderError };
 const rgb = hex => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 1.5);
@@ -70,7 +71,7 @@ export const QUALITY = {
 /// `x` e `y` são obrigatórios; o resto pode faltar no buffer.
 const FIELDS = {
   zombies: { x: 0, y: 0, kx: 0, ky: 0, hp: 0, kind: 0, state: 0, stateTime: 0, age: 0, fuse: 0, phase: 0, radius: 0, elite: 0, buried: 0, haste: 0 },
-  puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100], kind: [6, 0] },
+  puddles: { x: [0, 0], y: [1, 0], time: [4, 99], radius: [5, 100], kind: [6, 0], tame: [2, 0] },
   orbs: { x: [0, 0], y: [1, 0], pull: [2, 0], value: [4, 1] },
   picks: { x: [0, 0], y: [1, 0], kind: [4, 0] },
   mines: { x: [0, 0], y: [1, 0], arming: [4, 0] },
@@ -135,7 +136,7 @@ export function createRenderer(canvas, options) { return new Renderer(canvas, op
 
 class Renderer {
   #o; #layout = {}; #res = null; #lost = false; #target = { x: 0, y: 0 }; #lastSteps = 1;
-  #colorblind = false; #clock = 0; #feed; #cells; #blocks; #corpses = []; #corpse = 0; #died = 0; #walk = 0; #walkedAt; #drying = 0; #scene;
+  #colorblind = false; #clock = 0; #feed; #cells; #blocks; #corpses = []; #corpse = 0; #died = 0; #walk = 0; #walkedAt; #drying = 0; #scene; #puffed;
   #stats = {};
 
   constructor(canvas, options = {}) {
@@ -264,7 +265,7 @@ class Renderer {
     const ctx = { frame, back, clock, calm, cam, view, seen, q, mix };
 
     this.#compose(ctx);
-    for (const b of [r.sprites, r.horde, r.lights, r.auras, r.glyphs, r.smoke, r.blaze]) b.upload();
+    for (const b of [r.sprites, r.horde, r.lights, r.auras, r.glyphs, r.low, r.over, r.smoke, r.blaze]) b.upload();
 
     gl.disable(gl.SCISSOR_TEST); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
     const use = p => {
@@ -305,6 +306,7 @@ class Renderer {
       areas(2, 3); areas(1, 1);
     }
     sprites(r.sprites, range.props, range.dead);
+    if (r.low.count) { use(r.p.field); r.low.draw(); }
     shadows(r.sprites, range.dead, range.low); if (frame.zombies?.count) shadows(r.horde); shadows(r.sprites, range.low, range.hero);
     sprites(r.sprites, range.dead, range.low);
     if (frame.zombies?.count) sprites(r.horde);
@@ -316,6 +318,7 @@ class Renderer {
     { const u = use(r.p.fx); gl.uniform1f(u.uDistort, 0); gl.uniform1f(u.uHeat, r.heat); r.blaze.draw(); }
     if (frame.effects?.count) { gl.uniform1f(use(r.p.flash).uDim, Math.max(0.15, Math.min(1, 30 / frame.effects.count))); this.#run('effects', frame.effects); }
     if (frame.bolts?.count) { use(r.p.bolt); this.#run('bolts', frame.bolts); }
+    if (r.over.count) { use(r.p.field); r.over.draw(); }
     if (r.glyphs.count) { use(r.p.glyph); r.glyphs.draw(); }
     // o jogador por cima do fogo: é por ele que se joga
     sprites(r.sprites, range.low, range.hero);
@@ -397,7 +400,8 @@ class Renderer {
 
   #compose({ frame, back, clock, calm, cam, view, seen, q, mix }) {
     const r = this.#res, s = r.sprites, { lights, auras, glyphs } = r, o = this.#o, range = r.range, scene = this.#scene;
-    s.count = lights.count = auras.count = glyphs.count = 0;
+    s.count = lights.count = auras.count = glyphs.count = r.low.count = r.over.count = 0;
+    const evolved = id => !!frame.evolved?.has(id), grow = Math.min(3, (clock - (this.#puffed ?? clock)) * 60) * q.density; this.#puffed = clock;
     const light = (x, y, radius, [a, b, c], k = 1, cone = 0, angle = 0) => { if (seen(x, y, radius)) lights.add(x, y, radius, cone, a * k, b * k, c * k, angle); };
     const flicker = (seed, much = 0.12) => calm ? 1 : 1 - much * (0.5 + 0.5 * Math.sin(clock * 17 + seed * 7) * Math.sin(clock * 11.3 + seed * 3));
 
@@ -430,7 +434,7 @@ class Renderer {
       this.#thing(s, ['xpS', 'xpM', 'xpL'][big], v.x - (this.#target.x - v.x) * k, v.y - (this.#target.y - v.y) * k, { h: 2 + (calm ? 0 : 1.6 * Math.sin(clock * 3 + v.x)), shadow: 4 + big * 2 });
       if (big > 1) light(v.x, v.y, 90, [0.9, 0.4, 1.2], 0.5);
     });
-    each('mines', v => { const on = !(v.arming > 0); this.#thing(s, on ? 'mine' : 'mineOff', v.x, v.y, { shadow: 9 }); if (on) { const k = calm ? 0.7 : Math.max(0, Math.sin(clock * 6 + v.x)); glyphs.add(v.x, v.y - 5, 13, 0, 1.6, 0.25, 0.15, k, 0, 0); light(v.x, v.y, 60, [1.1, 0.2, 0.1], k); } });
+    each('mines', v => { const on = !(v.arming > 0); this.#thing(s, on ? 'mine' : 'mineOff', v.x, v.y, { shadow: 9 }); if (on) { const k = calm ? 0.7 : Math.max(0, Math.sin(clock * 6 + v.x)), pull = evolved('mines'); glyphs.add(v.x, v.y - 5, pull ? 20 : 13, 0, ...(pull ? [1.5, 0.35, 1.7] : [1.6, 0.25, 0.15]), k, 0, 0); light(v.x, v.y, pull ? 95 : 60, pull ? [1, 0.3, 1.2] : [1.1, 0.2, 0.1], k); if (pull) r.over.add(v.x, v.y, 78, 78, FIELD.pull, 0, 0, 0, 1.1, 0.4, 1.3, 0.75); } });
     const lit = (v, def) => { const on = v.fuse > 0; this.#thing(s, def.name, v.x, v.y, { shadow: def.shadow, hit: on && (calm || Math.sin(clock * 60) > 0) ? 0.8 : 0 }); if (on) light(v.x, v.y, 150, [2, 1, 0.3]); };
     each('barrels', v => lit(v, BARRELS[r.names.barrels[v.kind | 0]] ?? BARRELS.barrel)); each('charges', v => lit(v, BARRELS.charge));
     range.low = s.count;
@@ -460,18 +464,39 @@ class Renderer {
 
     // por cima da horda
     each('picks', v => { const def = PICKS[r.names.picks[v.kind | 0]] ?? PICKS.kit, k = def.beam ?? 1; glyphs.add(v.x, v.y, 26 * k, 5, ...def.color, 0.42 * k, 0, 0); this.#thing(s, def.name, v.x, v.y, { h: 3 + (calm ? 0 : 2 * Math.sin(clock * 3.4 + v.x)), shadow: 11, angle: 1.1 }); light(v.x, v.y, 130 * k, def.color, 0.9); });
-    each('missiles', v => { const x = v.x - v.vx * back, y = v.y - v.vy * back, a = Math.atan2(v.vy, v.vx), n = Math.hypot(v.vx, v.vy) || 1; glyphs.add(x - v.vx / n * 9, y - v.vy / n * 9 - 12, 26, 7, 1.7, 0.5, 0.08, 1, a, 0); this.#thing(s, 'missile', x, y, { h: 12, angle: a, shadow: 5 }); light(x, y, 150, [1.7, 0.85, 0.3]); if (Math.random() < 0.55 * q.density) { r.sparks.now = clock; r.sparks.cloud(PUFF.smoke, x, y - 12, -v.vx * 0.05, -v.vy * 0.05, 0, 0.75, 3, 11, 6); } });
+    each('missiles', v => { const big = evolved('missile'), x = v.x - v.vx * back, y = v.y - v.vy * back, a = Math.atan2(v.vy, v.vx), n = Math.hypot(v.vx, v.vy) || 1; glyphs.add(x - v.vx / n * 9, y - v.vy / n * 9 - 12, big ? 40 : 26, 7, ...(big ? [2, 0.25, 0.5] : [1.7, 0.5, 0.08]), 1, a, 0); this.#thing(s, 'missile', x, y, { h: 12, angle: a, size: big ? 1.4 : 1, shadow: 5 }); light(x, y, big ? 210 : 150, [1.7, 0.85, 0.3]); if (Math.random() < 0.55 * q.density) { r.sparks.now = clock; r.sparks.cloud(PUFF.smoke, x, y - 12, -v.vx * 0.05, -v.vy * 0.05, 0, 0.75, 3, 11, 6); } });
     each('throws', v => {
       const def = THROWS[r.names.throws[v.kind | 0]] ?? THROWS.can, left = v.time + back, u = Math.max(0, Math.min(1, 1 - left / def.time)), h = 14 * (1 - u) + 4 * def.rise * u * (1 - u), x = v.x - v.vx * back, y = v.y - v.vy * back;
       this.#thing(s, def.name, x, y, { h, spin: def.spin ? clock * def.spin : Math.atan2(v.vy - 4 * def.rise * (1 - 2 * u) / def.time, v.vx), shadow: 9, angle: def.spin ? undefined : 0 });
       if (def.light) light(x, y, 150, def.light);
+      if (def.name === 'shell' && evolved('mortar')) glyphs.add(x, y - h, 26, 0, 2, 0.7, 0.2, 0.9, 0, 0);
     });
     each('shards', v => glyphs.add(v.x - v.vx * back, v.y - v.vy * back - 8, 11, 3, 2, 1.5, 0.9, 1, Math.atan2(v.vy, v.vx), 0));
     each('spits', v => { const x = v.x - v.vx * back, y = v.y - v.vy * back - 10; glyphs.add(x, y, 18, 2, 0.95, 1.5, 0.3, 1, Math.atan2(v.vy, v.vx), 0); light(x, y, 80, [0.5, 0.9, 0.15]); });
     each('bombs', v => { const left = v.time + back; glyphs.add(v.x, v.y, 34, 1, 1.5, 0.95, 0.35, 1, 0, Math.min(1, left / 0.45)); this.#thing(s, 'bomb', v.x, v.y, { h: left * 260, shadow: 7 }); });
     each('targets', v => glyphs.add(v.x, v.y, v.radius, 1, 1.5, 0.95, 0.35, 0.9, 0, Math.min(1, (v.time + back) / 0.8)));
-    if (drone) { const h = 62 + (calm ? 0 : 4 * Math.sin(clock * 2.6)); this.#thing(s, 'drone', drone.x, drone.y, { h, spin: calm ? 0 : 0.07 * Math.sin(clock * 3.1), shadow: 10 }); light(drone.x, drone.y, 120, [1.1, 0.55, 0.3], 0.7); }
+    // a Esquadrilha voa em formação: a simulação só diz onde está o primeiro
+    if (drone) for (const [i, dx, dy] of evolved('drone') ? [[0, 0, 0], [1, -52, 30], [2, 52, 30]] : [[0, 0, 0]]) { const h = 62 + (calm ? 0 : 4 * Math.sin(clock * 2.6 + i * 2)), x = drone.x + dx, y = drone.y + dy; this.#thing(s, 'drone', x, y, { h, spin: calm ? 0 : 0.07 * Math.sin(clock * 3.1 + i), size: evolved('drone') ? 1.2 : 1, shadow: 10 }); light(x, y, 120, [1.1, 0.55, 0.3], 0.7); }
+    const clouds = [];
+    if (live && frame.arms?.length) drawArsenal(frame.arms, {
+      seen, clock, calm: calm > 0, px: player.x, py: player.y, light, flicker,
+      low: (x, y, radius, kind, angle, c, k = 1, seed = 0) => r.low.add(x, y, radius + 8, radius + 8, kind, angle, 0, seed, ...c, k),
+      over: (x, y, hx, hy, kind, angle, part, seed, c, k = 1) => r.over.add(x, y, hx, hy || hx, kind, angle, part, seed, ...c, k),
+      // o que passa por cima do jogador fica translúcido: ele nunca some
+      thing: (name, x, y, opts) => { const gap = Math.hypot(x - player.x, (y - player.y) * 1.2); this.#thing(s, name, x, y, gap < 52 ? { ...opts, alpha: (opts.alpha ?? 1) * (0.3 + 0.7 * Math.max(0, (gap - 26) / 26)) } : opts); }, last: (...a) => clouds.push(a),
+      halo: (x, y, radius, c, k) => glyphs.add(x, y, radius, 0, ...c, k, 0, 0),
+      flame: (x, y, size, phase) => { if (auras.count < AURAS) auras.add(x, y, size, 2, phase % 1); },
+      // o que solta no ar sai por segundo de jogo, não por quadro: parado, não sai nada
+      puff: (n, kind, x, y, life, from, to, rise) => { if (Math.random() < n * grow) { r.sparks.now = clock; r.sparks.cloud(kind, x, y, 0, 0, 0, life, from, to, rise); } },
+      ember: (n, x, y, vx, vy) => { if (Math.random() < n * grow) { r.sparks.now = clock; r.sparks.spark(PUFF.ember, x, y, vx * (0.6 + Math.random()), vy * (0.6 + Math.random()), 0, 0.3 + 0.4 * Math.random(), 1.8, 0.5, 26, 2.4); } },
+      shard: (n, x, y) => { if (Math.random() < n * grow) { r.sparks.now = clock; r.sparks.spark(PUFF.ice, x, y, 90 * (Math.random() - 0.5), 90 * (Math.random() - 0.5), 0, 0.6, 2.6, 1, 50, 2); } },
+      // a máquina pisca no último segundo e meio
+      fade: v => v.life > 1.5 || calm ? 1 : 0.6 + 0.4 * Math.sin(clock * 22),
+      orbit: v => Math.hypot(v.x - player.x, v.y - player.y),
+    });
     for (const l of scene?.lamps ?? []) if (seen(l.x, l.y, 140)) { const b = this.#blocks['s:lamp/still']; s.add(l.x, l.y, 0, 1, l.flip ? -1 - b[0] - 1 : b[0] + 1, 0, 0, 0, 0, 0, 1, 5); glyphs.add(l.x, l.y - 106, 26, 0, ...l.color, 1.1 * lamp(l), 0, 0); }
+    // a nuvem passa por cima de tudo
+    for (const c of clouds) this.#thing(s, ...c);
     range.high = s.count;
 
     // horda, com o que cada estado põe em volta do corpo
@@ -492,10 +517,10 @@ class Renderer {
 
     // fogo no chão, raios e explosões
     each('puddles', v => {
-      if (r.names.puddles[v.kind | 0] !== 'fire') { if (r.names.puddles[v.kind | 0] === 'ice') light(v.x, v.y, v.radius * 1.7, [0.2, 0.5, 0.7], 0.7); return; }
-      const k = Math.min(1, v.time * 1.5); light(v.x, v.y, v.radius * 2.6, [1.9, 0.82, 0.24], k * flicker(v.x));
-      // labaredas altas espalhadas pela poça
-      const n = Math.min(9, 2 + v.radius / 16 | 0) * (q.density > 0.5 ? 1 : 0.5); for (let i = 0; i < n && auras.count < AURAS; i++) { const a = i * 2.4 + v.x, d = v.radius * 0.78 * Math.sqrt((i + 0.4) / n); auras.add(v.x + Math.cos(a) * d, v.y + Math.sin(a) * d * 0.9, k * (0.7 + 0.5 * ((i * 0.37 + v.y) % 1)), 2, (i * 0.31 + v.x * 0.01) % 1); }
+      if (r.names.puddles[v.kind | 0] !== 'fire') { if (r.names.puddles[v.kind | 0] === 'ice') { light(v.x, v.y, v.radius * 1.7, [0.3, 0.7, 0.95], 0.8); r.over.add(v.x, v.y, v.radius + 14, v.radius + 14, FIELD.snow, 0, 0, 0, 0.6, 0.95, 1.1, 0.8 * Math.min(1, v.time)); } else if (v.radius > 60 && evolved('can') && r.names.puddles[v.kind | 0] === 'oil') r.low.add(v.x, v.y, v.radius * 1.12 + 8, v.radius * 1.12 + 8, FIELD.spread, 0, 0, v.x % 1, 0.62, 0.5, 1.3, Math.min(1, v.time)); return; }
+      const k = Math.min(1, v.time * 1.5), tame = v.tame > 0.5; light(v.x, v.y, v.radius * 2.6, [1.9, 0.82, 0.24], k * flicker(v.x) * (tame ? 0.32 : 1));
+      // labaredas altas espalhadas pela poça; as do próprio jogador são mais baixas, mais raras e não passam na frente dele
+      const n = Math.min(tame ? 2 : 9, 2 + v.radius / 16 | 0) * (q.density > 0.5 ? 1 : 0.5); for (let i = 0; i < n && auras.count < AURAS; i++) { const a = i * 2.4 + v.x, d = v.radius * 0.78 * Math.sqrt((i + 0.4) / n); const fx = v.x + Math.cos(a) * d, fy = v.y + Math.sin(a) * d * 0.9; if (tame && Math.abs(fx - player.x) < 34 && fy > player.y - 14 && fy < player.y + 62) continue; auras.add(fx, fy, k * (tame ? 0.42 : 0.7) * (1 + 0.7 * ((i * 0.37 + v.y) % 1)), 2, (i * 0.31 + v.x * 0.01) % 1); }
     });
     for (const b of this.#list('bolts', frame.bolts)) { const k = Math.max(0, 1 - b.age / o.boltLife); light((b.x + b.x2) / 2, (b.y + b.y2) / 2, 100 + Math.hypot(b.x2 - b.x, b.y2 - b.y) * 0.7, [1.5, 1.4, 0.7], k * 0.7); }
     const alive = r.sparks.lights, crowd = 1 / (1 + Math.max(0, alive.length - 12) * 0.012); r.heat = Math.max(0, 1 - Math.max(0, alive.length - 10) / 70);
@@ -619,7 +644,7 @@ class Renderer {
     r.float = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')); r.packed = !!gl.getExtension('EXT_color_buffer_float');
     r.p = {
       detail: program(gl, S.FULL_VS, S.DETAIL_FS), ground: program(gl, S.GROUND_VS, S.GROUND_FS), stamp: program(gl, S.DECAL_VS, S.DECAL_FS), dry: program(gl, S.FULL_VS, S.DRY_FS), puddle: program(gl, S.PUDDLE_VS, S.PUDDLE_FS), area: program(gl, S.PUDDLE_VS, S.AREA_FS),
-      sprite: program(gl, S.SPRITE_VS, S.SPRITE_FS), shadow: program(gl, S.SHADOW_VS, S.SHADOW_FS), aura: program(gl, S.AURA_VS, S.AURA_FS), fx: program(gl, S.FX_VS, S.FX_FS), glyph: program(gl, S.GLYPH_VS, S.GLYPH_FS), light: program(gl, S.LIGHT_VS, S.LIGHT_FS),
+      sprite: program(gl, S.SPRITE_VS, S.SPRITE_FS), shadow: program(gl, S.SHADOW_VS, S.SHADOW_FS), aura: program(gl, S.AURA_VS, S.AURA_FS), fx: program(gl, S.FX_VS, S.FX_FS), glyph: program(gl, S.GLYPH_VS, S.GLYPH_FS), field: program(gl, fieldVS(S.HEAD, S.CAMERA, S.LIT), fieldFS(S.HEAD)), light: program(gl, S.LIGHT_VS, S.LIGHT_FS),
       particle: program(gl, S.PARTICLE_VS, S.PARTICLE_FS), flash: program(gl, S.FLASH_VS, S.FLASH_FS), sign: program(gl, S.SIGN_VS, S.SIGN_FS), bolt: program(gl, S.BOLT_VS, S.BOLT_FS),
       down: program(gl, S.FULL_VS, S.DOWN_FS), up: program(gl, S.FULL_VS, S.UP_FS), finish: program(gl, S.FULL_VS, S.FINISH_FS),
     };
@@ -648,7 +673,7 @@ class Renderer {
     r.decal = target(gl, gl.RG8, o.world.w * k, o.world.h * k);
     gl.bindFramebuffer(gl.FRAMEBUFFER, r.decal.fbo); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
-    r.horde = new Batch(gl, [4, 4, 4], 4096); r.sprites = new Batch(gl, [4, 4, 4], 6000); r.lights = new Batch(gl, [4, 4], 1500); r.auras = new Batch(gl, [4, 1], AURAS); r.glyphs = new Batch(gl, [4, 4, 2], 1600);
+    r.horde = new Batch(gl, [4, 4, 4], 4096); r.sprites = new Batch(gl, [4, 4, 4], 6000); r.lights = new Batch(gl, [4, 4], 1500); r.auras = new Batch(gl, [4, 1], AURAS); r.glyphs = new Batch(gl, [4, 4, 2], 1600); r.low = new Batch(gl, [4, 4, 4], 256); r.over = new Batch(gl, [4, 4, 4], 1000);
     this.#sparks();
     this.#constants();
   }

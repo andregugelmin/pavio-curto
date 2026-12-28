@@ -2,6 +2,7 @@
 // Arma ou item novo: uma linha em ITEMS com o id do contrato dos menus. Dela saem o ícone e, em WEAPONS, a arma na mão.
 import { V, hex, mixc, noise, fbm, step01 } from './sdf.mjs';
 import { plain, metal, glow, cloth, DARK, TAU } from './people.mjs';
+import { arsenal } from './arsenal.mjs';
 
 const flat = c => plain(c, { grime: 0 }), OLIVE = metal('#5d7040', { rust: 0.12, shine: 0.3 }), STEEL = metal('#8b96a0', { rust: 0.12, shine: 0.6 }), GUN = metal('#4a525c', { shine: 0.4 }), COPPER = metal('#d98a3c', { shine: 0.6 }), GOLD = metal('#f0bd38', { shine: 0.6 }), RED = plain('#d8352b', { grime: 0.12 }), WOOD = plain('#8a5a30', { grime: 0.3 }), PAPER = flat('#efe9d6'), OIL = { color: hex('#15111f'), paint: (q, n) => mixc(hex('#120e1c'), hex('#7a68c4'), step01(0.72, 0.98, n[2])) }, LILAC = glow('#b9a8ff'), CYAN = glow('#8df3ff'), FIRE = glow('#ff9a2e'), HOT = glow('#ffe9a0'), ICE = { color: hex('#8fdcf2'), paint: (q, n) => mixc(hex('#4fb4d8'), hex('#e4fbff'), step01(-0.2, 0.9, n[2])) }, VOLT = glow('#ffe83d');
 const flame = (m, x, y, z, s = 1) => { m.ball([x, y, z + 1.6 * s], [1.6 * s, 1.6 * s, 2.4 * s], FIRE, { k: 0.8 * s }); m.limb([x, y, z + 2.5 * s], [x + 0.4 * s, y, z + 6 * s], 1.1 * s, 0.2 * s, FIRE, { k: 0.8 * s }); m.ball([x + 0.4 * s, y + 0.5 * s, z + 1.4 * s], [1 * s, 1 * s, 1.5 * s], HOT); };
@@ -36,6 +37,9 @@ const heart = (m, mat) => { for (const y of [-1, 1]) m.ball([0, y * 3.7, 12], [4
 const shardsOf = (m, mat, n, r0, r1, w) => { for (let i = 0; i < n; i++) { const a = i / n * TAU + 0.2, k = i % 2 ? 0.8 : 1; m.limb([0, Math.cos(a) * r0, 10 + Math.sin(a) * r0], [0, Math.cos(a) * r1 * k, 10 + Math.sin(a) * r1 * k], w, 0.15, mat); } };
 const held = (name, at = [0, -4, 8], turn = { yaw: Math.PI / 2, pitch: -0.5 }, scale = 0.78) => m => m.place({ to: at, turn, scale }, () => WEAPONS[name](m));
 
+// as armas que disparam sozinhas e as passivas delas moram em arsenal.mjs
+const MORE = arsenal({ flat, flame, bolt, STEEL, GUN, COPPER, GOLD, RED, WOOD, PAPER, OIL, CYAN, FIRE, HOT, ICE, VOLT });
+
 /// Ícone de cada item (id do contrato dos menus). A frente do objeto é +x, e o ícone é visto dela.
 // caixa aberta, para o baú e para a caixa de munição da interface
 const chestOpen = m => {
@@ -48,6 +52,7 @@ const chestOpen = m => {
 /// Ícones da interface que não são de item.
 export const EXTRA = { chest: m => chest(m), chestOpen, bait: m => radio(m) };
 export const ITEMS = {
+  ...MORE.items,
   missile: held('missile'), flame: held('flame'), tesla: held('tesla'), mortar: held('mortar'),
   can: m => { can(m); drops(m, [[7, 9, 1, 1.8]]); }, barrel: m => barrel(m, metal('#c93a2a', { rust: 0.15 }), metal('#8a2318'), mm => { mm.box([7.9, 0, 11], [0.7, 4, 4], plain('#ffd23a'), { round: 0.4, turn: { roll: Math.PI / 4 } }); flame(mm, 8.9, 0, 7.6, 1); }),
   mines: m => m.place({ scale: 1.2, to: [0, 0, 5], turn: { pitch: 0.35 } }, () => mine(m)), drone: m => m.place({ to: [0, 0, 2], turn: { yaw: 0.4 } }, () => drone(m)),
@@ -67,6 +72,7 @@ export const ITEMS = {
 };
 /// Ícone da evolução de cada arma: a peça original com o que ela ganhou.
 export const EVOLVED = {
+  ...MORE.evolved,
   missile: m => { for (const [y, z, s] of [[-7, 4, 0.7], [7, 5, 0.7], [0, 10, 1]]) m.place({ to: [y ? 2 : 0, y, z], turn: { yaw: Math.PI / 2, pitch: -1.1 }, scale: s }, () => missile(m)); flame(m, 2, -4, -3, 0.8); flame(m, 2, 2.4, -3, 1); },
   flame: m => { held('flame')(m); m.ball([4, 0, 0], [6, 14, 1.6], FIRE, { k: 2 }); for (const y of [-10, -4, 3, 9]) flame(m, 6, y, 0, 1.1); },
   tesla: m => { for (const [x, y, z, r] of [[0, 0, 15, 6], [0, -7, 13.4, 4.6], [0, 7, 13.4, 4.8]]) m.ball([x, y, z], [r * 0.9, r, r * 0.8], plain('#56627a', { grime: 0.2 }), { k: 2 }); bolt(m, [5, 0, 5.4], 1.1); bolt(m, [4, -8, 6], 0.7, CYAN); bolt(m, [4, 8, 6], 0.7, CYAN); },
@@ -79,6 +85,10 @@ export const EVOLVED = {
 
 /// Peças do mundo. `dirs`: quantos giros por volta completa; `cell` e âncora saem sozinhas do tamanho.
 export const THINGS = {
+  ...MORE.pieces, sprinkler: { build: MORE.pieces.sprinkler, dirs: 16 },
+  ...Object.fromEntries(['turret', 'turret2', 'turret3', 'mini'].map(k => [k, { build: MORE.pieces[k], dirs: 16 }])), lance: { build: MORE.pieces.lance, dirs: 32 }, lance2: { build: MORE.pieces.lance2, dirs: 32 },
+  // giram depressa: poucos quadros bastam
+  ...Object.fromEntries(['saw', 'saw2'].map(k => [k, { build: MORE.pieces[k], dirs: 8 }])), ...Object.fromEntries(['boomerang', 'boomerang2'].map(k => [k, { build: MORE.pieces[k], dirs: 12 }])),
   xpS: m => crystal(m, 0.8, '#2f8ae0', '#a8e0ff'), xpM: m => crystal(m, 1.2, '#25b98a', '#b8ffd9'), xpL: m => crystal(m, 1.75, '#b04ae8', '#ffc9ff'),
   kit, magnet, drum: m => { barrel(m, metal('#5a48a8', { rust: 0.1 }), LILAC, mm => { mm.ball([7.6, 0, 9.6], [1.2, 3, 3.4], LILAC); mm.limb([8, 0, 12], [8, 0, 15.6], 1.6, 0.2, LILAC, { k: 0.8 }); }); }, chest,
   barrel: ITEMS.barrel, charge: m => m.place({ turn: { pitch: -1.2 }, to: [6, 0, 3] }, () => ITEMS.charge(m)), mine: m => mine(m), mineOff: m => mine(m, plain('#5a2a26')),

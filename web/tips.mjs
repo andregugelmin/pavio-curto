@@ -1,10 +1,16 @@
 // Dicas de primeira vez, depois da partida guiada: a primeira arma de fogo, gelo e choque, o primeiro elite,
 // o primeiro baú e cada chefe. Uma por vez, no mesmo formato da guia; some quando o jogador faz a ação.
 // Só lógica, sem página: game.mjs mostra o que `view` diz.
-import { H, BOSS, EVENT, ITEM_IDS, KIND, PICK, STEP } from './sim.mjs';
+import { H, BOSS, EVENT, EVOLUTIONS, ITEMS, ITEM_IDS, KIND, PICK, STEP } from './sim.mjs';
 
 const at = id => ITEM_IDS.indexOf(id);
 const own = (sim, ...ids) => ids.some(id => sim.level(at(id)) > 0);
+
+/// Na mão, a tecla faz sentido; vinda por carta, a mesma arma dispara sozinha.
+const held = (sim, id) => sim.fireItem === at(id) || sim.prepItem === at(id);
+const alone = sim => ITEMS.findIndex((it, i) => it.slot !== 'passiva' && sim.level(i) > 0 && i !== sim.fireItem && i !== sim.prepItem);
+/// Arma no nível 5, com a passiva certa, à espera de um baú.
+const ripe = sim => Object.keys(EVOLUTIONS).map(Number).find(i => sim.level(i) >= 5 && sim.level(EVOLUTIONS[i].passive) > 0 && !sim.evolved(i));
 
 /// Na ordem de importância. `when`: já é a hora. `view`: o texto para o que está na mão. `done`: evento que mostra
 /// que o jogador fez, e quantas vezes. `time`: some sozinha depois de tantos segundos e conta como vista.
@@ -16,21 +22,25 @@ const TIPS = [
   { id: 'hive', time: 10, when: (sim, s) => s.boss === KIND.hive, done: [EVENT.split, 1],
     view: () => ({ note: 'Colmeia', text: 'Ataque sem parar: ela solta ninhos' }) },
   { id: 'colossus', time: 16, when: (sim, s) => s.boss === KIND.colossus, done: [EVENT.plate, 1],
-    view: sim => ({ note: 'Colosso', text: `Cadeia de ${sim.info.colossusChain} dentro do círculo quebra uma placa` }) },
+    view: sim => ({ note: 'Colosso: tiro não quebra placa', text: `Faça uma cadeia de ${sim.info.colossusChain} dentro do círculo` }) },
+  { id: 'evolve', time: 12, when: sim => ripe(sim) !== undefined, done: [EVENT.evolve, 1],
+    view: sim => ({ note: `${ITEMS[ripe(sim)]?.name ?? 'Arma'} pronta`, text: 'Abra um baú: ela evolui' }) },
   { id: 'elite', time: 9, when: (sim, s) => s.elite,
     view: () => ({ note: 'Elite', text: 'É forte, e solta um baú quando cai' }), done: [EVENT.eliteDeath, 1] },
-  { id: 'fire', time: 10, when: sim => own(sim, 'flame', 'cocktail'), done: [EVENT.ignite, 15],
-    view: sim => ({ note: 'Fogo', ...(own(sim, 'flame') ? { keys: 'fire', text: 'Queime onde há gente junta: ele se espalha' }
-      : { text: 'Os Coquetéis caem sozinhos. Fogo acende óleo' }) }) },
-  { id: 'ice', time: 10, when: sim => own(sim, 'cryo', 'pulse'), done: [EVENT.shatter, 5],
+  { id: 'arsenal', time: 9, when: sim => alone(sim) >= 0, done: [EVENT.levelUp, 4],
+    view: sim => ({ note: ITEMS[alone(sim)]?.name ?? 'Arma nova', text: 'Dispara sozinha. Mire só o seu ataque' }) },
+  { id: 'fire', time: 10, when: sim => own(sim, 'flame', 'cocktail', 'embers', 'firewall'), done: [EVENT.ignite, 15],
+    view: sim => ({ note: 'Fogo', ...(held(sim, 'flame') ? { keys: 'fire', text: 'Queime onde há gente junta: ele se espalha' }
+      : { text: 'Fogo em cima de óleo começa uma cadeia' }) }) },
+  { id: 'ice', time: 10, when: sim => own(sim, 'cryo', 'pulse', 'lance', 'aura'), done: [EVENT.shatter, 5],
     view: sim => {
       const how = own(sim, 'tesla') ? 'dê choque' : own(sim, 'flame') ? null : 'exploda';
       const text = how ? `Congele a horda e ${how}: ela quebra` : 'Congelado não anda nem fere: use para fugir';
-      return own(sim, 'cryo') ? { note: 'Gelo', keys: 'prep', text } : { note: 'Gelo', text: how ? `O Pulso congela à sua volta. Depois, ${how}` : text };
+      return held(sim, 'cryo') ? { note: 'Gelo', keys: 'prep', text } : { note: 'Gelo', text: how ? `Congelado e parado: ${how}, que ele quebra` : text };
     } },
-  { id: 'shock', time: 10, when: sim => own(sim, 'tesla', 'coil'), done: [EVENT.arc, 25],
-    view: sim => ({ note: 'Choque', ...(own(sim, 'tesla') ? { keys: 'fire', text: 'Mire em fila: o raio atravessa e salta' }
-      : { text: 'A Bobina atira sozinha. Choque em óleo atordoa todos' }) }) },
+  { id: 'shock', time: 10, when: sim => own(sim, 'tesla', 'coil', 'storm', 'fence'), done: [EVENT.arc, 25],
+    view: sim => ({ note: 'Choque', ...(held(sim, 'tesla') ? { keys: 'fire', text: 'Mire em fila: o raio atravessa e salta' }
+      : { text: 'Choque em óleo corre pela poça e atordoa todos' }) }) },
 ];
 
 /// `learned`: ids já vistos, nas opções salvas. `learn(id)`: chamado quando mais uma foi vista.

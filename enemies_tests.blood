@@ -218,3 +218,40 @@ test "ninhos comecam aos 10:00, com teto" {
     }
     assert w[H_NESTS] == MAX_NESTS
 }
+
+test "o cerco so comeca depois do primeiro minuto, avisa, e a horda corre; com chefe em campo nao vem" {
+    let w = empty_world()
+    let z = zombies()
+    w[H_TIME] = 60.0
+    step_siege(mut w, STEP)
+    assert w[H_SIEGE_T] == 0.0
+    w[H_TIME] = SIEGE_FROM + SIEGE_EVERY + STEP * 0.5
+    step_siege(mut w, STEP)
+    assert w[H_SIEGE_T] == SIEGE_TIME
+    assert w[EVC0 + EV_SURGE] == 1.0
+    for _ in 0..200 { spawn_zombie(mut w, mut z) }
+    let fast: u64 = 0
+    for i in 0..w[H_NZ].to_u64() {
+        if z[i * ZS + Z_KIND] == KIND_RUNNER {
+            fast += 1
+            assert z[i * ZS + Z_HASTE] == SIEGE_DASH
+        }
+    }
+    assert fast > 60
+    w[H_SIEGE_T] = 0.0
+    w[H_NBOSS] = 1.0
+    step_siege(mut w, STEP)
+    assert w[H_SIEGE_T] == 0.0
+}
+
+test "Escavadores tem teto: o excedente nasce andarilho" {
+    let w = empty_world()
+    let z = zombies()
+    w[H_TIME] = 700.0
+    for _ in 0..400 { spawn_zombie(mut w, mut z) }
+    let n: f32 = 0.0
+    for i in 0..w[H_NZ].to_u64() {
+        if z[i * ZS + Z_KIND] == KIND_DIGGER { n += 1.0 }
+    }
+    assert n > 0.0 && n <= MAX_DIGGERS
+}

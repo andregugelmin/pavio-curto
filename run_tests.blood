@@ -158,7 +158,7 @@ test "a configuracao vale na partida e sobrevive ao comeco" {
     w[CFG0 + CFG_ITEMS + ITEM_BARREL] = 2.0
     w[CFG0 + CFG_ITEMS + ITEM_VEST] = 1.0
     begin(mut w, 7)
-    assert std.f32.abs(w[H_HP_MAX] - 130.0) < 0.01
+    assert std.f32.abs(w[H_HP_MAX] - 127.0) < 0.01
     assert w[H_HP] == w[H_HP_MAX]
     assert w[H_REROLLS] == 3.0
     assert current_preparer(w) == ITEM_BARREL
@@ -168,7 +168,7 @@ test "a configuracao vale na partida e sobrevive ao comeco" {
     set_item(mut w, ITEM_POWDER, 5)
     assert std.f32.abs(blast_scale(w) - 1.65) < 0.001
     give_item(mut w, ITEM_VEST)
-    assert std.f32.abs(w[H_HP_MAX] - 145.0) < 0.01
+    assert std.f32.abs(w[H_HP_MAX] - 139.0) < 0.01
 }
 
 test "so sai nas cartas o que a configuracao libera" (seed: u64) {

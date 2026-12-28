@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { BOSSES, EVENT_NAMES, EVOLUTIONS, H, HIVELING, ITEM_IDS, KIND, OVER, Sim } from '../sim.mjs';
+import { iconStyle } from '../render/art.mjs';
+import { BOSSES, EVENT_NAMES, EVOLUTIONS, H, HIVELING, ITEMS, ITEM_IDS, KIND, OVER, Sim } from '../sim.mjs';
 import { createTips } from '../tips.mjs';
 import { createDiscoveries } from '../discover.mjs';
 import { EVENT_SOUNDS } from '../sound.mjs';
@@ -10,7 +11,7 @@ import { EVENTS as SOUNDS } from '../audio/sounds.mjs';
 import { KINDS } from '../render/renderer.mjs';
 import { optionsFromSim } from '../render/from-sim.mjs';
 import { ENTRY_IDS } from '../meta/codex.mjs';
-import { ACHIEVEMENTS, BOSSES as MENU_BOSSES, TIP_IDS } from '../meta/data.mjs';
+import { ACHIEVEMENTS, BOSSES as MENU_BOSSES, EVOLVED, ITEMS as MENU_ITEMS, TIP_IDS } from '../meta/data.mjs';
 import { applyResult, buildConfig, newProgress, readResult } from '../meta/rules.mjs';
 import { victory } from '../meta/tests/helpers.mjs';
 
@@ -71,7 +72,9 @@ test('todo inimigo da simulação tem desenho e verbete; todo chefe tem o id dos
 test('todo som pedido por evento existe, e todo evento pedido existe', () => {
   for (const [event, make] of Object.entries(EVENT_SOUNDS)) {
     assert.ok(EVENT_NAMES.includes(event), event);
-    assert.ok(SOUNDS[make(1)[0]], event);
+    // o som destes depende do item
+    const items = ['weapon', 'summon', 'discharge'].includes(event) ? ITEM_IDS : [undefined];
+    for (const id of items) { const asked = make(1, id); if (asked) assert.ok(SOUNDS[asked[0]], `${event} ${id}`); }
   }
 });
 
@@ -80,6 +83,19 @@ test('as evoluções citam armas e passivas de verdade', () => {
   assert.ok(names.length > 0);
   assert.equal(new Set(names).size, names.length, 'cada evolução tem o seu nome');
   for (const [arm, e] of Object.entries(EVOLUTIONS)) assert.ok(ITEM_IDS[arm] && ITEM_IDS[e.passive], e.name);
+});
+
+test('os menus e a simulação têm as mesmas armas, passivas e evoluções, com os mesmos nomes', async () => {
+  assert.deepEqual(Object.keys(MENU_ITEMS).sort(), [...ITEM_IDS].sort());
+  ITEMS.forEach((it, i) => assert.equal(MENU_ITEMS[ITEM_IDS[i]].name, it.name));
+  assert.deepEqual(Object.keys(EVOLVED).sort(), Object.keys(EVOLUTIONS).map(i => ITEM_IDS[i]).sort());
+  for (const [i, e] of Object.entries(EVOLUTIONS)) { const m = EVOLVED[ITEM_IDS[i]]; assert.deepEqual([m.name, m.passive], [e.name, ITEM_IDS[e.passive]]); }
+});
+
+test('toda arma, passiva e evolução tem ícone e verbete', () => {
+  for (const id of ITEM_IDS) { assert.ok(iconStyle(id, false), id); assert.ok(ENTRY_IDS.includes(`item-${id}`), id); }
+  for (const id in EVOLVED) { assert.notEqual(iconStyle(id, true), iconStyle(id, false), id); assert.ok(ENTRY_IDS.includes(`evo-${id}`), id); }
+  assert.equal(new Set(ENTRY_IDS).size, ENTRY_IDS.length);
 });
 
 test('o modo sem fim não tira a conquista que a vitória já valia', () => {

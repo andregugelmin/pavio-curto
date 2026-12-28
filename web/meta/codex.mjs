@@ -1,5 +1,8 @@
 // A enciclopédia: o que existe no jogo e o que fazer com cada coisa. Cada verbete aparece inteiro depois de
-// encontrado numa partida (discover.mjs); antes, só a pista. `art` diz o que desenhar (render/portraits.mjs).
+// encontrado numa partida (discover.mjs); antes, só a pista. `art` diz o que desenhar: o ícone de um
+// item (`item`) ou um retrato (render/portraits.mjs).
+
+import { EVOLVED, FAMILIES, ITEMS } from './data.mjs';
 
 const zombie = (kind, more) => ({ kind, ...more });
 const state = name => zombie('walker', { state: name });
@@ -23,11 +26,19 @@ export const CODEX = [
       text: 'Um anula o outro e sobe uma nuvem: quem está nela perde você de vista por 3 s. Serve para fugir.' },
   ] },
   { id: 'states', name: 'Estados', about: 'Cada zumbi tem um estado por vez. A cor do corpo e o que há em volta dele dizem qual é.', entries: [
-    { id: 'oil', name: 'Óleo', hint: 'Galão, Rastro ou Tambor', art: [state('oil')], text: 'Dura 12 s e não faz nada sozinho. É o combustível: espera fogo, explosão ou choque.' },
-    { id: 'fire', name: 'Fogo', hint: 'Lança-chamas ou Coquetéis', art: [state('fire')], text: 'Queima por 4 s e passa para quem encosta. Em você também fere, o dobro do contato normal.' },
-    { id: 'ice', name: 'Gelo', hint: 'Granada ou Pulso criogênico', art: [state('ice')], text: 'Parado por 3 s, e não fere. Pronto para quebrar.' },
-    { id: 'shock', name: 'Choque', hint: 'Rifle Tesla ou Bobina', art: [state('shock')], text: 'Fere, corta a velocidade pela metade e salta para um vizinho.' },
+    { id: 'oil', name: 'Óleo', hint: 'Galão, Rastro, Aspersor ou Bola de piche', art: [state('oil')], text: 'Dura 12 s e não faz nada sozinho. É o combustível: espera fogo, explosão ou choque.' },
+    { id: 'fire', name: 'Fogo', hint: 'Lança-chamas, Coquetéis, Brasas ou Muralha', art: [state('fire')], text: 'Queima por 4 s e passa para quem encosta. Em você também fere, o dobro do contato normal.' },
+    { id: 'ice', name: 'Gelo', hint: 'Granada, Pulso, Lança ou Aura', art: [state('ice')], text: 'Parado por 3 s, e não fere. Pronto para quebrar.' },
+    { id: 'shock', name: 'Choque', hint: 'Rifle Tesla, Bobina, Nuvem ou Cerca', art: [state('shock')], text: 'Fere, corta a velocidade pela metade e salta para um vizinho.' },
   ] },
+  { id: 'weapons', name: 'Armas', about: 'O personagem começa com o ataque dele. As outras vêm por carta e disparam sozinhas, até seis.', entries: Object.entries(ITEMS).filter(([, it]) => it.family).map(([id, it]) => (
+    { id: `item-${id}`, name: it.name, hint: FAMILIES[it.family].name, art: [{ item: id }], text: `${it.about}. Nível 3: ${it.at3}. Nível 5: ${it.at5}.` })) },
+  { id: 'evolutions', name: 'Evoluções', about: 'Arma no nível 5, com a passiva certa: o próximo baú a transforma.', entries: Object.entries(EVOLVED).map(([id, e]) => (
+    { id: `evo-${id}`, name: e.name, hint: `${ITEMS[id].name} e ${ITEMS[e.passive].name}`, art: [{ item: id, evolved: true }], text: `${e.about}.` })) },
+  { id: 'passives', name: 'Passivas', about: 'Melhoram tudo o que você carrega, até seis. Várias fazem uma arma evoluir.', entries: Object.entries(ITEMS).filter(([, it]) => it.slot === 'passive').map(([id, it]) => {
+    const arms = Object.keys(EVOLVED).filter(a => EVOLVED[a].passive === id).map(a => ITEMS[a].name);
+    return { id: `item-${id}`, name: it.name, hint: arms.length ? `Evolui ${arms.join(' e ')}` : 'Passiva', art: [{ item: id }], text: `${it.about}.` };
+  }) },
   { id: 'enemies', name: 'Inimigos', about: 'Quem chega e o que cada um pede de você.', entries: [
     { id: 'walker', name: 'Andarilho', hint: 'Desde o começo', art: [zombie('walker')], text: 'Anda reto até você. É o combustível.' },
     { id: 'runner', name: 'Corredor', hint: 'Desde o começo', art: [zombie('runner')], text: 'Rápido, em zigue-zague, com pouca vida. Fugir não basta.' },
@@ -50,7 +61,7 @@ export const CODEX = [
   { id: 'bosses', name: 'Chefes', about: 'Três por partida, em hora marcada.', entries: [
     { id: 'acougueiro', name: 'Açougueiro', hint: 'Aos 5:00', art: [zombie('butcher')], text: 'Avisa e investe em linha reta. Saia da frente e deixe-o atropelar a horda.' },
     { id: 'colmeia', name: 'Colmeia', hint: 'Aos 10:00', art: [zombie('hive')], text: 'Lenta, solta ninhos. Ao morrer, vira três menores.' },
-    { id: 'colosso', name: 'Colosso', hint: 'Aos 15:00', art: [zombie('colossus')], text: 'Três placas de armadura. Cada uma só quebra com uma cadeia de 60 ou mais perto dele.' },
+    { id: 'colosso', name: 'Colosso', hint: 'Aos 15:00', art: [zombie('colossus')], text: 'Três placas de armadura. Tiro não as quebra: cada uma cai com uma cadeia de 60 ou mais perto dele.' },
   ] },
 ];
 

@@ -43,8 +43,7 @@ test "Lanca-misseis atira mais rapido no nivel 2, e o Pavio rapido encurta a rec
     let steps = item_stat(ITEM_MISSILE, 1, 2) / STEP
     assert std.f32.abs(slow.to_f32() - steps) <= 1.0
     assert fast < slow
-    // 40% a menos no nível 5
-    assert std.f32.abs(short.to_f32() - steps * 0.6) <= 1.0
+    assert std.f32.abs(short.to_f32() - steps * (1.0 - item_stat(ITEM_FUSE, 5, 0))) <= 1.0
 }
 
 test "o galao cai exatamente no cursor e respeita a recarga" {

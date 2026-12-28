@@ -95,23 +95,23 @@ const ITEM_STATS: [f32; 750] = [
     196.0, 560.0, 1.32,
     212.0, 620.0, 1.2,
     // Minas: raio, dano, intervalo
-    60.0, 200.0, 2.0,
-    68.0, 230.0, 1.75,
-    68.0, 215.0, 1.9,
-    76.0, 250.0, 1.65,
-    84.0, 290.0, 1.4,
+    60.0, 150.0, 1.08,
+    68.0, 198.0, 0.94,
+    68.0, 215.0, 1.02,
+    76.0, 288.0, 0.9,
+    84.0, 392.0, 0.76,
     // Drone: raio, dano, intervalo
-    84.0, 250.0, 3.0,
-    94.0, 290.0, 2.7,
-    94.0, 270.0, 2.7,
-    105.0, 315.0, 2.3,
-    116.0, 370.0, 1.9,
+    84.0, 188.0, 1.78,
+    94.0, 249.0, 1.6,
+    94.0, 270.0, 1.6,
+    105.0, 362.0, 1.36,
+    116.0, 500.0, 1.12,
     // Rastro de óleo: raio, duração, distância entre poças
-    24.0, 4.0, 30.0,
-    29.0, 5.0, 30.0,
-    34.0, 6.0, 30.0,
-    40.0, 7.0, 30.0,
-    48.0, 8.0, 30.0,
+    16.15, 2.1, 30.0,
+    20.0, 2.62, 30.0,
+    23.0, 3.15, 30.0,
+    26.0, 3.68, 30.0,
+    31.0, 4.2, 30.0,
     // Pólvora: acréscimo no raio das explosões
     0.10, 0.0, 0.0,
     0.20, 0.0, 0.0,
@@ -119,17 +119,17 @@ const ITEM_STATS: [f32; 750] = [
     0.40, 0.0, 0.0,
     0.50, 0.0, 0.0,
     // Pavio rápido: desconto nas recargas
-    0.08, 0.0, 0.0,
-    0.16, 0.0, 0.0,
-    0.24, 0.0, 0.0,
-    0.32, 0.0, 0.0,
-    0.40, 0.0, 0.0,
+    0.07, 0.0, 0.0,
+    0.13, 0.0, 0.0,
+    0.19, 0.0, 0.0,
+    0.25, 0.0, 0.0,
+    0.31, 0.0, 0.0,
     // Mistura instável: chance de um zumbi seco deflagrar
-    0.05, 0.0, 0.0,
-    0.08, 0.0, 0.0,
-    0.11, 0.0, 0.0,
-    0.14, 0.0, 0.0,
-    0.17, 0.0, 0.0,
+    0.12, 0.0, 0.0,
+    0.2, 0.0, 0.0,
+    0.28, 0.0, 0.0,
+    0.36, 0.0, 0.0,
+    0.45, 0.0, 0.0,
     // Ímã: acréscimo no alcance de coleta e no XP recolhido
     0.2, 0.05, 0.0,
     0.4, 0.1, 0.0,
@@ -143,11 +143,11 @@ const ITEM_STATS: [f32; 750] = [
     0.24, 0.0, 0.0,
     0.30, 0.0, 0.0,
     // Colete: vida máxima a mais
-    15.0, 0.0, 0.0,
-    30.0, 0.0, 0.0,
-    45.0, 0.0, 0.0,
+    12.0, 0.0, 0.0,
+    24.0, 0.0, 0.0,
+    36.0, 0.0, 0.0,
+    48.0, 0.0, 0.0,
     60.0, 0.0, 0.0,
-    75.0, 0.0, 0.0,
     // Lança-chamas: alcance, dano por jato, intervalo entre jatos
     180.0, 6.0, 0.1,
     200.0, 7.5, 0.1,
@@ -155,65 +155,65 @@ const ITEM_STATS: [f32; 750] = [
     245.0, 11.5, 0.1,
     272.0, 15.0, 0.1,
     // Rifle Tesla: zumbis atravessados, dano, recarga
-    6.0, 60.0, 0.45,
-    7.0, 68.0, 0.43,
-    5.0, 58.0, 0.5,
-    6.0, 66.0, 0.48,
-    5.0, 66.0, 0.5,
+    6.0, 51.0, 0.45,
+    7.0, 57.8, 0.43,
+    5.0, 49.3, 0.5,
+    6.0, 56.1, 0.48,
+    5.0, 56.1, 0.5,
     // Morteiro: raio, dano, recarga
-    148.0, 220.0, 1.4,
-    164.0, 265.0, 1.28,
-    164.0, 250.0, 1.35,
-    182.0, 295.0, 1.22,
-    192.0, 310.0, 1.15,
+    160.0, 259.0, 1.1,
+    172.0, 302.0, 1.05,
+    172.0, 286.0, 1.15,
+    188.0, 329.0, 1.05,
+    198.0, 346.0, 1.0,
     // Granada criogênica: raio, recarga, duração do gelo
-    122.0, 2.0, 3.4,
-    139.0, 1.8, 3.7,
-    139.0, 1.85, 4.0,
-    157.0, 1.65, 4.3,
-    168.0, 1.55, 4.6,
+    136.0, 1.55, 3.6,
+    150.0, 1.45, 3.9,
+    150.0, 1.5, 4.2,
+    166.0, 1.4, 4.5,
+    176.0, 1.35, 4.8,
     // Carga de demolição: raio, dano, recarga
-    200.0, 400.0, 3.5,
-    215.0, 440.0, 3.2,
-    230.0, 480.0, 2.9,
-    245.0, 520.0, 2.6,
-    265.0, 600.0, 2.2,
+    200.0, 400.0, 3.22,
+    215.0, 440.0, 2.94,
+    230.0, 480.0, 2.67,
+    245.0, 520.0, 2.39,
+    265.0, 600.0, 2.02,
     // Bobina: saltos, dano, intervalo
-    2.0, 30.0, 2.0,
-    3.0, 40.0, 1.8,
+    2.0, 22.0, 2.0,
+    3.0, 34.0, 1.8,
     3.0, 44.0, 2.0,
-    4.0, 56.0, 1.8,
-    4.0, 70.0, 1.6,
+    4.0, 64.0, 1.8,
+    4.0, 94.0, 1.6,
     // Pulso criogênico: raio, intervalo, duração do gelo
-    110.0, 6.0, 2.5,
+    110.0, 6.61, 2.5,
     125.0, 5.5, 2.7,
-    140.0, 5.0, 2.9,
-    155.0, 4.5, 3.1,
-    175.0, 4.0, 3.5,
+    140.0, 4.5, 2.9,
+    155.0, 3.67, 3.1,
+    175.0, 2.92, 3.5,
     // Coquetéis: raio, duração do fogo no chão, intervalo
-    60.0, 3.0, 4.0,
-    70.0, 3.4, 3.6,
-    66.0, 3.4, 3.9,
-    76.0, 3.8, 3.5,
-    80.0, 4.2, 3.3,
-    // Sangue frio: acréscimo na duração dos estados
-    0.15, 0.0, 0.0,
-    0.3, 0.0, 0.0,
-    0.45, 0.0, 0.0,
-    0.6, 0.0, 0.0,
-    0.75, 0.0, 0.0,
+    67.2, 3.0, 3.12,
+    78.4, 3.4, 2.55,
+    73.92, 3.4, 2.48,
+    85.12, 3.8, 2.02,
+    89.6, 4.2, 1.7,
+    // Sangue frio: acréscimo na duração dos estados, e desconto no contato de quem está preparado
+    0.15, 0.12, 0.0,
+    0.3, 0.22, 0.0,
+    0.45, 0.32, 0.0,
+    0.6, 0.41, 0.0,
+    0.75, 0.5, 0.0,
     // Capacitor: saltos de choque a mais
-    1.0, 0.0, 0.0,
     2.0, 0.0, 0.0,
     3.0, 0.0, 0.0,
-    4.0, 0.0, 0.0,
     5.0, 0.0, 0.0,
+    7.0, 0.0, 0.0,
+    9.0, 0.0, 0.0,
     // Estilhaços: fragmentos por morto, dano de cada um
-    2.0, 20.0, 0.0,
-    2.0, 26.0, 0.0,
-    2.0, 32.0, 0.0,
-    2.0, 38.0, 0.0,
-    2.0, 46.0, 0.0,
+    2.0, 34.0, 0.0,
+    3.0, 42.0, 0.0,
+    3.0, 56.0, 0.0,
+    4.0, 68.0, 0.0,
+    5.0, 85.0, 0.0,
     // Ganância: desconto nas faixas do multiplicador
     0.25, 0.0, 0.0,
     0.38, 0.0, 0.0,
@@ -221,101 +221,101 @@ const ITEM_STATS: [f32; 750] = [
     0.54, 0.0, 0.0,
     0.6, 0.0, 0.0,
     // Aspersor: alcance do jato, duração, intervalo
-    130.0, 7.0, 9.0,
-    145.0, 8.0, 8.5,
-    160.0, 8.0, 8.0,
-    180.0, 9.0, 7.5,
-    200.0, 10.0, 7.0,
+    130.0, 7.0, 10.13,
+    145.0, 8.0, 8.69,
+    160.0, 8.0, 7.36,
+    180.0, 9.0, 6.26,
+    200.0, 10.0, 5.22,
     // Bola de piche: raio, dano ao esmagar, intervalo
-    26.0, 60.0, 5.0,
-    30.0, 75.0, 4.6,
+    26.0, 45.0, 5.0,
+    30.0, 64.0, 4.6,
     33.0, 90.0, 4.2,
-    37.0, 110.0, 3.8,
-    42.0, 135.0, 3.4,
+    37.0, 126.0, 3.8,
+    42.0, 182.0, 3.4,
     // Brasas em órbita: distância, dano por segundo, raio de cada uma
-    95.0, 40.0, 16.0,
-    100.0, 55.0, 17.0,
-    108.0, 70.0, 18.0,
-    116.0, 90.0, 19.0,
-    126.0, 115.0, 21.0,
+    95.0, 24.0, 16.0,
+    100.0, 38.0, 17.0,
+    108.0, 56.0, 18.0,
+    116.0, 82.0, 19.0,
+    126.0, 124.0, 21.0,
     // Muralha de fogo: meia largura, duração, intervalo
-    90.0, 3.0, 5.5,
-    105.0, 3.4, 5.0,
-    120.0, 3.8, 4.6,
-    140.0, 4.2, 4.1,
-    165.0, 4.8, 3.6,
+    90.0, 3.0, 5.58,
+    105.0, 3.4, 4.6,
+    120.0, 3.8, 3.81,
+    140.0, 4.2, 3.08,
+    165.0, 4.8, 2.42,
     // Lança de gelo: duração do gelo, dano, intervalo
-    2.0, 70.0, 1.7,
-    2.3, 85.0, 1.55,
+    2.0, 52.0, 1.7,
+    2.3, 73.0, 1.55,
     2.6, 100.0, 1.45,
-    2.9, 125.0, 1.3,
-    3.3, 150.0, 1.1,
+    2.9, 144.0, 1.3,
+    3.3, 202.0, 1.1,
     // Aura gélida: raio, chance por segundo de congelar, duração do gelo
-    90.0, 0.4, 1.6,
-    102.0, 0.5, 1.8,
-    114.0, 0.6, 2.0,
-    128.0, 0.72, 2.3,
-    145.0, 0.9, 2.6,
+    90.0, 0.156, 1.6,
+    102.0, 0.226, 1.8,
+    114.0, 0.32, 2.0,
+    128.0, 0.445, 2.3,
+    145.0, 0.64, 2.6,
     // Nuvem de tempestade: raio, dano, intervalo entre raios
-    90.0, 60.0, 0.75,
-    98.0, 75.0, 0.65,
-    106.0, 90.0, 0.6,
-    116.0, 115.0, 0.5,
-    130.0, 145.0, 0.42,
+    90.0, 45.0, 0.61,
+    98.0, 64.0, 0.53,
+    106.0, 90.0, 0.48,
+    116.0, 132.0, 0.4,
+    130.0, 196.0, 0.34,
     // Cerca elétrica: comprimento, dano por segundo, intervalo
-    140.0, 60.0, 8.0,
-    155.0, 75.0, 7.5,
-    165.0, 90.0, 7.0,
-    185.0, 115.0, 6.5,
-    210.0, 145.0, 6.0,
+    140.0, 45.0, 5.98,
+    155.0, 64.0, 5.61,
+    165.0, 90.0, 5.24,
+    185.0, 132.0, 4.86,
+    210.0, 196.0, 4.49,
     // Serra: distância, dano por segundo, raio da lâmina
-    64.0, 210.0, 21.0,
-    69.0, 270.0, 23.0,
-    74.0, 330.0, 25.0,
-    82.0, 420.0, 28.0,
-    92.0, 540.0, 32.0,
+    64.0, 87.0, 21.0,
+    69.0, 128.0, 23.0,
+    74.0, 182.0, 25.0,
+    82.0, 266.0, 28.0,
+    92.0, 401.0, 32.0,
     // Bumerangue: raio, dano, intervalo
-    17.0, 100.0, 2.2,
-    19.0, 120.0, 2.05,
-    21.0, 140.0, 1.9,
-    23.0, 170.0, 1.75,
-    26.0, 205.0, 1.6,
+    17.0, 46.0, 2.2,
+    19.0, 64.0, 2.05,
+    21.0, 86.0, 1.9,
+    23.0, 121.0, 1.75,
+    26.0, 170.0, 1.6,
     // Torreta: alcance, dano por bala, intervalo entre balas
-    260.0, 65.0, 0.26,
-    280.0, 78.0, 0.22,
-    300.0, 90.0, 0.19,
-    330.0, 110.0, 0.15,
-    360.0, 135.0, 0.12,
+    260.0, 37.0, 0.26,
+    280.0, 50.0, 0.22,
+    300.0, 68.0, 0.19,
+    330.0, 95.0, 0.15,
+    360.0, 137.0, 0.12,
     // Escopeta: chumbos, dano de cada um, intervalo
-    6.0, 45.0, 1.4,
-    7.0, 52.0, 1.3,
-    8.0, 60.0, 1.2,
-    9.0, 72.0, 1.1,
-    11.0, 85.0, 0.95,
+    6.0, 25.0, 1.26,
+    7.0, 34.0, 1.17,
+    8.0, 45.0, 1.08,
+    9.0, 62.0, 0.99,
+    11.0, 86.0, 0.85,
     // Enxame: raio de cada explosão, dano, intervalo
-    34.0, 90.0, 3.2,
-    37.0, 105.0, 2.9,
+    34.0, 68.0, 3.2,
+    37.0, 90.0, 2.9,
     40.0, 120.0, 2.7,
-    43.0, 140.0, 2.4,
-    47.0, 165.0, 2.1,
+    43.0, 161.0, 2.4,
+    47.0, 223.0, 2.1,
     // Bomba-relógio: raio, dano, intervalo
-    122.0, 470.0, 6.0,
-    134.0, 570.0, 5.4,
-    146.0, 680.0, 5.0,
-    160.0, 830.0, 4.4,
-    178.0, 1000.0, 3.7,
+    122.0, 352.0, 2.9,
+    134.0, 490.0, 2.6,
+    146.0, 680.0, 2.41,
+    160.0, 954.0, 2.13,
+    178.0, 1350.0, 1.79,
     // Campo de espinhos: raio, dano por segundo, intervalo
-    70.0, 60.0, 5.0,
-    78.0, 75.0, 4.7,
-    86.0, 90.0, 4.4,
-    96.0, 115.0, 4.0,
-    110.0, 145.0, 3.6,
+    70.0, 25.0, 5.0,
+    78.0, 35.0, 4.7,
+    86.0, 50.0, 4.4,
+    96.0, 73.0, 4.0,
+    110.0, 108.0, 3.6,
     // Feixe: alcance, dano por segundo, meia largura
-    220.0, 150.0, 6.0,
-    242.0, 180.0, 7.0,
-    265.0, 205.0, 8.0,
-    292.0, 250.0, 9.0,
-    325.0, 310.0, 10.0,
+    220.0, 44.0, 6.0,
+    242.0, 61.0, 7.0,
+    265.0, 81.0, 8.0,
+    292.0, 113.0, 9.0,
+    325.0, 165.0, 10.0,
     // Carregador: projéteis a mais por disparo; a parte quebrada é chance
     0.5, 0.0, 0.0,
     1.0, 0.0, 0.0,
@@ -329,41 +329,41 @@ const ITEM_STATS: [f32; 750] = [
     0.32, 0.0, 0.0,
     0.4, 0.0, 0.0,
     // Olho clínico: chance de um acerto direto ferir o triplo
-    0.05, 0.0, 0.0,
-    0.1, 0.0, 0.0,
-    0.15, 0.0, 0.0,
-    0.2, 0.0, 0.0,
-    0.25, 0.0, 0.0,
+    0.08, 0.0, 0.0,
+    0.16, 0.0, 0.0,
+    0.24, 0.0, 0.0,
+    0.32, 0.0, 0.0,
+    0.4, 0.0, 0.0,
     // Soro: vida por segundo
-    0.25, 0.0, 0.0,
-    0.5, 0.0, 0.0,
-    0.75, 0.0, 0.0,
+    0.2, 0.0, 0.0,
+    0.4, 0.0, 0.0,
+    0.6, 0.0, 0.0,
+    0.8, 0.0, 0.0,
     1.0, 0.0, 0.0,
-    1.3, 0.0, 0.0,
     // Couraça: desconto em todo dano sofrido
     0.06, 0.0, 0.0,
     0.12, 0.0, 0.0,
     0.18, 0.0, 0.0,
     0.24, 0.0, 0.0,
     0.3, 0.0, 0.0,
-    // Fita isolante: acréscimo na duração de poças, fogo no chão e engenhos
-    0.25, 0.0, 0.0,
-    0.5, 0.0, 0.0,
-    0.75, 0.0, 0.0,
-    1.0, 0.0, 0.0,
-    1.25, 0.0, 0.0,
-    // Combustível: acréscimo no dano das reações
-    0.15, 0.0, 0.0,
-    0.3, 0.0, 0.0,
-    0.45, 0.0, 0.0,
-    0.6, 0.0, 0.0,
-    0.8, 0.0, 0.0,
+    // Fita isolante: acréscimo na duração, e no tamanho, de poças, fogo no chão e engenhos
+    0.25, 0.06, 0.0,
+    0.5, 0.12, 0.0,
+    0.75, 0.18, 0.0,
+    1.0, 0.24, 0.0,
+    1.25, 0.3, 0.0,
+    // Combustível: acréscimo no dano das reações, e segundos que cada uma tira da recarga do preparador
+    0.25, 0.012, 0.0,
+    0.5, 0.02, 0.0,
+    0.8, 0.029, 0.0,
+    1.1, 0.038, 0.0,
+    1.5, 0.05, 0.0,
     // Quebra-gelo: acréscimo no dano em quem está preso por gelo, piche, choque ou curto
-    0.3, 0.0, 0.0,
-    0.6, 0.0, 0.0,
-    0.9, 0.0, 0.0,
-    1.2, 0.0, 0.0,
+    0.5, 0.0, 0.0,
+    1.0, 0.0, 0.0,
     1.5, 0.0, 0.0,
+    2.0, 0.0, 0.0,
+    2.5, 0.0, 0.0,
     // Trevo: acréscimo na chance de itens; a mesma chance de um baú render um nível a mais
     0.15, 0.0, 0.0,
     0.3, 0.0, 0.0,
@@ -371,11 +371,11 @@ const ITEM_STATS: [f32; 750] = [
     0.6, 0.0, 0.0,
     0.8, 0.0, 0.0,
     // Eco: chance de uma arma automática disparar de novo em seguida
-    0.1, 0.0, 0.0,
-    0.18, 0.0, 0.0,
-    0.26, 0.0, 0.0,
-    0.34, 0.0, 0.0,
-    0.42, 0.0, 0.0,
+    0.146, 0.0, 0.0,
+    0.246, 0.0, 0.0,
+    0.347, 0.0, 0.0,
+    0.448, 0.0, 0.0,
+    0.538, 0.0, 0.0,
 ]
 
 /// Coluna `k` da tabela para um item em um nível; nível 0 vale zero.
@@ -403,6 +403,9 @@ priv fn stat(w: [f32], id: u64, k: u64) -> f32 { item_stat(id, level_of(w, id), 
 /// Quanto dura o que fica no mundo: poças, fogo no chão e engenhos.
 priv fn tape_scale(w: [f32]) -> f32 { 1.0 + stat(w, ITEM_TAPE, 0) }
 
+/// Tamanho das mesmas coisas.
+priv fn tape_size(w: [f32]) -> f32 { 1.0 + stat(w, ITEM_TAPE, 1) }
+
 /// Alcance e tamanho das armas que não explodem.
 priv fn reach_scale(w: [f32]) -> f32 { 1.0 + stat(w, ITEM_SCOPE, 0) }
 
@@ -422,6 +425,13 @@ priv fn volley(mut w: [f32], base: u64) -> u64 {
 priv fn blast_scale(w: [f32]) -> f32 { (1.0 + stat(w, ITEM_POWDER, 0)) * cfg(w, CFG_BLAST) }
 
 priv fn cooldown_scale(w: [f32]) -> f32 { (1.0 - stat(w, ITEM_FUSE, 0)) * cfg(w, CFG_COOLDOWN) }
+
+/// O mesmo, para uma arma: evoluída, ela recarrega bem mais depressa.
+priv fn recharge(w: [f32], id: u64) -> f32 { cooldown_scale(w) * (if evolved(w, id) { EVOLVED_RECHARGE } else { 1.0 }) }
+
+// quanto vale, além do efeito próprio, uma arma evoluída: a recarga, e o dano das que não recarregam
+pub const EVOLVED_RECHARGE: f32 = 0.5
+pub const EVOLVED_POWER: f32 = 2.0
 
 pub const KIND_WALKER: f32 = 0.0
 pub const KIND_RUNNER: f32 = 1.0
@@ -483,12 +493,24 @@ pub const SURGE_CHAIN: f32 = 60.0
 pub const SURGE_RATE: f32 = 2.0
 pub const SURGE_TIME: f32 = 5.0
 
+// cerco: quando começa o primeiro, de quanto em quanto, quanto dura, quantos a mais por segundo, e que parte dos
+// andarilhos dele nasce Corredor
+pub const SIEGE_FROM: f32 = 75.0
+pub const SIEGE_EVERY: f32 = 45.0
+pub const SIEGE_TIME: f32 = 6.0
+pub const SIEGE_EXTRA: f32 = 55.0
+pub const SIEGE_RUNNERS: f32 = 0.45
+// os Corredores dele nascem com o impulso do Uivador por este tempo: mais rápidos que o jogador
+pub const SIEGE_DASH: f32 = 5.0
+
 // O aperto cresce devagar no começo, para quem está aprendendo, e depressa perto dos 4 minutos.
 // Dali em diante sobe em linha reta: a quarta potência ficaria impossível antes do fim da partida.
 const RAMP_END: f32 = 240.0
-// depois dos 5 minutos aperta mais devagar, para quem prepara e detona chegar aos 10
+// depois dos 5 minutos a horda engrossa em linha reta: é aí que a construção decide a partida
 const LATE: f32 = 300.0
-const LATE_SLOPE: f32 = 0.25
+const LATE_SLOPE: f32 = 1.8
+
+const TOUGH_SLOPE: f32 = 6.0
 
 priv fn ramp(t: f32) -> f32 {
     let u = std.f32.min(t, RAMP_END) / RAMP_END
@@ -502,11 +524,19 @@ priv fn after_ramp(t: f32) -> f32 {
 /// Quanto a vida de quem nasce aos `t` segundos é maior que a da tabela. É o que faz míssil solto
 /// perder força com o tempo; a deflagração não perde, porque cada um leva o dano de vários vizinhos.
 pub fn horde_toughness(t: f32) -> f32 {
-    1.0 + std.f32.min(t, RAMP_END) / 70.0 + 4.74 * ramp(t) + after_ramp(t) / 15.0
+    1.0 + std.f32.min(t, RAMP_END) / 70.0 + 7.5 * ramp(t) + after_ramp(t) / TOUGH_SLOPE
 }
 
 /// Dano por segundo de cada zumbi encostado, que cresce com a partida.
-pub fn contact_damage(t: f32) -> f32 { 0.5 + 30.0 * ramp(t) + after_ramp(t) / 8.0 }
+///
+/// O primeiro minuto quase não fere; daí em diante a mordida cresce em linha reta, para um cerco dos 2:00 já assustar.
+pub fn contact_damage(t: f32) -> f32 {
+    let early = std.f32.clamp((t - CALM) / (RAMP_END - CALM), 0.0, 1.0)
+    0.5 + 16.0 * early + 10.0 * ramp(t) + after_ramp(t) / 12.0
+}
+
+// o alívio de quem está aprendendo
+const CALM: f32 = 60.0
 
 // no máximo este tanto de zumbis encostados ferem ao mesmo tempo
 pub const CONTACT_CAP: f32 = 4.0
@@ -515,7 +545,7 @@ pub const CONTACT_CAP: f32 = 4.0
 priv fn xp_needed(w: [f32], level: f32) -> f32 { std.f32.floor(xp_to_next(level) * cfg(w, CFG_SPAWN)) }
 
 /// XP que falta para sair do nível `level`.
-pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 7.3 * level * level * std.f32.sqrt(level)) }
+pub fn xp_to_next(level: f32) -> f32 { std.f32.floor(20.0 + 8.6 * level * level * std.f32.sqrt(level)) }
 
 pub const PLAYER_SPEED: f32 = 190.0
 pub const PLAYER_HP: f32 = 100.0
@@ -554,9 +584,13 @@ pub const SHOCK_DPS: f32 = 10.0
 // chance por segundo de um zumbi em chamas passar o fogo a um vizinho encostado
 pub const FIRE_SPREAD: f32 = 0.8
 pub const SHOCK_SLOW: f32 = 0.5
+// em espasmo fere pela metade
+pub const SHOCK_BITE: f32 = 0.7
 pub const TAR_SLOW: f32 = 0.5
 // encharcado escorrega
 pub const OILY_SLOW: f32 = 0.9
+// quem corre escorrega: o Corredor encharcado vira um andarilho
+pub const SLIP: f32 = 0.45
 // quanto da vida a mais da horda o dano dos estados acompanha
 const STATE_GROWTH: f32 = 0.9
 const DEFLAG_GROWTH: f32 = 0.2
@@ -578,7 +612,7 @@ pub const SHORT_DAMAGE: f32 = 120.0
 // distância entre dois encharcados para o curto-circuito passar
 pub const SHORT_REACH: f32 = 34.0
 pub const SHATTER_RADIUS: f32 = 64.0
-pub const SHATTER_DAMAGE: f32 = 160.0
+pub const SHATTER_DAMAGE: f32 = 205.0
 // quem estilhaça morre; elite, em vez disso, perde isto da vida cheia
 pub const SHATTER_ELITE: f32 = 0.12
 // o dano do choque que atinge um congelado
@@ -634,6 +668,7 @@ pub const CLEAN_EVERY: f32 = 1.5
 pub const CLEAN_RADIUS: f32 = 110.0
 pub const MAX_CLEANERS: f32 = 8.0
 pub const DIG_SPEED: f32 = 230.0
+pub const MAX_DIGGERS: f32 = 5.0
 // o Escavador para a esta distância e avisa antes de surgir
 pub const DIG_REACH: f32 = 80.0
 pub const DIG_NOTICE: f32 = 0.7

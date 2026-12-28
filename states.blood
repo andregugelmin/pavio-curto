@@ -12,6 +12,15 @@ pub fn is_oily(state: f32) -> bool { state == STATE_OIL || state == STATE_TAR }
 /// Parado e sem ferir ninguém.
 pub fn is_still(state: f32) -> bool { state == STATE_ICE || state == STATE_STUN }
 
+/// Não fere quem encosta: parado ou grudado no piche.
+pub fn is_harmless(state: f32) -> bool { is_still(state) || state == STATE_TAR }
+
+/// Que parte do dano de contato um zumbi com este estado ainda causa. O Sangue frio amolece quem está preparado.
+priv fn bite_of(w: [f32], state: f32) -> f32 {
+    if state == STATE_NONE { return 1.0 }
+    (if state == STATE_SHOCK { SHOCK_BITE } else { 1.0 }) * (1.0 - stat(w, ITEM_COLD, 1))
+}
+
 /// Quem o Quebra-gelo pega: parado ou travado por gelo, piche ou choque.
 pub fn is_held(state: f32) -> bool { is_still(state) || state == STATE_TAR || state == STATE_SHOCK }
 

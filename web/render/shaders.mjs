@@ -1,14 +1,14 @@
 // Shaders do desenho. Em todos eles o mundo tem y para baixo, como no canvas 2D, e a saída tem alfa
 // pré-multiplicado: alfa 0 soma luz, alfa 1 cobre. As cores passam de 1 onde há fogo: o brilho vem daí.
 
-const HEAD = `#version 300 es
+export const HEAD = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 `;
 
 // Câmera e canto do quadrado, comuns a tudo o que vive no mundo.
-const CAMERA = `
+export const CAMERA = `
 uniform vec2 uCam;     // centro da tela no mapa, já com o tremor
 uniform vec2 uScale;   // mapa -> clip
 uniform float uZoom;   // pixels por unidade do mapa
@@ -19,7 +19,7 @@ vec2 corner() { return vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2
 vec4 project(vec2 p) { return vec4((p - uCam) * uScale, 0.0, 1.0); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);
 `;
-const LIT = `
+export const LIT = `
 uniform sampler2D uLight;
 vec3 lightAt(vec4 clip) { return textureLod(uLight, clip.xy * 0.5 + 0.5, 0.0).rgb; }
 `;
@@ -163,24 +163,26 @@ void main() { o = vec4(1.6 / 255.0, 1.0 / 255.0, 0.0, 0.0); }`;
 // ---- poças ----
 // Duas passadas: todas as bordas e depois todos os miolos. Poças encostadas viram uma mancha só, sem anéis.
 export const PUDDLE_VS = `${HEAD}${CAMERA}
-layout(location=0) in float aX; layout(location=1) in float aY; layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC;
+layout(location=0) in float aX; layout(location=1) in float aY; layout(location=4) in float aA; layout(location=5) in float aB; layout(location=6) in float aC; layout(location=2) in float aTame; // 1: não faz mal ao jogador
 uniform float uGrow; uniform int uKindMap[32], uFrom, uTo; // só os tipos entre uFrom e uTo
-out vec2 vP; flat out vec3 vC; flat out float vR;
+out vec2 vP; flat out vec3 vC; flat out float vR, vTame;
 void main() {
-  int kind = uKindMap[clamp(int(aC), 0, 31)];
+  int kind = uKindMap[clamp(int(aC), 0, 31)]; vTame = aTame;
   vC = vec3(aX, aY, float(kind));
   vR = aB * smoothstep(0.0, 1.0, clamp(aA / 1.2, 0.0, 1.0)) + uGrow; // some encolhendo
   vP = vC.xy + corner() * (vR * 1.06 + 2.0);
   gl_Position = vR > uGrow && kind >= uFrom && kind <= uTo ? project(vP) : NOWHERE;
 }`;
 export const PUDDLE_FS = `${HEAD}${DETAIL}${LIT}
-in vec2 vP; flat in vec3 vC; flat in float vR; out vec4 o;
+in vec2 vP; flat in vec3 vC; flat in float vR, vTame; out vec4 o;
 uniform float uZoom, uTime, uGrow; uniform vec2 uScale, uCam; uniform vec3 uLine;
 void main() {
   vec2 q = vP - vC.xy; float a = atan(q.y, q.x), s = vC.x + vC.y;
   float d = length(q) - vR * (1.0 + 0.03 * sin(a * 5.0 + s) + 0.02 * sin(a * 9.0 - s));
   float cov = clamp(0.5 - d * uZoom, 0.0, 1.0);
   vec3 c = uLine;
+  // a poça que atrasa o jogador tem borda cheia e clara; a que não faz mal, borda apagada e tracejada
+  if (uGrow > 0.0) { if (vTame > 0.5) { cov *= step(0.0, sin(a * vR * 0.16)); c *= 0.6; } else c *= 1.25; }
   if (uGrow == 0.0) {
     // ondas lentas presas ao mapa, contínuas de uma poça para a outra: refletem a luz em volta com cor de óleo
     vec2 w = vec2(texture(uDetail, vP / 260.0 + uTime * 0.012).r, texture(uDetail, vP / 310.0 - uTime * 0.01).a) - 0.5;
@@ -199,7 +201,7 @@ void main() {
 // Fogo, gelo e gosma no chão, por baixo da horda; vapor, por cima e transparente.
 // Mesmo vértice das poças. Tipos: 1 fogo, 2 gelo, 3 gosma, 4 vapor.
 export const AREA_FS = `${HEAD}${DETAIL}${LIT}
-in vec2 vP; flat in vec3 vC; flat in float vR; out vec4 o;
+in vec2 vP; flat in vec3 vC; flat in float vR, vTame; out vec4 o;
 uniform float uZoom, uTime, uCalm; uniform vec2 uScale, uCam;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
@@ -214,6 +216,8 @@ void main() {
     vec3 c = mix(vec3(0.1, 0.015, 0.0), vec3(1.0, 0.2, 0.02), smoothstep(0.34, 0.5, heat));
     c = mix(c, vec3(1.9, 0.75, 0.12), smoothstep(0.48, 0.62, heat)); c = mix(c, vec3(2.6, 1.7, 0.6), smoothstep(0.62, 0.78, heat));
     o = vec4(c, 0.75) * edge * (0.35 + 0.65 * smoothstep(0.3, 0.5, heat));
+    // só o fogo que fere o jogador tem contorno; o dele mesmo é mais apagado, porque vários se somam em volta dele
+    if (vTame > 0.5) o *= 0.42; else o += vec4(2.0, 0.5, 0.25, 1.0) * clamp(0.5 - (abs(d + 3.0) - 1.4) * uZoom, 0.0, 1.0) * 0.8;
   } else if (kind == 2) {
     float cov = clamp(0.5 - (d + (texture(uDetail, vP / 60.0).b) * 5.0) * uZoom * 0.5, 0.0, 1.0);
     vec4 k = texture(uDetail, vP / 330.0 + 0.2); float crack = k.b + 0.5 * texture(uDetail, vP / 150.0).b;

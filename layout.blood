@@ -148,6 +148,10 @@ pub const H_PULSE2_T: u64 = 191
 pub const H_STEADY: u64 = 192
 pub const H_STEADY_T: u64 = 193
 pub const H_LASER_A: u64 = 194
+// Escavadores vivos
+pub const H_DIGGERS: u64 = 195
+// segundos que faltam do cerco em curso
+pub const H_SIEGE_T: u64 = 196
 // nível de cada item (0 = não tem), na ordem de ITEM_*
 pub const H_ITEMS: u64 = 200
 // 1 se a arma evoluiu, na ordem de ITEM_*

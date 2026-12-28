@@ -238,6 +238,82 @@ export const EVENTS = {
     });
     v.noise({ type: 'highpass', f: 4000, to: 9000, at: 1, a: 0.01, d: 1.4, g: 0.14 });
   } },
+
+  // ---- arsenal: um som por forma de ataque ----
+  // Grupo próprio, com poucas vozes: seis armas atirando sozinhas roubam voz umas das outras, nunca dos estouros.
+  // São curtos e baixos; o que fica ligado (serra, feixe, jato, aura) é som contínuo, em LOOPS.
+  lance: { label: 'Lança de gelo', group: 'arms', gap: 0.16, make(v) {
+    v.noise({ f: 5200, to: 1700, q: 2, a: 0.004, d: 0.2, g: 0.3 });
+    v.osc({ type: 'triangle', f: 3100, to: 1900, a: 0.002, d: 0.16, g: 0.1 });
+  } },
+  boomerang: { label: 'Bumerangue saindo', group: 'arms', gap: 0.2, make(v) {
+    v.noise({ f: 900, to: 1700, q: 2.5, a: 0.03, d: 0.36, g: 0.8, am: { rate: 15, depth: 0.95 } });
+  } },
+  shotgun: { label: 'Escopeta', group: 'arms', gap: 0.12, make(v) {
+    v.noise({ type: 'lowpass', f: 3400, to: 160, a: 0.001, d: 0.17, g: 0.62 });
+    v.osc({ f: 175, to: 48, a: 0.001, d: 0.12, g: 0.5 });
+    v.noise({ f: 1900, q: 3, at: 0.21, a: 0.002, d: 0.035, g: 0.16 });
+    v.noise({ f: 1500, q: 3, at: 0.3, a: 0.002, d: 0.04, g: 0.16 });
+  } },
+  turret: { label: 'Torreta atirando', group: 'arms', gap: 0.11, make(v) {
+    v.noise({ f: 1700 + v.rnd() * 500, q: 1.2, a: 0.001, d: 0.045, g: 0.3 });
+    v.osc({ type: 'square', f: 180, to: 80, lp: 900, a: 0.001, d: 0.045, g: 0.2 });
+  } },
+  swarm: { label: 'Revoada de mísseis', group: 'arms', gap: 0.2, make(v) {
+    for (let i = 0; i < 4; i++) v.noise({ f: 1500 + v.rnd() * 900, to: 3600, q: 2.5, at: i * 0.045, a: 0.008, d: 0.13, g: 0.22 });
+  } },
+  swarmBlast: { label: 'Míssil do enxame estourando', group: 'pops', gap: 0.09, make(v, { count }) {
+    const k = many(count);
+    v.noise({ type: 'lowpass', f: 1600, to: 110, a: 0.001, d: 0.12 + 0.08 * k, g: 0.42 + 0.2 * k });
+    v.osc({ f: 140, to: 48, a: 0.001, d: 0.1 + 0.08 * k, g: 0.34 + 0.2 * k });
+  } },
+  roll: { label: 'Bola de piche rolando', group: 'arms', gap: 0.3, make(v) {
+    v.noise({ type: 'lowpass', f: 210, to: 130, a: 0.08, hold: 0.25, d: 0.5, g: 0.38, am: { rate: 8, depth: 0.8 } });
+    v.osc({ f: 68, to: 52, a: 0.05, hold: 0.2, d: 0.4, g: 0.17 });
+  } },
+  machine: { label: 'Máquina ou armadilha posta no chão', group: 'arms', gap: 0.14, make(v) {
+    v.osc({ f: 130, to: 60, a: 0.001, d: 0.09, g: 0.4 });
+    v.noise({ f: 2100, q: 4, at: 0.05, a: 0.001, d: 0.04, g: 0.3 });
+    v.noise({ f: 2700, q: 4, at: 0.12, a: 0.001, d: 0.05, g: 0.26 });
+  } },
+  timer: { label: 'Bomba-relógio contando', group: 'arms', gap: 0.3, make(v) {
+    // seis tiques cada vez mais juntos: a contagem de dois segundos
+    for (const at of [0, 0.5, 0.9, 1.22, 1.48, 1.68, 1.82]) v.osc({ type: 'square', f: 1850, lp: 4200, at, a: 0.001, d: 0.03, g: 0.13 });
+  } },
+  timebomb: { label: 'Bomba-relógio estourando', group: 'boom', gap: 0.1, make(v, { radius = 150, count }) {
+    blast(v, radius, count); v.osc({ f: 62, to: 26, a: 0.004, d: 0.75, g: 0.6 });
+  } },
+  discharge: { label: 'Cerca descarregando', group: 'boom', gap: 0.2, level: 0.8, make(v) {
+    v.noise({ f: 4600, to: 700, q: 1.2, a: 0.001, d: 0.3, g: 0.55, am: { rate: 47, depth: 0.9 } });
+    v.osc({ type: 'sawtooth', f: 98, to: 45, lp: 1600, a: 0.001, d: 0.35, g: 0.36, am: { rate: 50, depth: 0.8 } });
+  } },
+  frost: { label: 'Aura estalando', group: 'boom', gap: 0.3, level: 0.7, make(v) {
+    v.noise({ type: 'highpass', f: 2400, to: 7000, a: 0.002, d: 0.3, g: 0.34 });
+    for (let i = 0; i < 6; i++) v.osc({ f: 1700 + v.rnd() * 2600, at: i * 0.02, a: 0.001, d: 0.12 + v.rnd() * 0.16, g: 0.1 });
+    v.osc({ f: 110, to: 46, a: 0.002, d: 0.22, g: 0.36 });
+  } },
+  spring: { label: 'Espinhos saltando', group: 'boom', gap: 0.15, level: 0.8, make(v) {
+    for (let i = 0; i < 4; i++) v.osc({ type: 'triangle', f: 2300 + v.rnd() * 1500, to: 1700, at: i * 0.012, a: 0.001, d: 0.12, g: 0.11 });
+    v.noise({ type: 'lowpass', f: 1100, to: 140, a: 0.001, d: 0.2, g: 0.5 });
+  } },
+  hit: { label: 'Golpe direto', group: 'arms', gap: 0.13, level: 0.6, make(v, { count }) {
+    v.noise({ type: 'lowpass', f: 900, to: 240, a: 0.001, d: 0.06, g: 0.6 + 0.4 * many(count) });
+  } },
+  crit: { label: 'Acerto crítico', group: 'arms', gap: 0.16, level: 0.8, make(v) {
+    v.osc({ type: 'triangle', f: 2090, to: 2650, a: 0.001, d: 0.09, g: 0.16 });
+    v.noise({ f: 3600, q: 2, a: 0.001, d: 0.05, g: 0.24 });
+  } },
+};
+
+/// Armas que ficam ligadas. `f`/`q`/`type`: a cor do ruído; `tone`: um oscilador por baixo; `rate`/`depth`: o giro ou a batida; `g`: volume.
+export const LOOPS = {
+  saw: { label: 'Serra girando', f: 3100, q: 3, rate: 21, depth: 0.55, g: 0.12, tone: { type: 'sawtooth', f: 138, lp: 900, g: 0.05 } },
+  laser: { label: 'Feixe', f: 1900, q: 6, rate: 7, depth: 0.2, g: 0.06, tone: { type: 'sawtooth', f: 92, lp: 1500, g: 0.11 } },
+  embers: { label: 'Brasas', f: 700, q: 0.7, type: 'lowpass', rate: 5.5, depth: 0.5, g: 0.15 },
+  sprinkler: { label: 'Aspersor', f: 1500, q: 0.8, rate: 4.2, depth: 0.7, g: 0.13 },
+  storm: { label: 'Chuva', f: 4200, q: 0.5, type: 'highpass', rate: 0.6, depth: 0.2, g: 0.045 },
+  fence: { label: 'Cerca elétrica', f: 3400, q: 5, rate: 50, depth: 0.9, g: 0.06, tone: { type: 'square', f: 100, lp: 700, g: 0.05 } },
+  aura: { label: 'Aura de gelo', f: 5600, q: 6, rate: 1.7, depth: 0.6, g: 0.07 },
 };
 
 // ---- cadeia ----

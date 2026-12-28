@@ -147,6 +147,7 @@
 .pc-codex h2 small { color: var(--dim); font-family: system-ui, sans-serif; }
 .pc-codex ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 4px; }
 .pc-codex li { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border-radius: 4px; border: 2px solid var(--ground); scroll-margin: 60px; }
+.pc-codex .pc-art .pc-ico { --ico: 68px; }
 .pc-codex li.done { background: var(--plate); box-shadow: var(--rim); border-color: transparent; }
 .pc-codex li:not(.done) strong { color: var(--dim); }
 .pc-codex li strong { display: block; font-size: 19px; }

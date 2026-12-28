@@ -1,6 +1,6 @@
 // Dos eventos das reações e das armas para o desenho: anéis, lascas e raios que vivem uma fração de
 // segundo. A simulação só diz que aconteceu; aqui fica o tempo de vida. Quem desenha é render/.
-import { H, BOSS, CHARGE, EVENT, ITEM_IDS, KIND, OVER, STEP } from './sim.mjs';
+import { ARM, H, BOSS, CHARGE, EVENT, ITEM_IDS, KIND, OVER, STEP } from './sim.mjs';
 
 /// Valores do campo `kind` da seção `effects`, os mesmos de FLASH_FS em render/shaders.mjs.
 export const EFFECT = { plasma: 1, shatter: 2, vapor: 3, short: 4, tar: 5, superconductor: 6, cryo: 7, drum: 8, flame: 9, elite: 10, howl: 11, clean: 12, slam: 13, plate: 14, dig: 15 };
@@ -12,7 +12,9 @@ const MAX_BURSTS = 60;
 export const EFFECT_LIFE = 0.4, BOLT_LIFE = 0.22;
 // tetos: numa cadeia de milhares o olho não separa mais que isto, e os novos tomam o lugar dos antigos
 const MAX_EFFECTS = 600, MAX_BOLTS = 300, STRIDE = 7;
-const MORTAR = ITEM_IDS.indexOf('mortar'), POWDER = ITEM_IDS.indexOf('powder');
+const MORTAR = ITEM_IDS.indexOf('mortar'), POWDER = ITEM_IDS.indexOf('powder'), STORM = ITEM_IDS.indexOf('storm'), FLAME = ITEM_IDS.indexOf('flame'), TESLA = ITEM_IDS.indexOf('tesla');
+// golpe direto sai às centenas: por quadro, só estes acendem
+const MAX_HITS = 7;
 
 /// Lista de tamanho fixo em Float32Array, no formato das seções da simulação.
 function list(max) {
@@ -49,12 +51,34 @@ export function createEffects() {
   const effects = list(MAX_EFFECTS), bolts = list(MAX_BOLTS), targets = list(64), signs = list(32);
   // o que o último aviso disse: quanto falta quando ele começa e até onde alcança
   const charge = { time: 1, reach: 640 }, stomp = { time: 1, reach: 170 };
-  let bursts = [], shots = [];
+  let bursts = [], shots = [], hits = 0, sim;
   const burst = (kind, x, y, r, angle = 0) => { if (bursts.length < MAX_BURSTS) bursts.push({ kind, x, y, r, angle }); };
   const ring = (x, y, kind, radius, rate = 1, angle = 0) => { effects.add(x, y, angle, kind, 0, radius, rate); if (BURST[kind]) burst(BURST[kind], x, y, radius, angle); };
+  /// Tiro: na mão, o recuo e o clarão da arma; no automático, só o clarão, para a mão não dar coice à toa.
+  const shoot = (x, y, angle, id) => { if (ITEM_IDS[sim.fireItem] === id) shots.push([x, y, angle, id]); else burst('puff', x + Math.cos(angle) * 20, y + Math.sin(angle) * 14 - 12, 20, angle); };
+  /// O que cada arma automática solta ao disparar (evento `weapon`).
+  const fired = {
+    lance: (x, y, a) => burst('frostShot', x, y, 30, a), shotgun: (x, y, a) => { burst('shotgun', x, y, 90, a); if (sim.level(ITEM_IDS.indexOf('shotgun')) >= 3) burst('shotgun', x, y, 90, a + Math.PI); },
+    turret: (x, y, a) => burst('tick', x + Math.cos(a) * 26, y + Math.sin(a) * 18 - 17, 14, a), swarm: (x, y, a) => burst('puff', x, y - 12, 34, a), tarball: (x, y, a) => burst('puff', x, y, 40, a),
+    boomerang: (x, y, a) => burst('puff', x, y - 10, 12, a), firewall: (x, y, a) => { for (const d of [0, 0.5, -0.5]) burst('flame', x, y, 150, a + d); },
+  };
+  /// O raio sai da nuvem mais perto de onde caiu; o da Tempestade, do alto.
+  function cloudOver(x, y) {
+    const { w } = sim, s = sim.sections.arms; let best = 260, from = null;
+    for (let i = 0; i < w[s.count]; i++) { const o = s.base + i * s.stride, d = Math.hypot(w[o] - x, w[o + 1] - y); if (w[o + ARM.item] === STORM && d < best) { best = d; from = [w[o] + (x - w[o]) * 0.4, w[o + 1] - 118]; } }
+    return from;
+  }
   const on = {
-    [EVENT.missile]: (x, y, angle) => shots.push([x, y, angle, 'missile']),
-    [EVENT.throw]: (x, y, item) => { if (item === MORTAR) shots.push([x, y, null, 'mortar']); },
+    [EVENT.missile]: (x, y, angle) => shoot(x, y, angle, 'missile'),
+    [EVENT.weapon]: (x, y, item, angle) => fired[ITEM_IDS[item]]?.(x, y, angle),
+    [EVENT.summon]: (x, y) => burst('puff', x, y, 30),
+    [EVENT.expire]: (x, y, item, r) => { const id = ITEM_IDS[item]; if (id === 'tarball') { burst('oil', x, y, r * 2); burst('puff', x, y, r * 1.4); } else if (id !== 'spikes') burst('smoke', x, y, 34); },
+    [EVENT.strike]: (x, y) => { if (hits++ < MAX_HITS) burst('hit', x, y - 12, 14); },
+    [EVENT.crit]: (x, y) => { if (hits++ < MAX_HITS + 3) burst('crit', x, y - 16, 30); },
+    [EVENT.discharge]: (x, y, r, item) => { const ice = ITEM_IDS[item] === 'aura'; ring(x, y, ice ? EFFECT.cryo : EFFECT.short, r, 0.8); if (!ice) burst('discharge', x, y, r); },
+    [EVENT.spring]: (x, y, r) => burst('spring', x, y, r),
+    [EVENT.timebombBlast]: (x, y, r) => ring(x, y, EFFECT.slam, r * 1.25, 0.9),
+    [EVENT.throw]: (x, y, item) => { if (item === MORTAR && sim.fireItem === MORTAR) shots.push([x, y, null, 'mortar']); },
     [EVENT.oilPool]: (x, y, r) => burst('oil', x, y, r),
     [EVENT.plasma]: (x, y, r) => ring(x, y, EFFECT.plasma, r),
     [EVENT.shatter]: (x, y, r) => ring(x, y, EFFECT.shatter, r),
@@ -68,11 +92,11 @@ export function createEffects() {
     [EVENT.elite]: (x, y) => ring(x, y, EFFECT.elite, 90, 0.5),
     [EVENT.eliteDeath]: (x, y) => ring(x, y, EFFECT.elite, 120, 0.6),
     // dez jatos por segundo: cada um dura pouco mais que o intervalo
-    [EVENT.flame]: (x, y, angle, reach) => ring(x, y, EFFECT.flame, reach, 2.4, angle),
-    [EVENT.tesla]: (x, y, angle, length) => { shots.push([x, y, angle, 'tesla']); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - 14, x + Math.cos(angle) * length, y + Math.sin(angle) * length - 10, 0, 2); },
+    [EVENT.flame]: (x, y, angle, reach) => { ring(x, y, EFFECT.flame, reach, 2.4, angle); if (sim.evolved(FLAME)) burst('napalm', x, y, reach, angle); },
+    [EVENT.tesla]: (x, y, angle, length) => { shoot(x, y, angle, 'tesla'); bolts.add(x + Math.cos(angle) * 26, y + Math.sin(angle) * 18 - 14, x + Math.cos(angle) * length, y + Math.sin(angle) * length - 10, 0, sim.evolved(TESLA) ? 3.2 : 2); },
     [EVENT.arc]: (x, y, tx, ty) => bolts.add(x, y, tx, ty, 0, 1),
     // o raio da Tempestade cai de cima
-    [EVENT.bolt]: (x, y) => { bolts.add(x + 40, y - 260, x, y, 0, 2); burst('short', x, y, 40); },
+    [EVENT.bolt]: (x, y) => { const [fx, fy] = cloudOver(x, y) ?? [x + 40, y - 260]; bolts.add(fx, fy, x, y, 0, 2); burst('short', x, y, 40); },
     [EVENT.howl]: (x, y, r) => ring(x, y, EFFECT.howl, r, 0.6),
     [EVENT.clean]: (x, y, r) => ring(x, y, EFFECT.clean, r, 0.8),
     [EVENT.digWarning]: (x, y, time) => ring(x, y, EFFECT.dig, 44, EFFECT_LIFE / time),
@@ -92,7 +116,8 @@ export function createEffects() {
     reset() { effects.count = bolts.count = targets.count = 0; bursts = []; shots = []; },
 
     /// Depois de cada passo da simulação.
-    listen(sim) {
+    listen(world) {
+      sim = world;
       effects.age(EFFECT_LIFE); bolts.age(BOLT_LIFE);
       sim.eachEvent((type, x, y, value, extra) => on[type]?.(x, y, value, extra));
     },
@@ -121,7 +146,7 @@ export function createEffects() {
       }
       // o que nasceu desde o último quadro: sai uma vez só
       Object.assign(frame, { effects, bolts, targets, signs, bursts, shots });
-      bursts = []; shots = [];
+      bursts = []; shots = []; hits = 0;
       return frame;
     },
   };

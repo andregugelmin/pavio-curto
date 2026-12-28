@@ -1,7 +1,15 @@
 // Dos eventos da simulação para o som. A simulação diz o que houve em cada passo; aqui os iguais de um
 // mesmo quadro viram uma chamada só, porque numa cadeia grande são centenas de estouros por passo.
-import { EVENT_NAMES } from './sim.mjs';
-import { EVENTS as SOUNDS } from './audio/audio.mjs';
+import { ARM, EVENT_NAMES, H, ITEM_IDS } from './sim.mjs';
+import { EVENTS as SOUNDS, LOOPS } from './audio/audio.mjs';
+
+// o que cada arma automática toca ao disparar e ao pôr algo no chão; quem fica ligado soa por LOOPS
+const FIRED = { lance: 'lance', boomerang: 'boomerang', shotgun: 'shotgun', turret: 'turret', swarm: 'swarm', tarball: 'roll', firewall: 'fire' };
+const PLACED = { timebomb: 'timer' };
+/// Armas que podem estar na mão ou atirando sozinhas: no automático tocam mais baixo.
+const HANDS = { missile: 'missile', flame: 'flame', tesla: 'tesla' };
+const AUTO_LEVEL = 0.5;
+const LOOP_ITEMS = new Map(Object.keys(LOOPS).map(id => [ITEM_IDS.indexOf(id), id]));
 
 const blast = name => value => [name, { radius: value }];
 
@@ -61,7 +69,18 @@ export const EVENT_SOUNDS = {
   digWarning: () => ['dig'],
   bolt: () => ['shock'],
   victory: () => ['victory'],
+  weapon: (value, item) => FIRED[item] && [FIRED[item]],
+  summon: (value, item) => [PLACED[item] ?? 'machine'],
+  swarmBlast: () => ['swarmBlast'],
+  timebombBlast: blast('timebomb'),
+  discharge: (value, item) => [item === 'aura' ? 'frost' : 'discharge'],
+  spring: () => ['spring'],
+  strike: () => ['hit'],
+  crit: () => ['crit'],
 };
+
+/// De que item é o evento, quando o som depende disso.
+const itemOf = (name, value, extra) => ITEM_IDS[name === 'discharge' ? extra : name === 'weapon' || name === 'summon' ? value : -1];
 
 /// `play`: quem toca, com a mesma assinatura de `audio.play`.
 export function createEventSounds(play, log) {
@@ -69,11 +88,12 @@ export function createEventSounds(play, log) {
   return {
     /// Anota o que houve no último passo. Chame depois de cada `sim.step`.
     listen(sim) {
-      sim.eachEvent((type, x, y, value) => {
+      sim.eachEvent((type, x, y, value, extra) => {
         const name = EVENT_NAMES[type];
         if (!EVENT_SOUNDS[name]) return;
-        let e = heard.get(name);
-        if (!e) heard.set(name, e = { x: 0, y: 0, value: 0, seen: 0, total: 0 });
+        const item = itemOf(name, value, extra), key = item ? `${name} ${item}` : name;
+        let e = heard.get(key);
+        if (!e) heard.set(key, e = { name, item, x: 0, y: 0, value: 0, seen: 0, total: 0, soft: HANDS[name] && ITEM_IDS[sim.fireItem] !== HANDS[name] });
         e.x += x; e.y += y; e.seen++;
         e.value = name === 'hurt' ? e.value + value : Math.max(e.value, value);
       });
@@ -88,14 +108,24 @@ export function createEventSounds(play, log) {
     },
     /// Toca o que foi anotado. (px, py) é o jogador, de quem se ouve.
     flush(px, py, out = play) {
-      for (const [type, e] of heard) {
-        const [name, opts] = EVENT_SOUNDS[type](e.value);
-        out(name, { ...opts, count: e.total, dx: e.x / e.seen - px, dy: e.y / e.seen - py });
+      for (const e of heard.values()) {
+        const [name, opts] = EVENT_SOUNDS[e.name](e.value, e.item) || [];
+        if (name) out(name, { ...opts, ...(e.soft && { level: AUTO_LEVEL }), count: e.total || e.seen, dx: e.x / e.seen - px, dy: e.y / e.seen - py });
       }
       heard.clear();
     },
     clear() { heard.clear(); },
   };
+}
+
+/// Quais armas ligadas soam agora, de 0 a 1 conforme a distância, para `audio.frame({ loops })`.
+export function loopsOf(sim) {
+  const { w } = sim, s = sim.sections.arms, on = {};
+  for (let i = 0; i < w[s.count]; i++) {
+    const o = s.base + i * s.stride, id = LOOP_ITEMS.get(w[o + ARM.item]);
+    if (id) on[id] = Math.max(on[id] ?? 0, 1 / (1 + (Math.hypot(w[o] - w[H.px], w[o + 1] - w[H.py]) / 260) ** 2));
+  }
+  return on;
 }
 
 /// Registro para depurar: eventos recebidos da simulação e sons pedidos por causa deles.

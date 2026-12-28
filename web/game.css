@@ -20,12 +20,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 #vida.baixa i { background: var(--hurt); }
 #prep i { background: var(--oil); }
 #isca i { background: var(--bait); }
-/* o que o jogador carrega: ícone e nível; os nomes estão na pausa */
-#itens { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 4px; }
-#itens li { --ico: 40px; width: 52px; padding: 4px 5px 5px; display: grid; justify-items: center; gap: 3px; background: rgb(20 23 17 / 0.84); border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 0 0 2px rgb(11 13 10 / 0.8); }
-#itens li.passiva { --ico: 30px; width: 42px; }
+/* os espaços do que o jogador carrega: 6 de arma em cima, 6 de passiva embaixo; os nomes estão na pausa */
+#itens { display: grid; gap: 6px; margin-top: 4px; }
+#itens ul { display: flex; gap: 5px; }
+#itens li { --ico: 36px; box-sizing: border-box; width: 46px; height: 54px; padding: 4px 4px 5px; display: grid; justify-items: center; align-content: space-between; background: rgb(20 23 17 / 0.84); border-radius: 6px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 0 0 2px rgb(11 13 10 / 0.8); }
+#passivas li { --ico: 25px; height: 41px; width: 36px; }
+#itens li.vazio { background: rgb(11 13 10 / 0.42); box-shadow: none; border: 2px dashed rgb(255 255 255 / 0.2); }
 #itens li.maximo { box-shadow: inset 0 0 0 2px #c98a2c, 0 0 0 2px rgb(11 13 10 / 0.8); }
+#itens li.pronta { box-shadow: inset 0 0 0 2px #fff2b8, 0 0 12px 2px rgb(255 190 60 / 0.8); }
 #itens li.evoluida { background: radial-gradient(circle at 50% 35%, #8a4a12, #2a1608); box-shadow: inset 0 0 0 2px #ffc04d, 0 0 12px rgb(255 150 40 / 0.55); }
+@media (prefers-reduced-motion: no-preference) { #itens li.pronta { animation: pronta 0.9s infinite alternate ease-in-out; } }
+@keyframes pronta { to { box-shadow: inset 0 0 0 2px #c98a2c, 0 0 3px rgb(255 190 60 / 0.3); } }
 .pc #itens .pc-fuse { width: 100%; gap: 2px; }
 .pc #itens .pc-fuse i { height: 5px; border-radius: 1px; }
 .pc :is(.carta, #pausa-itens) .pc-fuse { width: 60px; gap: 3px; }
@@ -43,8 +48,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 #cartas { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; }
 /* carta: chapa com a cor da categoria em cima e o ícone num quadro iluminado */
 .pc .carta { --cor: #ff8a2b; position: relative; width: 280px; min-height: 380px; padding: 16px 20px 20px; display: flex; flex-direction: column; gap: 9px; text-align: left; font-weight: 500; border-radius: 9px; }
-.carta.preparador { --cor: #9d8aea; }
-.carta.automatica { --cor: #45c4cb; }
 .carta.passiva { --cor: #b9c46a; }
 .carta.cura { --cor: #ff6b63; }
 #cartas .carta::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; border-radius: 9px 9px 0 0; background: var(--cor); }
@@ -54,6 +57,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 .pc .carta:focus { outline-color: var(--cor); }
 #cartas .carta:focus .quadro .pc-ico { scale: 1.1; }
 #cartas .pc-ico { transition: scale 0.15s; }
+#cartas .carta.nova::before { height: 100%; border-radius: 9px; background: linear-gradient(var(--cor) 5px, color-mix(in srgb, var(--cor) 17%, transparent) 5px, transparent 60%); pointer-events: none; }
+.carta .quadro { position: relative; }
+.carta .quadro em { position: absolute; right: 8px; top: 8px; padding: 4px 8px; border-radius: 4px; font: 700 14px/1 var(--display); text-transform: uppercase; color: #14100a; background: var(--cor); }
+.carta .sozinha { color: var(--dim); font-size: 15px; }
+#subir-nota { font-size: 18px; margin-top: -10px; }
+/* a receita da evolução: o que falta fica apagado */
+.receita { display: grid; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid rgb(255 255 255 / 0.12); font-size: 14px; color: var(--dim); }
+.receita .conta { display: flex; align-items: center; gap: 7px; font: 700 18px/1 var(--display); color: var(--text); --ico: 34px; }
+.receita .conta i:not(.pc-ico) { display: grid; place-items: center; font-style: normal; opacity: 0.6; filter: grayscale(0.6); }
+.receita .conta i.tem:not(.pc-ico) { opacity: 1; filter: none; }
+.receita .conta .nivel { width: 30px; height: 30px; border-radius: 4px; border: 2px solid var(--line); }
+.receita .conta .nivel.tem { border-color: var(--hot); color: var(--hot); }
+.receita.sua, .receita.ja { color: var(--text); }
+.receita.ja { color: var(--fire); font-weight: 700; }
 .carta strong { font-size: 25px; }
 .carta .tipo { display: flex; align-items: center; gap: 10px; color: var(--hot); font-weight: 600; }
 #subir > h1 { font-size: 52px; color: var(--hot); text-transform: uppercase; }
@@ -65,18 +82,30 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d0a; }
 @keyframes veu { from { opacity: 0; } }
 #pausa-corpo { display: flex; gap: 40px; align-items: flex-start; }
 #pausa-botoes { display: grid; gap: 14px; width: 280px; }
-#pausa-itens { display: grid; grid-template-columns: repeat(2, 330px); gap: 10px; }
-#pausa-itens li { position: relative; --ico: 46px; padding: 10px 14px 10px 70px; min-height: 66px; background: var(--plate); box-shadow: var(--rim); border-radius: 5px; }
-#pausa-itens .pc-ico { position: absolute; left: 12px; top: 10px; }
-#pausa-itens strong { font-size: 19px; }
-#pausa-itens .tipo { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--dim); }
-#pausa-itens .tipo::first-letter { text-transform: uppercase; }
-#pausa-itens p { font-size: 15px; margin-top: 4px; }
+#pausa-itens { display: flex; gap: 22px; }
+#pausa-itens section:first-child { width: 430px; }
+#pausa-itens section { width: 310px; }
+#pausa-itens h2 { font-size: 22px; margin-bottom: 8px; }
+#pausa-itens h2 small { font: 600 15px system-ui, sans-serif; color: var(--dim); }
+#pausa-itens section > ul { display: grid; gap: 7px; }
+#pausa-itens section > ul > li { position: relative; --ico: 42px; padding: 7px 12px 8px 62px; min-height: 44px; background: var(--plate); box-shadow: var(--rim); border-left: 4px solid var(--cor, #b9c46a); border-radius: 5px; }
+#pausa-itens section > ul > li.vazio { padding: 10px 14px; min-height: 0; color: var(--dim); background: none; box-shadow: none; border: 2px dashed var(--line); }
+#pausa-itens section > ul > li > .pc-ico { position: absolute; left: 10px; top: 8px; }
+#pausa-itens strong { font-size: 18px; line-height: 1.15; }
+#pausa-itens .tipo { position: absolute; right: 12px; top: 9px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); }
+#pausa-itens p { font-size: 14px; line-height: 1.3; margin-top: 2px; }
+#pausa-itens p b { color: var(--hot); }
+#pausa-itens .serve { color: var(--hot); }
+#pausa-itens .falta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; font-size: 13px; color: var(--dim); --ico: 20px; }
+#pausa-itens .falta li { display: flex; align-items: center; gap: 4px; }
+#pausa-itens .falta li:not(.vira)::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--line); }
+#pausa-itens .falta li.tem::before { background: #6fae6a; border-color: #6fae6a; }
+#pausa-itens .falta li.tem { color: var(--text); }
+#pausa-itens .falta li.ja { color: var(--fire); font-weight: 700; }
+#pausa-itens .falta li.ja::before { border-color: var(--fire); }
+#pausa-itens .falta .vira { margin-left: auto; color: var(--hot); font-weight: 700; --ico: 26px; }
 #guia-tecla { display: inline-flex; gap: 6px; }
 #semfim { justify-content: flex-end; color: var(--hot); font-weight: 700; }
-.evolui { font-size: 14px; color: var(--dim); }
-.evolui.ja { color: var(--fire); font-weight: 700; }
-#pausa-itens .evolui { display: block; margin-top: 4px; }
 
 /* chefes: embaixo, longe do contador da cadeia */
 #chefes { position: absolute; left: 50%; bottom: 26px; width: 560px; transform: translateX(-50%); display: grid; gap: 10px; }

@@ -22,7 +22,7 @@ const SWITCHES = {
 /// `render/renderer.mjs` (QUALITY) diz o que cada uma liga.
 const QUALITIES = { alta: 'Alta', media: 'Média', baixa: 'Baixa' };
 /// O ícone de cada melhoria da oficina.
-const UPGRADE_ICONS = { hp: 'vest', blast: 'powder', cooldown: 'fuse', pickup: 'magnet', reroll: 'mix' };
+const UPGRADE_ICONS = { hp: 'vest', blast: 'powder', cooldown: 'fuse', pickup: 'magnet', reroll: 'luck' };
 
 const NOTICES = {
   corrupt: 'O progresso salvo estava ilegível, então o jogo começou do zero. O arquivo antigo ficou guardado no navegador.',
@@ -100,6 +100,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
       }).join('');
       const active = THREATS.slice(choice.threat > 1 ? 1 : 0, choice.threat).reverse();
       return `${heading('Preparar partida')}
+        <p class="pc-dim">Você começa só com o ataque do personagem. O resto do arsenal vem nas cartas, e dispara sozinho.</p>
         <ul class="pc-cast">${cards}</ul>
         <section class="pc-threat">
           <div><h2>Ameaça ${choice.threat}: ${THREATS[choice.threat - 1].name}</h2>
@@ -141,7 +142,7 @@ export function createMenus({ root, store, onPlay, onPrefs = () => {}, picture =
       const groups = CODEX.map(g => {
         const tiles = g.entries.map(e => {
           const open = seen.includes(e.id);
-          const art = open ? e.art.map(look => { const src = picture(look); return src ? `<img src="${src}" alt="">` : ''; }).join('') : '<b>?</b>';
+          const art = open ? e.art.map(look => { if (look.item) return iconArt(look.item, { evolved: look.evolved }); const src = picture(look); return src ? `<img src="${src}" alt="">` : ''; }).join('') : '<b>?</b>';
           return `<li data-nav tabindex="0" class="${open ? 'done' : ''}"><div class="pc-art">${art}</div>
             <div><strong>${open ? e.name : 'Ainda não visto'}</strong><small>${e.hint}</small>${open ? `<p>${e.text}</p>` : ''}</div></li>`;
         }).join('');

@@ -268,14 +268,29 @@ priv fn held_in(w: [f32], category: u64) -> u64 {
     N_ITEMS
 }
 
-const OWNED_WEIGHT: f32 = 3.0
+const OWNED_WEIGHT: f32 = 2.2
+// e o par que faz uma arma evoluir, mais ainda: a evolução é a recompensa de quem combina
+const PAIR_WEIGHT: f32 = 5.0
+
+/// O item é a outra metade de uma evolução que o jogador já começou?
+priv fn completes_pair(w: [f32], id: u64) -> bool {
+    let passive = evolution_passive(id)
+    if passive < N_ITEMS { return level_of(w, passive) > 0 }
+    if !is_passive(id) { return false }
+    for arm in 0..N_ITEMS {
+        if evolution_passive(arm) == id && level_of(w, arm) > 0 { return true }
+    }
+    false
+}
 
 /// Peso de um item no sorteio das cartas. `forced` sorteia só entre os que aplicam estado.
 priv fn card_weight(w: [f32], id: u64, forced: bool) -> f32 {
     if forced && !applies_state(id) { return 0.0 }
     let .Some(card) = card_for(w, id) else { return 0.0 }
     // com meia centena de itens no baralho, o que o jogador já tem precisa sair mais para dar para montar algo
-    if card == CARD_UPGRADE && !forced { OWNED_WEIGHT } else { 1.0 }
+    if card == CARD_UPGRADE && !forced { return OWNED_WEIGHT }
+    if !forced && completes_pair(w, id) { return PAIR_WEIGHT }
+    1.0
 }
 
 /// Sorteia três cartas diferentes. Quem não tem nada que aplique estado recebe ao menos uma que aplica.

@@ -5,7 +5,7 @@ namespace zumbis
 
 const MISSILE_SPEED: f32 = 620.0
 const THROW_TIME: f32 = 0.55
-const MORTAR_TIME: f32 = 0.8
+const MORTAR_TIME: f32 = 0.5
 // tipo do barril
 const PLAIN_BARREL: f32 = 0.0
 const CHARGE: f32 = 1.0
@@ -254,7 +254,7 @@ pub fn current_preparer(w: [f32]) -> u64 {
 pub fn preparer_cooldown(w: [f32]) -> f32 {
     let id = current_preparer(w)
     let column: u64 = if id == ITEM_CAN || id == ITEM_CRYO { 1 } else { 2 }
-    stat(w, id, column) * cooldown_scale(w)
+    stat(w, id, column) * recharge(w, id)
 }
 
 /// Arremessa um item do jogador; ele cai exatamente em (tx, ty).
@@ -419,7 +419,8 @@ pub fn add_puddle(mut w: [f32], x: f32, y: f32, radius: f32, time: f32, kind: f3
     w[o] = x
     w[o + 1] = y
     w[o + 2] = time
-    w[o + 3] = radius
+    // a gosma é do inimigo
+    w[o + 3] = if kind == PUDDLE_GOO { radius } else { radius * tape_size(w) }
     w[o + 4] = kind
     w[o + 5] = 0.0
     w[o + 6] = 0.0
@@ -714,11 +715,11 @@ priv fn step_beams(mut w: [f32], mut z: [f32], g: [i32], fire: bool, dt: f32) {
     if id == ITEM_FLAME {
         w[H_FLAME_ON] = 1.0
         if w[H_FIRE_CD] <= 0.0 {
-            w[H_FIRE_CD] = stat(w, ITEM_FLAME, 2) * cooldown_scale(w)
+            w[H_FIRE_CD] = stat(w, ITEM_FLAME, 2) * recharge(w, ITEM_FLAME)
             flame_jet(mut w, mut z, g, aim)
         }
     } else if id == ITEM_TESLA && w[H_FIRE_CD] <= 0.0 {
-        w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * cooldown_scale(w)
+        w[H_FIRE_CD] = stat(w, ITEM_TESLA, 2) * recharge(w, ITEM_TESLA)
         tesla_ray(mut w, mut z, g, aim)
     }
 }

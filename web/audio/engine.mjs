@@ -1,7 +1,7 @@
 // Motor de som: vozes, grupos, agrupamento de eventos, cadeia, fundo e limitador.
 // Funciona igual num AudioContext (jogo) e num OfflineAudioContext (verificação):
 // todo instante sai de `now()`, nunca do relógio do contexto direto.
-import { EVENTS, chainTick, chainUp, chainReward } from './sounds.mjs';
+import { EVENTS, LOOPS, chainTick, chainUp, chainReward } from './sounds.mjs';
 
 /// Faixas do multiplicador (GDD, seção 5). Quem manda é `mult`; `from` só serve quando ele não vem.
 export const TIERS = [
@@ -14,7 +14,7 @@ export const tierFreq = tier => 220 * 2 ** (STEPS[tier] / 12);
 
 /// Vozes simultâneas por grupo. Cada grupo só rouba voz dele mesmo, então nem
 /// a pior enxurrada de estouros cala a cadeia ou um aviso. A soma é o teto do jogo.
-export const VOICES = { chain: 12, pops: 6, boom: 8, small: 10, alert: 6, ui: 4 };
+export const VOICES = { chain: 12, pops: 6, boom: 8, small: 10, arms: 6, alert: 6, ui: 4 };
 
 /// Pico máximo na saída, com o volume no máximo: -1 dBFS.
 export const CEILING = 0.891;
@@ -64,7 +64,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true 
   const world = gain(1, sfx);          // o que a pausa cala
   const duck = gain(1, world);         // o que se abaixa quando a cadeia sobe de faixa
   const buses = {
-    chain: gain(1, world), pops: gain(1, duck), boom: gain(1, duck), small: gain(1, duck),
+    chain: gain(1, world), pops: gain(1, duck), boom: gain(1, duck), small: gain(1, duck), arms: gain(0.55, duck),
     alert: gain(1, sfx), ui: gain(1, sfx),
   };
 
@@ -159,7 +159,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true 
     const dist = def.flat ? 0 : Math.hypot(dx, dy);
     if (dist > HEAR_MAX) return;
     const v = voice(def.group, t, {
-      level: (def.level ?? 1) / (1 + (dist / 500) ** 2), pan: def.flat ? 0 : clamp(dx / 800, -0.85, 0.85), dist,
+      level: (def.level ?? 1) * (o.level ?? 1) / (1 + (dist / 500) ** 2), pan: def.flat ? 0 : clamp(dx / 800, -0.85, 0.85), dist,
     });
     def.make(v, o);
     v.done();
@@ -253,6 +253,29 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true 
     bed.moan.gain.setTargetAtTime(1.6 * k * k, t, 0.6);
   }
 
+  // ---- armas que ficam ligadas ----
+  const loops = {};
+
+  function makeLoop(name, t) {
+    const def = LOOPS[name], out = gain(0, buses.arms), beat = gain(1 - def.depth / 2, out);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = def.rate; lfo.connect(gain(def.depth / 2, beat.gain)); lfo.start(t);
+    const src = ctx.createBufferSource(); src.buffer = noiseBuffer; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = def.type ?? 'bandpass'; f.frequency.value = def.f; f.Q.value = def.q; src.connect(f).connect(beat); src.start(t, rnd());
+    if (def.tone) { const o = ctx.createOscillator(), lp = ctx.createBiquadFilter(); o.type = def.tone.type; o.frequency.value = def.tone.f; lp.type = 'lowpass'; lp.frequency.value = def.tone.lp; o.connect(lp).connect(gain(def.tone.g / def.g, beat)); o.start(t); }
+    return { out, level: 0 };
+  }
+  /// `on`: { serra: 0 a 1, ... }, o quanto cada uma está perto. Várias juntas dividem o volume, para não virar ruído.
+  function setLoops(t, on) {
+    const n = Object.keys(on).length, share = 1 / Math.sqrt(Math.max(1, n));
+    for (const name in LOOPS) {
+      const level = (on[name] ?? 0) * LOOPS[name].g * share;
+      if (!loops[name] && !level) continue;
+      const l = loops[name] ??= makeLoop(name, t);
+      if (Math.abs(l.level - level) < 0.002 && (level || !l.level)) continue;
+      l.level = level; l.out.gain.setTargetAtTime(level * 2, t, 0.08);
+    }
+  }
+
   // ---- por quadro e estado geral ----
   let horde = 0;
 
@@ -264,6 +287,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true 
       flush(t);
       if (state.chain !== undefined) chain(state.chain, state.mult);
       if (state.horde !== undefined) horde = state.horde;
+      if (state.loops) setLoops(t, state.loops);
       if (t - bedTime >= 0.25) { bedTime = t; setBed(t, horde); }
     },
     pause(on) {
@@ -279,6 +303,7 @@ export function createEngine(ctx, { now = () => ctx.currentTime, limiter = true 
       for (const g in live) { live[g].forEach(v => v.end > t && kill(v, t)); live[g] = []; }
       for (const name in queue) delete queue[name];
       run = { count: 0, tier: 0, next: 0, tick: 0 };
+      setLoops(t, {});
       horde = 0; this.pause(false);
     },
     setGains({ master: m, sfx: s, bed: b }) {

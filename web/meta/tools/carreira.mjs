@@ -1,4 +1,4 @@
-// Mede a progressão com partidas de verdade. São minutos de conta: rode em segundo plano, com a máquina livre: usa quase todos os núcleos.
+// Mede a progressão com partidas de verdade. São minutos de conta: rode em segundo plano, com a máquina livre: usa quase todos os núcleos (NUCLEOS=4 limita).
 //   node web/meta/tools/carreira.mjs [carreiras] [partidas] [semente] [arquivo.json]
 //     com o arquivo, guarda os resultados que ../tests/pacing.test.mjs reproduz com as tabelas atuais
 //   node web/meta/tools/carreira.mjs --possivel [sementes] [estratégia] [personagem]
@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { Sim, H, OVER } from '../../sim.mjs';
+import { createTally } from '../../result.mjs';
 import { look, pickCard, strategies } from '../../robo.mjs';
 import { ACHIEVEMENTS, CHARACTERS, ITEMS, UPGRADES } from '../data.mjs';
 import { MAX_THREAT, applyResult, buildConfig, buyUpgrade, canBuy, hasCharacter, hasItem, newProgress, upgradeCost } from '../rules.mjs';
@@ -20,7 +21,7 @@ const LIMIT = 1300; // ninguém fica mais que isto numa partida
 
 /// Uma partida inteira. Vencendo, uma em cada três segue no modo sem fim.
 async function play(module, config, key, seed, endless) {
-  const sim = await Sim.create(module, seed, config), { prefer, make, every = 6 } = strategies[key], think = make();
+  const sim = await Sim.create(module, seed, config), { prefer, make, every = 6 } = strategies[key], think = make(), tally = createTally();
   let act, wonLevel;
   for (let i = 0; sim.w[H.time] < LIMIT; i++) {
     if (sim.w[H.over] === OVER.dead) break;
@@ -28,8 +29,9 @@ async function play(module, config, key, seed, endless) {
     while (sim.choosing) sim.choose(pickCard(sim, prefer));
     if (i % every === 0) act = think(look(sim), sim.w);
     sim.step(act);
+    tally.listen(sim);
   }
-  return { ...sim.result(), ...(wonLevel && { wonLevel }) };
+  return { ...tally.result(sim), ...(wonLevel && { wonLevel }) };
 }
 
 async function career(module, seed, runs) {
@@ -41,7 +43,7 @@ async function career(module, seed, runs) {
     const threat = Math.max(1, p.threat - (lost >= 2 ? 1 : 0));
     const r = await play(module, buildConfig(p, character, threat), key, seed * 1000 + n, n % 3 === 0);
     results.push({ character: r.character, threat: r.threat, won: r.won, time: Math.round(r.time), kills: r.kills, bestChain: r.bestChain,
-      level: r.level, ...(r.wonLevel && { wonLevel: r.wonLevel }), bosses: r.bosses, scrap: r.scrap });
+      level: r.level, ...(r.wonLevel && { wonLevel: r.wonLevel }), bosses: r.bosses, scrap: r.scrap, chests: r.chests, evolved: r.evolved });
     lost = r.won ? 0 : lost + 1;
     const out = applyResult(p, r);
     p = out.progress;
@@ -72,7 +74,7 @@ async function attempt(module, { character, threat, seed, key }) {
 async function pool(tasks) {
   const module = await WebAssembly.compile(readFileSync(new URL('../../zumbis.wasm', import.meta.url)));
   const queue = [...tasks.entries()], out = [];
-  await Promise.all(Array.from({ length: Math.min(queue.length, Math.max(1, availableParallelism() - 2)) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(queue.length, Number(process.env.NUCLEOS) || Math.max(1, availableParallelism() - 2)) }, async () => {
     for (let next; (next = queue.shift());) {
       const [i, task] = next;
       out[i] = await new Promise((ok, no) => new Worker(new URL(import.meta.url), { workerData: { module, ...task } }).once('message', ok).once('error', no));

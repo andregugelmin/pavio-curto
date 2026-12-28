@@ -120,6 +120,9 @@ priv fn spawn_zombie(mut w: [f32], mut z: [f32]) {
     let at = ring_point(mut w)
     let r = rnd(mut w)
     let kind = pick_kind(w, w[H_TIME], r)
+    if w[H_SIEGE_T] > 0.0 && kind == KIND_WALKER {
+        if rnd(mut w) < SIEGE_RUNNERS { kind = KIND_RUNNER }
+    }
     // cuspidor não chega perto e por isso acumula: o excedente nasce andarilho
     if kind == KIND_SPITTER {
         if w[H_SPITTERS] >= MAX_SPITTERS { kind = KIND_WALKER } else { w[H_SPITTERS] += 1.0 }
@@ -131,7 +134,14 @@ priv fn spawn_zombie(mut w: [f32], mut z: [f32]) {
     if kind == KIND_CLEANER {
         if w[H_CLEANERS] >= MAX_CLEANERS { kind = KIND_WALKER } else { w[H_CLEANERS] += 1.0 }
     }
+    // cavando todos chegam juntos: sem teto, viram um cerco de que não se foge
+    if kind == KIND_DIGGER {
+        if w[H_DIGGERS] >= MAX_DIGGERS { kind = KIND_WALKER } else { w[H_DIGGERS] += 1.0 }
+    }
+    let born = w[H_NZ].to_u64()
     add_zombie(mut w, mut z, at.x, at.y, kind)
+    // com o buffer cheio ninguém nasceu
+    if w[H_SIEGE_T] > 0.0 && kind == KIND_RUNNER && w[H_NZ].to_u64() > born { z[born * ZS + Z_HASTE] = SIEGE_DASH }
     w[H_SPAWNED] += 1.0
 }
 
@@ -150,6 +160,20 @@ priv fn spawn_opening(mut w: [f32], mut z: [f32]) {
 const OPENING: u64 = 36
 const NATURAL_BARRELS: f32 = 70.0
 
+/// Cerco: de tempos em tempos a horda chega de uma vez e corre. O primeiro minuto não tem nenhum.
+priv fn step_siege(mut w: [f32], dt: f32) {
+    w[H_SIEGE_T] = std.f32.max(w[H_SIEGE_T] - dt, 0.0)
+    let t = w[H_TIME] - SIEGE_FROM
+    // chefe já é aperto bastante
+    if t < 0.0 || w[H_NBOSS] > 0.0 || w[H_BOSS_WARNED] == 1.0 { return }
+    // começa no passo em que o relógio cruza um múltiplo do intervalo
+    if std.f32.floor(t / SIEGE_EVERY) == std.f32.floor((t - dt) / SIEGE_EVERY) { return }
+    w[H_SIEGE_T] = SIEGE_TIME
+    let x = w[H_PX]
+    let y = w[H_PY]
+    emit(mut w, EV_SURGE, x, y, SIEGE_TIME, 0.0)
+}
+
 /// A horda nasce o tempo todo, cada vez mais rápido. Barris novos aparecem de tempos em tempos.
 priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
     if w[H_SPAWN_ON] == 0.0 { return }
@@ -157,7 +181,9 @@ priv fn step_spawn(mut w: [f32], mut z: [f32], dt: f32) {
     // depois de uma cadeia que limpou a tela, a taxa dobra por uns segundos
     let surge: f32 = if w[H_SURGE_T] > 0.0 { SURGE_RATE } else { 1.0 }
     w[H_SURGE_T] = std.f32.max(w[H_SURGE_T] - dt, 0.0)
-    w[H_SPAWN_ACC] += spawn_rate(w[H_TIME]) * surge * cfg(w, CFG_SPAWN) * dt
+    step_siege(mut w, dt)
+    let siege: f32 = if w[H_SIEGE_T] > 0.0 { SIEGE_EXTRA } else { 0.0 }
+    w[H_SPAWN_ACC] += (spawn_rate(w[H_TIME]) * surge + siege) * cfg(w, CFG_SPAWN) * dt
     while w[H_SPAWN_ACC] >= 1.0 {
         w[H_SPAWN_ACC] -= 1.0
         spawn_zombie(mut w, mut z)
@@ -229,6 +255,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     let spitters: f32 = 0.0
     let howlers: f32 = 0.0
     let cleaners: f32 = 0.0
+    let diggers: f32 = 0.0
     let nests: f32 = 0.0
     for i in 0..nz {
         let o = i * ZS
@@ -263,7 +290,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
             } else if state == STATE_TAR {
                 speed *= TAR_SLOW
             } else if state == STATE_OIL {
-                speed *= OILY_SLOW
+                speed *= if kind == KIND_RUNNER { SLIP } else { OILY_SLOW }
             } else if is_still(state) || state == STATE_SHATTERING {
                 speed *= if heavy { BOSS_CHILL } else { 0.0 }
             }
@@ -341,6 +368,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                     clean(mut w, mut z, g, x, y)
                 }
             } else if kind == KIND_DIGGER {
+                diggers += 1.0
                 hidden = z[o + Z_AUX] != DIG_OUT
                 if hidden {
                     let under = z[o + Z_AUX] == DIG_UNDER
@@ -369,8 +397,8 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
                 list_boss(mut w, z, o)
             }
         }
-        if !hidden && d < body_of(z, o) + 7.0 && (heavy || !is_still(state)) && kind != KIND_NEST {
-            touching += 1.0
+        if !hidden && d < body_of(z, o) + 7.0 && (heavy || !is_harmless(state)) && kind != KIND_NEST {
+            touching += bite_of(w, state)
             if heavy { extra += 3.0 }
             if state == STATE_FIRE { extra += 1.0 }
             if z[o + Z_ELITE] != ELITE_NONE { extra += 2.0 }
@@ -413,6 +441,7 @@ priv fn step_zombies(mut w: [f32], mut z: [f32], g: [i32], dt: f32) {
     w[H_SPITTERS] = spitters
     w[H_HOWLERS] = howlers
     w[H_CLEANERS] = cleaners
+    w[H_DIGGERS] = diggers
     w[H_NESTS] = nests
     if touching > 0.0 {
         let hurt = contact_damage(w[H_TIME]) * cfg(w, CFG_CONTACT) * (std.f32.min(touching, CONTACT_CAP) + std.f32.min(extra, CONTACT_CAP)) * dt

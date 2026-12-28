@@ -5,16 +5,22 @@ namespace zumbis
 // O que muda nos níveis 3 e 5 de cada uma está junto do código dela.
 
 // quanto a arma de mão demora a mais quando está no automático
-const AUTO_SLOW: f32 = 1.8
-// o Rifle Tesla fere pouco sozinho, e por isso demora menos
-const TESLA_SLOW: f32 = 1.2
+const AUTO_SLOW: f32 = 1.55
+// o Rifle Tesla fere pouco sozinho, mas prepara uma fila inteira por vez
+const TESLA_SLOW: f32 = 3.0
+// o jato automático nunca erra e prepara sozinho
+const FLAME_SLOW: f32 = 4.3
+// Morteiro e Carga acertam menos sem mira
+const HEAVY_SLOW: f32 = 0.85
 // o óleo só ajuda quem está em volta dele, e a arma não escolhe tão bem onde jogar
-const CAN_SLOW: f32 = 1.2
+const CAN_SLOW: f32 = 1.44
 // o barril do automático cai longe e espera o pavio: com a recarga cheia, quase não pega ninguém
-const BARREL_SLOW: f32 = 1.2
+const BARREL_SLOW: f32 = 0.55
 // quanto da vida a mais da horda o dano destas armas acompanha
 const ARMS_GROWTH: f32 = 0.5
 const CRIT_FACTOR: f32 = 3.0
+// golpe direto em quem está preparado, com qualquer estado: é o que liga as armas neutras às que preparam
+pub const READY_FACTOR: f32 = 2.0
 // o Eco dispara a arma de novo depois disto
 const ECHO_GAP: f32 = 0.2
 // os golpes contínuos (serra, feixe, brasas) abrem uma cadeia nova a cada tanto
@@ -60,6 +66,7 @@ priv fn strike(mut w: [f32], mut z: [f32], o: u64, hit: Hit, fx: f32, fy: f32) {
     let y = z[o + 1]
     if hit.damage > 0.0 {
         let hurt = hit.damage * arms_power(w[H_TIME])
+        if z[o + Z_STATE] != STATE_NONE { hurt *= READY_FACTOR }
         if is_held(z[o + Z_STATE]) { hurt *= 1.0 + stat(w, ITEM_ICEBREAKER, 0) }
         let chance = stat(w, ITEM_CRIT, 0)
         if chance > 0.0 {
@@ -239,7 +246,7 @@ priv fn rearm(mut w: [f32], id: u64) {
             return
         }
     }
-    w[H_WT + id] = auto_interval(w, id) * cooldown_scale(w)
+    w[H_WT + id] = auto_interval(w, id) * recharge(w, id)
 }
 
 /// Segundos entre dois disparos da arma no automático, sem o Pavio rápido.
@@ -247,6 +254,8 @@ priv fn auto_interval(w: [f32], id: u64) -> f32 {
     if id == ITEM_TURRET { return TURRET_EVERY }
     if id == ITEM_AURA { return AURA_BURST }
     if id == ITEM_TESLA { return stat(w, id, 2) * TESLA_SLOW }
+    if id == ITEM_FLAME { return stat(w, id, 2) * FLAME_SLOW }
+    if id == ITEM_MORTAR || id == ITEM_CHARGE { return stat(w, id, 2) * HEAVY_SLOW }
     if id == ITEM_CAN { return stat(w, id, 1) * CAN_SLOW }
     if id == ITEM_CRYO { return stat(w, id, 1) * AUTO_SLOW }
     if id == ITEM_BARREL { return stat(w, id, 2) * BARREL_SLOW }
@@ -343,7 +352,8 @@ priv fn shoot(mut w: [f32], id: u64, aim: f32, speed: f32, life: f32, radius: f3
 priv fn build(mut w: [f32], id: u64, x: f32, y: f32, vx: f32, vy: f32, life: f32, radius: f32) {
     let origin = new_origin(mut w)
     let lasts = life * tape_scale(w)
-    if add_arm(mut w, id, x, y, vx, vy, lasts, radius, origin) is .Some(_) { emit(mut w, EV_SUMMON, x, y, id.to_f32(), lasts) }
+    let size = tape_size(w)
+    if add_arm(mut w, id, x, y, vx * size, vy * size, lasts, radius * size, origin) is .Some(_) { emit(mut w, EV_SUMMON, x, y, id.to_f32(), lasts) }
 }
 
 priv fn count_arms(w: [f32], id: u64) -> u64 {
@@ -563,7 +573,8 @@ priv fn step_orbit(mut w: [f32], mut z: [f32], g: [i32], o: u64, id: u64, dt: f3
     w[o + 1] = y
     w[o + A_ANGLE] = a
     w[o + A_R] = radius
-    let hit = steady_hit(id, stat(w, id, 1) * dt, w[H_STEADY])
+    let power: f32 = if evolved(w, id) { EVOLVED_POWER } else { 1.0 }
+    let hit = steady_hit(id, stat(w, id, 1) * power * dt, w[H_STEADY])
     if ember {
         hit_area(mut w, mut z, g, x, y, radius, Hit { state: STATE_FIRE, time: fire_time(w), ..hit })
         burn_barrels(mut w, x, y, radius, hit.origin)
@@ -952,7 +963,7 @@ priv fn step_turret(mut w: [f32], z: [f32], g: [i32], o: u64, dt: f32) -> bool {
     if w[o + A_AUX] > 0.0 { return false }
     let near = closest(z, g, x, y, reach)
     if near < 0 { return false }
-    w[o + A_AUX] = stat(w, ITEM_TURRET, 2) * cooldown_scale(w)
+    w[o + A_AUX] = stat(w, ITEM_TURRET, 2) * recharge(w, ITEM_TURRET)
     let q = near.to_u64() * ZS
     let aim = std.f32.atan2(z[q + 1] - y, z[q] - x)
     w[o + A_ANGLE] = aim
@@ -1169,7 +1180,8 @@ priv fn step_laser(mut w: [f32], mut z: [f32], g: [i32], o: u64, dt: f32) {
     w[o + 3] = std.f32.sin(a) * reach
     w[o + A_ANGLE] = a
     w[o + A_R] = half
-    let hit = Hit { spark: evolved(w, ITEM_LASER), ..steady_hit(ITEM_LASER, stat(w, ITEM_LASER, 1) * dt, w[H_STEADY]) }
+    let power: f32 = if evolved(w, ITEM_LASER) { EVOLVED_POWER } else { 1.0 }
+    let hit = Hit { spark: evolved(w, ITEM_LASER), ..steady_hit(ITEM_LASER, stat(w, ITEM_LASER, 1) * power * dt, w[H_STEADY]) }
     let ex = x + w[o + 2]
     let ey = y + w[o + 3]
     hit_line(mut w, mut z, g, x, y, ex, ey, half, hit)

@@ -118,7 +118,7 @@ test "Capacitor e o traco do Eletricista somam saltos" {
     assert shock_jumps(w) == SHOCK_JUMPS + 4
 }
 
-test "Morteiro cai no cursor depois de 0,8 s" {
+test "Morteiro cai no cursor depois de 0,5 s" {
     let w = empty_world()
     let z = zombies()
     let g = grid()
@@ -128,9 +128,9 @@ test "Morteiro cai no cursor depois de 0,8 s" {
     let under = tough_at(mut w, mut z, 100.0, 33.0)
     let press = Input { fire: true, ..aim_at(w, 300.0, 100.0) }
     run(mut w, mut z, mut g, press, 1)
-    run(mut w, mut z, mut g, idle(), 45)
+    run(mut w, mut z, mut g, idle(), 27)
     assert z[o + Z_HP] == 5000.0
-    run(mut w, mut z, mut g, idle(), 4)
+    run(mut w, mut z, mut g, idle(), 5)
     assert z[o + Z_HP] < 5000.0
     assert z[under + Z_HP] == 5000.0
 }
@@ -141,14 +141,14 @@ test "Granada criogenica congela o raio, pelo tempo do nivel" {
     let g = grid()
     wield(mut w, ITEM_CRYO, 1)
     let o = tough_at(mut w, mut z, 300.0, 50.0)
-    let out = tough_at(mut w, mut z, 300.0, 125.0)
+    let out = tough_at(mut w, mut z, 300.0, 165.0)
     let press = Input { prep: true, ..aim_at(w, 300.0, 0.0) }
     run(mut w, mut z, mut g, press, 1)
     assert std.f32.abs(w[H_PREP_CD] - stat(w, ITEM_CRYO, 1)) < 0.001
     run(mut w, mut z, mut g, idle(), 34)
     assert z[o + Z_STATE] == STATE_ICE
     assert z[out + Z_STATE] == STATE_NONE
-    run(mut w, mut z, mut g, idle(), 194)
+    run(mut w, mut z, mut g, idle(), 208)
     assert z[o + Z_STATE] == STATE_ICE
     run(mut w, mut z, mut g, idle(), 15)
     assert z[o + Z_STATE] == STATE_NONE

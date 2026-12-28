@@ -58,6 +58,14 @@ Basta passar `chain` e `mult` em `frame`. O módulo percebe o avanço, toca um d
 | `cardHover`, `cardPick` | | cartas e qualquer botão de menu |
 | `enraged` | | zumbi entrou em fúria |
 | `eliteWarning`, `bossWarning` | | aviso antes de aparecer |
+| `lance`, `boomerang`, `shotgun`, `turret`, `swarm`, `roll` | `level` 0 a 1 | disparo das armas automáticas do arsenal |
+| `machine`, `timer` | | máquina ou armadilha no chão, bomba-relógio contando |
+| `swarmBlast`, `timebomb`, `discharge`, `frost`, `spring` | `radius` em `timebomb` | o fim ou a descarga delas |
+| `hit`, `crit` | `count` | golpe direto e crítico |
+
+`level` vale para qualquer evento. A página usa 0,5 quando míssil, chamas ou Tesla disparam sozinhos, fora da mão.
+
+Armas que ficam ligadas (Serra, Feixe, Brasas, Aspersor, Nuvem, Cerca, Aura) são som contínuo: `audio.frame({ loops: { saw: 1, aura: 0.4 } })`, de 0 a 1 pela distância. As receitas estão em `LOOPS`; quem não vier na lista se cala. Várias juntas dividem o volume.
 | `fire`, `ice`, `shock` | | **reservados**. Para arma contínua, chame a cada quadro: o intervalo mínimo emenda os sons |
 
 ## Como ligar ao jogo

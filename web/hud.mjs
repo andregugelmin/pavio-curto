@@ -1,33 +1,48 @@
 // O painel da partida e as cartas, em HTML por cima do desenho. Só lê a simulação.
-import { H, BOSS, BOSSES, CARD, ELITES, EVOLUTIONS, HEAL_CARD, HIVELING, ITEMS, ITEM_IDS, KIND, OVER } from './sim.mjs';
+import { H, BOSS, BOSSES, CARD, CARRY, ELITES, EVOLUTIONS, HEAL_CARD, HIVELING, ITEMS, ITEM_IDS, KIND, OVER } from './sim.mjs';
 import { fuseBar, iconArt } from './meta/art.mjs';
 import { keyName } from './meta/controls.mjs';
+import { FAMILIES, ITEMS as MENU_ITEMS } from './meta/data.mjs';
 import { formatNumber, formatTime } from './meta/rules.mjs';
 import { TIERS } from './audio/audio.mjs';
 import { PRIZE_TIME } from './feel.mjs';
 
 const $ = id => document.getElementById(id);
 const GREED = ITEM_IDS.indexOf('greed');
-/// O item da categoria que está na mão, ou -1.
-const inHand = (sim, slot) => ITEMS.findIndex((it, i) => it.slot === slot && sim.level(i) > 0);
 /// Nome do item agora: o da evolução, se ele já evoluiu.
 const nameOf = (sim, i) => (sim.evolved(i) ? EVOLUTIONS[i].name : ITEMS[i].name);
-/// Para onde um item leva: { text, ready }, ou null. `ready`: a evolução vem no próximo baú.
-function evolution(sim, i) {
+/// O que falta para a arma evoluir: { evo, level, passive, ready }, ou null se ela não evolui ou já evoluiu. `level` e
+/// `passive`: já cumpridos. Pronta, a evolução vem no próximo baú.
+function recipe(sim, i, at = sim.level(i)) {
   const evo = EVOLUTIONS[i];
-  if (evo) {
-    if (sim.evolved(i)) return null;
-    const passive = ITEMS[evo.passive].name, has = sim.level(evo.passive) > 0;
-    return has && sim.level(i) === MAX_LEVEL ? { text: `Vira ${evo.name} no próximo baú`, ready: true }
-      : { text: `Nível ${MAX_LEVEL} e ${passive}${has ? ' (você tem)' : ''}: vira ${evo.name} num baú` };
-  }
-  const arms = Object.entries(EVOLUTIONS).filter(([arm, e]) => e.passive === i && sim.level(+arm) > 0 && !sim.evolved(+arm));
-  return arms.length ? { text: arms.map(([arm, e]) => `Leva ${ITEMS[arm].name} a ${e.name}`).join('. ') } : null;
+  if (!evo || sim.evolved(i)) return null;
+  const level = at >= MAX_LEVEL, passive = sim.level(evo.passive) > 0;
+  return { evo, level, passive, ready: level && passive };
 }
+/// As armas que o jogador tem e que esta passiva faz evoluir.
+const helps = (sim, i) => Object.entries(EVOLUTIONS).filter(([arm, e]) => e.passive === i && sim.level(+arm) > 0 && !sim.evolved(+arm)).map(([arm]) => +arm);
+const isPassive = i => ITEMS[i].slot === 'passiva';
+const familyOf = i => FAMILIES[MENU_ITEMS[ITEM_IDS[i]]?.family];
+/// Primeiro o que está na mão, depois na ordem da tabela, que não muda durante a partida.
+const carried = (sim, passive) => ITEMS.map((_, i) => i).filter(i => sim.level(i) > 0 && isPassive(i) === passive)
+  .sort((a, b) => (b === sim.fireItem) - (a === sim.fireItem) || (b === sim.prepItem) - (a === sim.prepItem) || a - b);
 /// Ícone do item pela posição em ITEMS; fora da lista é a cura.
 const art = (i, evolved) => iconArt(ITEM_IDS[i] ?? 'heal', { evolved });
-const evolutionLine = (sim, i) => { const e = evolution(sim, i); return e ? `<span class="evolui${e.ready ? ' ja' : ''}">${e.text}</span>` : ''; };
-const SLOTS = ['detonador', 'preparador', 'automática', 'passiva'];
+/// A receita desenhada: [passiva] + nível 5 → [evolução]. O que já está cumprido aparece aceso.
+function recipeLine(sim, i, at) {
+  const r = recipe(sim, i, at);
+  if (!r) return '';
+  const passive = ITEMS[r.evo.passive].name;
+  const text = r.ready ? `Pronta: vira ${r.evo.name} no próximo baú` : `Com ${passive} e no nível ${MAX_LEVEL}, vira ${r.evo.name}`;
+  return `<span class="receita${r.ready ? ' ja' : ''}"><span class="conta" aria-hidden="true"><i class="${r.passive ? 'tem' : ''}">${art(r.evo.passive)}</i>+<i class="nivel ${r.level ? 'tem' : ''}">${MAX_LEVEL}</i>→<i class="tem">${art(i, true)}</i></span><span>${text}</span></span>`;
+}
+/// Numa passiva: que armas ela leva a evoluir, primeiro as que o jogador tem.
+function passiveLine(sim, i) {
+  const mine = helps(sim, i), arms = mine.length ? mine : Object.entries(EVOLUTIONS).filter(([, e]) => e.passive === i).map(([arm]) => +arm);
+  if (!arms.length) return '';
+  const names = arms.map(a => mine.length ? `${ITEMS[a].name} em ${EVOLUTIONS[a].name}` : ITEMS[a].name).join(' e ');
+  return `<span class="receita${mine.length ? ' sua' : ''}"><span class="conta" aria-hidden="true">${arms.map(a => `<i class="${mine.length ? 'tem' : ''}">${art(a, mine.length > 0)}</i>`).join('')}</span><span>${mine.length ? `Evolui ${names}` : `Faz evoluir: ${names}`}</span></span>`;
+}
 const FEMININE = new Set(['cryo', 'charge']);
 const comma = n => String(n).replace('.', ',');
 const MAX_LEVEL = 5;
@@ -35,7 +50,6 @@ const MAX_LEVEL = 5;
 const BOSS_NOTICE = 5;
 const BOSS_NAMES = { [KIND.butcher]: 'Açougueiro', [KIND.hive]: 'Colmeia', [HIVELING]: 'Colmeia dividida', [KIND.colossus]: 'Colosso' };
 const TIER_COLORS = { 1: '#eef0e8', 1.5: '#ffe08a', 2: '#ffc04d', 3: '#ff9a1f', 4: '#ff6a2b', 5: '#ff3d3d' };
-const CARD_KINDS = { [CARD.fresh]: 'Item novo', [CARD.heal]: 'Cura' };
 
 // escrever no documento custa mais que comparar: só vai o que mudou
 const written = new Map();
@@ -88,17 +102,21 @@ export function createHud(keys) {
     if (next) track.firstElementChild.style.width = `${Math.min(100, (kills - from) / (goal - from) * 100).toFixed(1)}%`;
   }
 
+  /// Os 6 espaços de arma e os 6 de passiva, com os vazios à vista. A arma pronta para evoluir pulsa.
   function items(sim) {
-    const levels = ITEMS.map((_, i) => sim.level(i)), key = levels.map((l, i) => l + (sim.evolved(i) ? '!' : '')).join();
+    const key = ITEMS.map((_, i) => sim.level(i) + (sim.evolved(i) ? '!' : '')).join() + sim.fireItem + sim.prepItem;
     if (key === itemsKey) return;
     itemsKey = key;
-    // primeiro o que está nas mãos, depois o que atira sozinho, por fim as passivas
-    const order = ITEMS.map((it, i) => i).filter(i => levels[i]).sort((a, b) => SLOTS.indexOf(ITEMS[a].slot) - SLOTS.indexOf(ITEMS[b].slot) || a - b);
-    $('itens').innerHTML = order.map(i => {
-      const state = sim.evolved(i) ? 'evoluida' : levels[i] === MAX_LEVEL ? 'maximo' : '';
-      return `<li class="${state} ${ITEMS[i].slot === 'passiva' ? 'passiva' : ''}" aria-label="${nameOf(sim, i)}, ${state === 'evoluida' ? 'evoluída' : `nível ${levels[i]} de ${MAX_LEVEL}`}">${art(i, sim.evolved(i))}${fuseBar(levels[i], MAX_LEVEL)}</li>`;
-    }).join('');
-    const hand = inHand(sim, 'preparador');
+    for (const [id, passive, max] of [['armas', false, CARRY.weapons], ['passivas', true, CARRY.passives]]) {
+      const have = carried(sim, passive);
+      $(id).innerHTML = Array.from({ length: Math.max(max, have.length) }, (_, n) => {
+        const i = have[n];
+        if (i === undefined) return `<li class="vazio" aria-label="espaço livre"></li>`;
+        const level = sim.level(i), state = sim.evolved(i) ? 'evoluida' : recipe(sim, i)?.ready ? 'pronta' : level === MAX_LEVEL ? 'maximo' : '';
+        return `<li class="${state}" aria-label="${nameOf(sim, i)}, ${state === 'evoluida' ? 'evoluída' : `nível ${level} de ${MAX_LEVEL}`}">${art(i, sim.evolved(i))}${fuseBar(level, MAX_LEVEL)}</li>`;
+      }).join('');
+    }
+    const hand = sim.prepItem;
     $('prep').querySelector('b').innerHTML = hand < 0 ? '' : art(hand, sim.evolved(hand));
   }
 
@@ -165,7 +183,7 @@ export function createHud(keys) {
       const hp = w[H.hp] / w[H.hpMax];
       bar('vida', hp, `Vida ${Math.ceil(w[H.hp])} de ${Math.round(w[H.hpMax])}`, 'baixa', hp < 0.35);
       const wait = (cd, name, ready) => cd > 0 ? `${name} em ${comma(cd.toFixed(1))} s` : `${name} ${ready}`;
-      const hand = inHand(sim, 'preparador'), prep = hand < 0 ? 'Preparador' : nameOf(sim, hand);
+      const hand = sim.prepItem, prep = hand < 0 ? 'Preparador' : nameOf(sim, hand);
       bar('prep', 1 - w[H.prepCd] / w[H.prepMax], wait(w[H.prepCd], prep, FEMININE.has(ITEM_IDS[hand]) ? 'pronta' : 'pronto'), 'cheia', w[H.prepCd] <= 0);
       bar('isca', 1 - w[H.baitCd] / info.baitCooldown, wait(w[H.baitCd], 'Isca', 'pronta'), 'cheia', w[H.baitCd] <= 0);
       write('tempo', formatTime(w[H.time]));
@@ -192,17 +210,24 @@ export function createHud(keys) {
 
     /// Monta as três cartas da subida de nível.
     cards(sim, pick) {
-      const left = sim.w[H.rerolls];
+      const left = sim.w[H.rerolls], arms = carried(sim, false).length, passives = carried(sim, true).length;
       $('subir-titulo').textContent = `Nível ${sim.w[H.level]}`;
+      $('subir-nota').textContent = arms <= 2 && !passives ? 'Você começa com o seu ataque. O resto vem daqui e dispara sozinho.'
+        : `Armas: ${arms} de ${CARRY.weapons}. Passivas: ${passives} de ${CARRY.passives}.`;
       $('cartas').replaceChildren(...sim.cards().map((c, i) => {
-        const b = document.createElement('button');
-        b.className = `carta ${c.type === CARD.heal ? 'cura' : c.slot === 'automática' ? 'automatica' : c.slot}`;
+        const b = document.createElement('button'), heal = c.type === CARD.heal, passive = !heal && isPassive(c.item), fresh = c.type === CARD.fresh;
+        const family = heal || passive ? null : familyOf(c.item);
+        b.className = `carta ${heal ? 'cura' : passive ? 'passiva' : 'arma'}${fresh ? ' nova' : ''}`;
+        if (family) b.style.setProperty('--cor', family.color);
         b.style.setProperty('--i', i);
         b.dataset.nav = '';
-        const swap = c.type === CARD.swap && ITEMS[inHand(sim, c.slot)];
-        const kind = swap ? `No lugar de ${swap.name}` : CARD_KINDS[c.type] ?? `Nível ${c.level}`;
-        const level = c.type === CARD.heal ? '' : fuseBar(c.level, MAX_LEVEL);
-        b.innerHTML = `<span class="topo"><span>${c.slot}</span><kbd aria-label="tecla ${i + 1}">${i + 1}</kbd></span><span class="quadro">${c.type === CARD.heal ? iconArt('heal') : art(c.item, sim.evolved(c.item))}</span><strong>${c.name}</strong><span class="tipo">${kind}${level}</span><span>${c.about}</span>${c.type === CARD.heal ? '' : evolutionLine(sim, c.item)}`;
+        const held = !heal && (c.item === sim.fireItem || c.item === sim.prepItem);
+        const what = heal ? 'Cura' : passive ? 'Passiva' : family?.name ?? 'Arma';
+        const kind = heal ? '' : fresh ? (passive ? 'Passiva nova' : 'Arma nova') : `Nível ${c.level - 1} para ${c.level}`;
+        b.innerHTML = `<span class="topo"><span>${what}</span><kbd aria-label="tecla ${i + 1}">${i + 1}</kbd></span><span class="quadro">${heal ? iconArt('heal') : art(c.item, sim.evolved(c.item))}${fresh ? '<em>Nova</em>' : ''}</span>`
+          + `<strong>${heal ? c.name : nameOf(sim, c.item)}</strong>${heal ? '' : `<span class="tipo">${kind}${fuseBar(c.level, MAX_LEVEL)}</span>`}<span>${c.about}</span>`
+          + (fresh && !passive ? '<span class="sozinha">Dispara sozinha</span>' : held ? '<span class="sozinha">Na sua mão</span>' : '')
+          + (heal ? '' : passive ? passiveLine(sim, c.item) : recipeLine(sim, c.item, c.level));
         b.onclick = () => pick(i);
         return b;
       }));
@@ -210,11 +235,20 @@ export function createHud(keys) {
       $('rerrolar').setAttribute('aria-disabled', left ? 'false' : 'true');
     },
 
-    /// O que o jogador tem na mão, para a pausa.
+    /// Tudo o que o jogador carrega, para a pausa, com o que falta para cada evolução.
     loadout(sim) {
-      const have = ITEMS.map((it, i) => ({ ...it, i, level: sim.level(i) })).filter(it => it.level > 0)
-        .sort((a, b) => SLOTS.indexOf(a.slot) - SLOTS.indexOf(b.slot) || a.i - b.i);
-      $('pausa-itens').innerHTML = have.map(it => `<li>${art(it.i, sim.evolved(it.i))}<strong>${nameOf(sim, it.i)}</strong><span class="tipo">${it.slot}${fuseBar(it.level, MAX_LEVEL)}</span><p>${it.about(k => sim.stat(it.i, it.level, k))}${sim.evolved(it.i) ? `. ${EVOLUTIONS[it.i].about}` : ''}</p>${evolutionLine(sim, it.i)}</li>`).join('');
+      const row = i => {
+        const level = sim.level(i), r = recipe(sim, i), family = familyOf(i), held = i === sim.fireItem || i === sim.prepItem;
+        const need = r && `<ul class="falta"><li class="${r.level ? 'tem' : ''}">Nível ${MAX_LEVEL}</li><li class="${r.passive ? 'tem' : ''}">${art(r.evo.passive)}${ITEMS[r.evo.passive].name}</li><li class="${r.ready ? 'ja' : ''}">Baú</li><li class="vira">${art(i, true)}${r.evo.name}</li></ul>`;
+        const forArms = isPassive(i) ? helps(sim, i) : [];
+        return `<li${family ? ` style="--cor:${family.color}"` : ''}>${art(i, sim.evolved(i))}<strong>${nameOf(sim, i)}</strong><span class="tipo"><span>${isPassive(i) ? '' : `${family?.name ?? ''}${held ? ', na mão' : ''}`}</span>${fuseBar(level, MAX_LEVEL)}</span>`
+          + `<p>${ITEMS[i].about(k => sim.stat(i, level, k))}${sim.evolved(i) ? `. <b>${EVOLUTIONS[i].about}</b>` : ''}</p>${need || ''}${forArms.length ? `<p class="serve">Para evoluir: ${forArms.map(a => ITEMS[a].name).join(', ')}</p>` : ''}</li>`;
+      };
+      const block = (title, passive, max) => {
+        const have = carried(sim, passive), free = max - have.length;
+        return `<section><h2>${title} <small>${have.length} de ${max}</small></h2><ul>${have.map(row).join('')}${free > 0 ? `<li class="vazio">${free === 1 ? '1 espaço livre' : `${free} espaços livres`}</li>` : ''}</ul></section>`;
+      };
+      $('pausa-itens').innerHTML = block('Armas', false, CARRY.weapons) + block('Passivas', true, CARRY.passives);
     },
 
     /// Preenche a tela do baú: o que veio, de que nível para que nível. Item fora da lista é cura; nível 'evolve', evolução.
@@ -232,7 +266,7 @@ export function createHud(keys) {
       }
       const def = ITEMS[item] ?? HEAL_CARD, at = n => def.about(k => sim.stat(item, n, k)), healed = def === HEAL_CARD;
       $('bau-nome').textContent = def.name;
-      $('bau-tipo').innerHTML = healed ? 'Você já tem tudo no máximo' : `${level > 1 ? `Nível ${level - 1} para ${level === MAX_LEVEL ? 'o máximo' : level}` : 'Item novo'}${fuseBar(level, MAX_LEVEL)}`;
+      $('bau-tipo').innerHTML = healed ? 'Você já tem tudo no máximo' : `${level > 1 ? `Nível ${level - 1} para ${level === MAX_LEVEL ? 'o máximo' : level}` : isPassive(item) ? 'Passiva nova' : 'Arma nova, dispara sozinha'}${fuseBar(level, MAX_LEVEL)}`;
       $('bau-antes').textContent = !healed && level > 1 ? `Antes: ${at(level - 1)}` : '';
       $('bau-agora').textContent = !healed && level > 1 ? `Agora: ${at(level)}` : at(level);
     },
