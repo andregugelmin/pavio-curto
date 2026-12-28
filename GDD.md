@@ -204,7 +204,7 @@ Arma no nível 5 mais a passiva indicada, em qualquer nível, ao abrir um baú. 
 | Kit médico | cura 25 |
 | Ímã | puxa todo o XP do mapa |
 | Tambor | encharca todos os zumbis na tela; só cai de zumbi que reagiu pelo próprio estado |
-| Baú | solto por elites e chefes: evolui uma arma pronta; sem nenhuma, sobe um nível de um item seu ao acaso, ou cura se tudo estiver no máximo |
+| Baú | solto por elites (3 itens) e chefes (5 itens). Uma arma pronta evolui, no máximo uma por baú; os outros itens são nível a mais em algo seu ou, uma vez em cinco, item novo, se houver espaço; cura se não houver mais nada |
 
 ## 8. Inimigos
 
@@ -227,7 +227,7 @@ Mudanças em relação ao primeiro rascunho, para respeitar o pilar 4: o Blindad
 
 Versão grande de um inimigo comum, com um modificador, a cada 90 s, com aviso 3 s antes. Solta um baú. Tem 25 vezes a vida do comum, 2,2 vezes o tamanho e fere o triplo.
 
-Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo), Explosivo (estoura em raio 150 ao morrer), Isolante (imune a estados), Escoltado (anda com 30 andarilhos em volta).
+Modificadores: Veloz (60% mais rápido), Regenerador (4% da vida por segundo, só sem estado nenhum e 3 s depois do último golpe), Explosivo (estoura em raio 150 ao morrer), Isolante (imune a estados), Escoltado (anda com 30 andarilhos em volta).
 
 ### Chefes
 
@@ -428,3 +428,7 @@ A primeira versão tem uma: **Posto de gasolina**. Mapa aberto de 4000 × 4000, 
   - **Golpe direto fere o dobro em quem está preparado.** Liga as armas neutras ao preparo, em vez de só enfraquecê-las.
   - **O Blindado preparado sente a explosão inteira,** e o Corredor encharcado escorrega: preparar resolve os dois inimigos que mais matavam o Sapador.
   - **Curva de nível:** `20 + 8,6 × nível^2,5`, porque os cercos trazem mais XP.
+- 0.10 — pedidos de quem jogou. Medidas em `notas/regras-notas.md`.
+  - **Baú com vários itens:** 3 no de elite, 5 no de chefe. O item novo é raro de propósito: sorteado sem critério, ele ocupa o espaço que o jogador escolheria.
+  - **O Regenerador para de se curar** enquanto apanha e enquanto tem um estado. Antes, só com o Lança-mísseis, ele levava 53 s para cair aos 3:00 e não caía mais aos 4:30.
+  - **Mira certa sempre acerta.** Número par de projéteis tem sempre um na linha da mira; o míssil acerta também a beirada do corpo desenhado, e nenhum projétil pula ninguém entre dois passos.

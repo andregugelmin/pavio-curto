@@ -1,0 +1,231 @@
+namespace zumbis
+
+// Tiro que passa por cima de um zumbi tem de acertar: entre dois passos, colado no jogador, na beirada do desenho,
+// e com qualquer número de projéteis por disparo.
+
+/// Solta um míssil reto para a direita, `phase` à frente do começo, e diz se ele estourou antes de `reach`.
+priv fn flies_into(mut w: [f32], mut z: [f32], mut g: [i32], phase: f32, reach: f32) -> bool {
+    let x = w[H_PX] + 100.0 + phase
+    let y = w[H_PY]
+    build_grid(w, z, mut g)
+    add_missile(mut w, x, y, MISSILE_SPEED, 0.0)
+    // no meio do voo, e não saindo do cano
+    w[B0 + (w[H_NB].to_u64() - 1) * BS + 4] = 1.5
+    while w[H_NB] > 0.0 {
+        if w[B0] > x + reach {
+            w[H_NB] = 0.0
+            return false
+        }
+        step_missiles(mut w, mut z, g, STEP)
+    }
+    true
+}
+
+/// Um zumbi que aguenta tudo, a `side` da linha do tiro, atingido em todas as fases do passo?
+priv fn hit_count(kind: f32, modifier: f32, side: f32) -> u64 {
+    let hits: u64 = 0
+    for i in 0..10u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let x = w[H_PX] + 300.0
+        let y = w[H_PY] + side
+        let o = put(mut w, mut z, x, y, kind)
+        z[o + Z_HP] = 1.0e6
+        z[o + Z_ELITE] = modifier
+        w[H_REACH] = if is_boss(kind) { enemy_stat(kind.to_u64(), 3) } else { 0.0 }
+        if flies_into(mut w, mut z, mut g, i.to_f32(), 400.0) { hits += 1 }
+    }
+    hits
+}
+
+test "o missil acerta quem ele raspa, em qualquer ponto do passo, e so quem ele raspa" {
+    assert hit_count(KIND_WALKER, ELITE_NONE, 10.8) == 10
+    // a beirada do desenho
+    assert hit_count(KIND_WALKER, ELITE_NONE, 14.5) == 10
+    assert hit_count(KIND_WALKER, ELITE_NONE, -14.5) == 10
+    assert hit_count(KIND_WALKER, ELITE_NONE, 17.0) == 0
+    // o corpo do elite e mais que o dobro
+    assert hit_count(KIND_WALKER, ELITE_FAST, 32.0) == 10
+    assert hit_count(KIND_WALKER, ELITE_FAST, 36.0) == 0
+}
+
+test "o chefe e atingido no corpo desenhado, que sobe a partir dos pes" {
+    // o tiro que passa acima dos pés tem o chefe abaixo dele: `side` positivo
+    assert hit_count(KIND_BUTCHER, ELITE_NONE, 62.0) == 10
+    assert hit_count(KIND_BUTCHER, ELITE_NONE, 75.0) == 0
+    assert hit_count(KIND_BUTCHER, ELITE_NONE, -36.0) == 10
+    assert hit_count(KIND_BUTCHER, ELITE_NONE, -45.0) == 0
+    assert hit_count(KIND_COLOSSUS, ELITE_NONE, 80.0) == 10
+    assert hit_count(KIND_HIVE, ELITE_NONE, 57.0) == 10
+}
+
+test "de frente, o missil estoura junto do corpo e nao na folga" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    let x = w[H_PX] + 300.0
+    let y = w[H_PY]
+    put(mut w, mut z, x, y, KIND_WALKER)
+    assert flies_into(mut w, mut z, mut g, 3.0, 400.0)
+    assert std.f32.abs(w[X0] - x) < 11.5
+}
+
+/// Quantos de 12 disparos ferem um andarilho sozinho a `far`, com a mira exata nos pés. `more`: nível do Carregador.
+priv fn lone_hits(id: u64, level: u64, more: u64, far: f32) -> u64 {
+    let hits: u64 = 0
+    for k in 0..12u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        w[H_SEED] = (k * 31 + 5).to_f32()
+        wield(mut w, id, level)
+        set_item(mut w, ITEM_LOADER, more)
+        let a = k.to_f32() * 0.5
+        let x = w[H_PX] + std.f32.cos(a) * far
+        let y = w[H_PY] + std.f32.sin(a) * far
+        let o = put(mut w, mut z, x, y, KIND_WALKER)
+        z[o + Z_HP] = 1.0e6
+        run(mut w, mut z, mut g, Input { fire: true, mx: x, my: y, ..idle() }, 1)
+        w[H_FIRE_CD] = 1.0e6
+        w[H_WT + id] = 1.0e6
+        run(mut w, mut z, mut g, idle(), 60)
+        if z[o + Z_HP] < 1.0e6 { hits += 1 }
+    }
+    hits
+}
+
+test "mira certa acerta em todos os niveis e com qualquer numero de projeteis" {
+    let far: [f32; 3] = [120.0, 250.0, 400.0]
+    for i in 0..3u64 {
+        for level in 1..=5u64 {
+            assert lone_hits(ITEM_MISSILE, level, 0, far[i]) == 12
+            assert lone_hits(ITEM_TESLA, level, 0, far[i]) == 12
+            assert lone_hits(ITEM_LANCE, level, 0, far[i]) == 12
+        }
+        // o Carregador muda o par em ímpar e o ímpar em par
+        assert lone_hits(ITEM_MISSILE, 2, 2, far[i]) == 12
+        assert lone_hits(ITEM_MISSILE, 5, 2, far[i]) == 12
+        assert lone_hits(ITEM_TESLA, 1, 2, far[i]) == 12
+        assert lone_hits(ITEM_LANCE, 5, 2, far[i]) == 12
+    }
+}
+
+test "tiro acerta quem esta colado no jogador, na frente, e nao para em quem esta atras" {
+    for i in 1..14u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let x = w[H_PX] + i.to_f32()
+        let y = w[H_PY]
+        let o = put(mut w, mut z, x, y, KIND_WALKER)
+        z[o + Z_HP] = 1.0e6
+        run(mut w, mut z, mut g, Input { fire: true, mx: x + 200.0, my: y, ..idle() }, 1)
+        assert w[H_NB] == 0.0
+        assert z[o + Z_HP] < 1.0e6
+        let v = empty_world()
+        let b = zombies()
+        let behind = v[H_PX] - i.to_f32()
+        put(mut v, mut b, behind, y, KIND_WALKER)
+        run(mut v, mut b, mut g, Input { fire: true, mx: x + 200.0, my: y, ..idle() }, 1)
+        assert v[H_NB] == 1.0
+        // o chumbo sai do mesmo lugar
+        let s = arm_world(ITEM_SHOTGUN, 1)
+        let c = zombies()
+        let q = dummy(mut s, mut c, i.to_f32(), 0.0)
+        run(mut s, mut c, mut g, idle(), 1)
+        assert c[q + Z_HP] < 1.0e6
+        assert s[H_NARM] == 0.0
+    }
+}
+
+/// Dano somado de um projétil da arma que passa a `side` de um zumbi, começando `phase` à frente.
+priv fn pass_damage(id: u64, level: u64, speed: f32, radius: f32, phase: f32, side: f32) -> f32 {
+    let w = arm_world(id, level)
+    let z = zombies()
+    let g = grid()
+    w[H_WT + id] = 1.0e6
+    let o = dummy(mut w, mut z, 300.0, side)
+    let x = w[H_PX] + 200.0 + phase
+    let y = w[H_PY]
+    let made = add_arm(mut w, id, x, y, speed, 0.0, 0.4, radius, 1.0)
+    if made is .Some(a) {
+        w[a + A_PART] = ARM_SHOT
+        w[a + A_AUX] = 1.0
+        if id == ITEM_BOOMERANG { w[a + A_AUX] = 0.0 }
+    }
+    build_grid(w, z, mut g)
+    for _ in 0..24 { step_arms(mut w, mut z, g, STEP) }
+    1.0e6 - z[o + Z_HP]
+}
+
+test "bala, chumbo, lanca e bumerangue nao pulam ninguem, e a passagem fere o mesmo em qualquer fase" {
+    for i in 0..12u64 {
+        let phase = i.to_f32()
+        // os que param no primeiro: até a beirada do corpo
+        assert pass_damage(ITEM_TURRET, 1, BULLET_SPEED, 4.0, phase, 11.5) > 0.0
+        assert pass_damage(ITEM_SHOTGUN, 1, PELLET_SPEED, 4.0, phase, 11.5) > 0.0
+        // os que atravessam: a mesma conta, sem depender de onde o passo cai
+        let pellet = pass_damage(ITEM_SHOTGUN, 5, PELLET_SPEED, 4.0, phase, 0.0)
+        assert std.f32.abs(pellet / item_stat(ITEM_SHOTGUN, 5, 1) - 1.0) < 0.05
+        assert pass_damage(ITEM_SHOTGUN, 5, PELLET_SPEED, 4.0, phase, 11.5) > 0.0
+        assert pass_damage(ITEM_LANCE, 1, LANCE_SPEED, 13.0, phase, 20.5) > 0.0
+        assert pass_damage(ITEM_BOOMERANG, 1, BOOMERANG_SPEED, 13.0, phase, 20.5) > 0.0
+    }
+}
+
+test "o estilhaco no ar nao pula quem esta no caminho" {
+    for i in 0..8u64 {
+        let w = arm_world(ITEM_SHRAPNEL, 1)
+        let z = zombies()
+        let g = grid()
+        let o = dummy(mut w, mut z, 60.0, 9.8)
+        let x = w[H_PX] + i.to_f32()
+        let y = w[H_PY]
+        add_fragment(mut w, x, y, 1.0)
+        w[FRAG0 + 2] = 420.0
+        w[FRAG0 + 3] = 0.0
+        build_grid(w, z, mut g)
+        for _ in 0..20 { step_fragments(mut w, mut z, g, STEP) }
+        assert z[o + Z_HP] < 1.0e6
+    }
+}
+
+test "pavio aceso, empurrao e Escavador recem-saido nao escondem ninguem; o que cava continua a salvo" {
+    for turn in 0..4u64 {
+        let w = empty_world()
+        let z = zombies()
+        let g = grid()
+        let x = w[H_PX] + 160.0
+        let y = w[H_PY]
+        let o = put(mut w, mut z, x, y, if turn >= 2 { KIND_DIGGER } else { KIND_WALKER })
+        z[o + Z_HP] = 1.0e6
+        if turn == 0 { z[o + Z_FUSE] = 5.0 }
+        if turn == 1 { z[o + Z_KX] = 300.0 }
+        z[o + Z_AUX] = if turn == 3 { DIG_UNDER } else { DIG_OUT }
+        assert flies_into(mut w, mut z, mut g, 0.0, 300.0) == (turn < 3)
+    }
+}
+
+test "raio e jato alcancam o corpo largo do elite" {
+    let w = empty_world()
+    let z = zombies()
+    let g = grid()
+    wield(mut w, ITEM_TESLA, 1)
+    let x = w[H_PX]
+    let y = w[H_PY]
+    add_elite(mut w, mut z, x + 200.0, y + 30.0, KIND_FAT, ELITE_FAST)
+    let hp = z[Z_HP]
+    build_grid(w, z, mut g)
+    tesla_ray(mut w, mut z, g, 0.0)
+    assert z[Z_HP] < hp
+    wield(mut w, ITEM_FLAME, 1)
+    z[o_of(0)] = x + stat(w, ITEM_FLAME, 0) + 14.0
+    z[o_of(0) + 1] = y
+    hp = z[Z_HP]
+    build_grid(w, z, mut g)
+    flame_jet(mut w, mut z, g, 0.0)
+    assert z[Z_HP] < hp
+}
+
+priv fn o_of(i: u64) -> u64 { i * ZS }
