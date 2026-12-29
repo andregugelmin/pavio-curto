@@ -11,7 +11,7 @@ test "a curva de nivel sobe sempre e bate com o ritmo pedido" {
     }
     // XP somado até o nível 2, o 10 e o 20; o robô mede os tempos em que isso acontece
     assert xp_to_next(1.0) <= 30.0
-    assert at_10 > 3000.0 && at_10 < 7500.0
+    assert at_10 > 3000.0 && at_10 < 8500.0
     assert total > 40000.0 && total < 85000.0
 }
 

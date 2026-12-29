@@ -149,11 +149,11 @@ const ITEM_STATS: [f32; 750] = [
     48.0, 0.0, 0.0,
     60.0, 0.0, 0.0,
     // Lança-chamas: alcance, dano por jato, intervalo entre jatos
-    180.0, 6.0, 0.1,
-    200.0, 7.5, 0.1,
-    222.0, 9.3, 0.1,
-    245.0, 11.5, 0.1,
-    272.0, 15.0, 0.1,
+    180.0, 3.0, 0.1,
+    200.0, 3.75, 0.1,
+    222.0, 4.65, 0.1,
+    245.0, 5.75, 0.1,
+    272.0, 7.5, 0.1,
     // Rifle Tesla: zumbis atravessados, dano, recarga
     6.0, 51.0, 0.45,
     7.0, 57.8, 0.43,
@@ -161,17 +161,17 @@ const ITEM_STATS: [f32; 750] = [
     6.0, 56.1, 0.48,
     5.0, 56.1, 0.5,
     // Morteiro: raio, dano, recarga
-    160.0, 290.0, 1.1,
-    172.0, 338.0, 1.05,
-    172.0, 320.0, 1.15,
-    188.0, 368.0, 1.05,
-    198.0, 388.0, 1.0,
+    176.0, 438.0, 0.94,
+    189.0, 511.0, 0.89,
+    189.0, 484.0, 0.98,
+    207.0, 556.0, 0.89,
+    218.0, 587.0, 0.85,
     // Granada criogênica: raio, recarga, duração do gelo
-    142.0, 1.33, 3.8,
-    156.0, 1.24, 4.1,
-    158.0, 1.24, 4.5,
-    174.0, 1.15, 4.8,
-    186.0, 1.1, 5.2,
+    163.0, 1.06, 3.8,
+    179.0, 0.99, 4.1,
+    182.0, 0.99, 4.5,
+    200.0, 0.92, 4.8,
+    214.0, 0.88, 5.2,
     // Carga de demolição: raio, dano, recarga
     200.0, 400.0, 3.22,
     215.0, 440.0, 2.94,
@@ -496,9 +496,9 @@ pub const SURGE_TIME: f32 = 5.0
 // cerco: quando começa o primeiro, de quanto em quanto, quanto dura, quantos a mais por segundo, e que parte dos
 // andarilhos dele nasce Corredor
 pub const SIEGE_FROM: f32 = 75.0
-pub const SIEGE_EVERY: f32 = 45.0
+pub const SIEGE_EVERY: f32 = 38.0
 pub const SIEGE_TIME: f32 = 6.0
-pub const SIEGE_EXTRA: f32 = 55.0
+pub const SIEGE_EXTRA: f32 = 130.0
 pub const SIEGE_RUNNERS: f32 = 0.45
 // os Corredores dele nascem com o impulso do Uivador por este tempo: mais rápidos que o jogador
 pub const SIEGE_DASH: f32 = 5.0
@@ -508,7 +508,7 @@ pub const SIEGE_DASH: f32 = 5.0
 const RAMP_END: f32 = 240.0
 // depois dos 5 minutos a horda engrossa em linha reta: é aí que a construção decide a partida
 const LATE: f32 = 300.0
-const LATE_SLOPE: f32 = 3.4
+const LATE_SLOPE: f32 = 16.0
 
 const TOUGH_SLOPE: f32 = 4.5
 
@@ -532,7 +532,7 @@ pub fn horde_toughness(t: f32) -> f32 {
 /// O primeiro minuto quase não fere; daí em diante a mordida cresce em linha reta, para um cerco dos 2:00 já assustar.
 pub fn contact_damage(t: f32) -> f32 {
     let early = std.f32.clamp((t - CALM) / (RAMP_END - CALM), 0.0, 1.0)
-    0.5 + 21.0 * early + 10.0 * ramp(t) + after_ramp(t) / 12.0
+    0.5 + 36.0 * early + 10.0 * ramp(t) + after_ramp(t) / 12.0
 }
 
 // o alívio de quem está aprendendo
@@ -628,7 +628,7 @@ pub const GROUND_FIRE_MIN: f32 = 5.0
 pub const FLAME_ANGLE: f32 = 0.42
 pub const FLAME_ORIGIN_TIME: f32 = 1.0
 // empurrão de cada jato em quem ele atinge
-pub const FLAME_PUSH: f32 = 45.0
+pub const FLAME_PUSH: f32 = 8.0
 pub const TESLA_RANGE: f32 = 520.0
 
 // elites

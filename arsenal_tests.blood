@@ -443,7 +443,7 @@ test "o jato empurra a horda para longe, e nao empurra chefe" {
     let boss = z[b]
     let input = Input { fire: true, ..aim_at(w, 200.0, 0.0) }
     run(mut w, mut z, mut g, input, 30)
-    assert z[o] > start + 15.0
+    assert z[o] > start + 2.0
     assert z[b] == boss
 }
 

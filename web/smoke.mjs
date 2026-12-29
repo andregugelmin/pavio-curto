@@ -67,7 +67,7 @@ const handsOff = (think, fire = false, since = 0) => (s, w) => { const a = think
 async function play({ make, auto, prefer, pick, suit, character, every = 6 }, seed, seconds, trace, watch, options) {
   const lines = [];
   // sem as mãos, ou com uma arma só, os botões ficam com o robô: no automático não haveria como soltá-los
-  const byHand = !auto || options?.alone || options?.hands || has('botoes');
+  const byHand = !auto || options?.alone || options?.hands || options?.buttons || has('botoes');
   const config = { ...configFor(character, options), auto: !byHand }, sim = await Sim.create(module, seed, config);
   const hand = CHARACTERS[config.character].items.map(id => ITEM_IDS.indexOf(id));
   sim.w[H.fireItem] = hand[0]; sim.w[H.prepItem] = hand[1];
@@ -442,8 +442,12 @@ async function main() {
     check(scared.every(v => v >= 33) && scared.reduce((x, y) => x + y) / scared.length > 50,
       `entre 1:00 e 5:00, quem prepara fica abaixo de metade da vida em mais da metade das partidas, e em ao menos um terço com cada personagem (${scared.map(pct).join(', ')})`);
     if (all.e) {
-      const t = mean(all.e, r => r.time);
-      check(t >= 150 && t <= 210, `descuidado dura cerca de 3 minutos (${clock(t)})`);
+      // nos botões ele só atira; no automático o preparador sai sozinho, então aprende por mais tempo, mas não vence assim
+      const runs = async (options, seconds) => (await playAll(seeds.map(seed => ({ key: 'e', seed, seconds, options })))).sort((p, q) => p.time - q.time);
+      const buttons = (await runs({ buttons: true }, 480))[seeds.length >> 1].time, whole = await runs({}, 1080);
+      check(buttons >= 150 && buttons <= 210, `descuidado, nos botões, dura cerca de 3 minutos (metade passa de ${clock(buttons)})`);
+      check(part(whole, r => r.time >= 180) >= 90 && part(whole, r => r.won) <= 10,
+        `descuidado, no automático, quase sempre passa dos 3:00 e quase nunca vence (${pct(part(whole, r => r.time >= 180))}, ${pct(part(whole, r => r.won))}; metade passa de ${clock(whole[seeds.length >> 1].time)})`);
     }
     const long = await playAll(seeds.map(seed => ({ key: 'c', seed, seconds: 480 })));
     const got = long.map(r => r.marks[20]).filter(Boolean), at20 = mean(got, t => t);

@@ -2,6 +2,13 @@
 
 Nenhuma constante de `data.blood` mudou nestes três trabalhos. As novas estão nos arquivos de regra. Testes: `chest_tests.blood`, `elites_tests.blood`, `hits_tests.blood`.
 
+**Situação em 28/12/2026:** as regras em `.blood` estão paradas; a última mudança foi o ataque automático. Pode medir.
+
+Testes de regra que dependem dos números de `data.blood`, se um deles falhar durante o ajuste:
+
+- `elites_tests.blood`: o Regenerador cai entre 9,5 e 15 s de foco (1:30 com o Lança-mísseis no nível 2 e 3:00 no nível 4). Depende da vida da horda, de `ELITE_HP` e do Lança-mísseis.
+- `hazards_tests.blood`: tempo de vida no fogo e no cerco, dos 1:30 aos 15:00. Depende de `contact_damage`.
+
 ## Baús
 
 O formato está na seção "Baús" do `AGENTS.md`. Constantes em `progress.blood`: `CHEST_ELITE` 3, `CHEST_BOSS` 5, `CHEST_FRESH` 0,2.

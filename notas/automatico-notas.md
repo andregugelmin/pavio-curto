@@ -18,10 +18,10 @@ Sem botão de disparo, **a mira é o gatilho**. Os passos: ande; o óleo cai soz
 
 | Personagem e modo | Com as dicas | Mediana | Pior | Sem as dicas | Mediana |
 |---|---|---|---|---|---|
-| Sapador, automático | 20 de 20 | 21,8 s | 31,2 s | 20 de 20 | 27,9 s |
-| Piromaníaca, automático | 20 de 20 | 22,2 s | 39,1 s | 20 de 20 | 37,1 s |
-| Sapador, botões | 20 de 20 | 11,1 s | 39,9 s | 16 de 20 | 43,6 s |
-| Piromaníaca, botões | 20 de 20 | 9,8 s | 13,8 s | 19 de 20 | 48,7 s |
+| Sapador, automático | 20 de 20 | 20,6 s | 31,4 s | 20 de 20 | 27,9 s |
+| Piromaníaca, automático | 20 de 20 | 22,3 s | 52,7 s | 20 de 20 | 30,6 s |
+| Sapador, botões | 20 de 20 | 11,1 s | 39,9 s | 15 de 20 | 47,2 s |
+| Piromaníaca, botões | 20 de 20 | 9,8 s | 13,8 s | 20 de 20 | 47,5 s |
 
 Em tempo real, só com teclado e mouse e seguindo as dicas: cadeia de 40 aos 22 s, na segunda tentativa (`auto-real.jpg`). Trocar a opção no meio da partida vale na hora. Testes: `web/tests/auto.test.mjs`.
 

@@ -11,6 +11,8 @@ const THROW_TIME: f32 = 0.55
 // o segundo ataque automático: a que distância cai, em quantas direções divide o sorteio, e o mínimo do barril e da carga
 const SCATTER_MIN: f32 = 60.0
 const SCATTER_MAX: f32 = 440.0
+// o gelo automático cai mais perto: é a defesa de quem o usa
+const SCATTER_ICE: f32 = 280.0
 const SCATTER_WAYS: u64 = 12
 const SCATTER_BLAST: f32 = 120.0
 // quanto o jato automático segue aberto depois que o último alvo saiu da frente, para não piscar
@@ -425,7 +427,8 @@ priv fn scattered_target(mut w: [f32], z: [f32], id: u64) -> Option<Point> {
         }
     }
     // sorteia a distância também, senão quase todos cairiam na borda, onde há mais lugar para zumbis
-    let far = min + rnd(mut w) * (SCATTER_MAX - min)
+    let max = if id == ITEM_CRYO { SCATTER_ICE } else { SCATTER_MAX }
+    let far = min + rnd(mut w) * (max - min)
     let best: f32 = 1.0e12
     let at = Point { x: 0.0, y: 0.0 }
     for i in 0..nz {
